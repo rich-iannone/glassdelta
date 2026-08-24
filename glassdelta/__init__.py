@@ -8,7 +8,7 @@ from glassdelta._effect_sizes import EffectSizeResult, effect_size
 
 try:
     __version__ = version("glassdelta")
-except PackageNotFoundError:
+except PackageNotFoundError:  # pragma: no cover
     __version__ = "0.0.0"
 
 __all__ = ["EffectSizeResult", "effect_size", "__version__"]

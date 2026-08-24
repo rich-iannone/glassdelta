@@ -347,6 +347,6 @@ def effect_size(
     elif measure == "IRR":
         yi, vi = _calc_irr(cols["x1i"], cols["t1i"], cols["x2i"], cols["t2i"])
     else:
-        raise RuntimeError(f"Unhandled measure {measure!r}.")  # unreachable
+        raise RuntimeError(f"Unhandled measure {measure!r}.")  # pragma: no cover
 
     return EffectSizeResult(yi=yi, vi=vi, measure=measure, labels=study_labels)
