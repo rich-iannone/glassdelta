@@ -1,0 +1,48 @@
+---
+title: Get started
+guide-section: "Getting started"
+---
+
+GlassDelta brings rigorous meta-analysis to Python. It computes standardized effect sizes from
+raw study data, pools them under fixed or random effects with six τ² estimators, quantifies
+heterogeneity, and renders publication-ready forest plots. The full pipeline takes two function calls.
+
+## The pipeline
+
+Every GlassDelta analysis follows the same three-step workflow:
+
+1. **Compute effect sizes**: call `effect_size()` on a study-level DataFrame. You get an
+   `EffectSizeResult` that holds the per-study estimates `yi` and sampling variances `vi`.
+2. **Pool**: call `meta()` on the `EffectSizeResult`. It returns a `MetaResult` with the pooled
+   estimate, confidence interval, heterogeneity statistics (Q, I², H², τ²), and per-study weights.
+3. **Visualize**: call `result.forest(es)` for a publication-ready forest plot with study-level
+   squares, confidence intervals, and a heterogeneity footer.
+
+## What GlassDelta provides
+
+- **Seven effect-size measures**: Hedges' g (SMD), raw mean difference (MD), log odds ratio (OR),
+  log risk ratio (RR), Fisher's z-transformed correlation (COR), logit proportion (PLO), and log
+  incidence rate ratio (IRR)
+- **Fixed and random effects**: inverse-variance pooling under fixed/common effects or six τ²
+  estimators: DerSimonian-Laird (DL), REML, ML, Paule-Mandel (PM), Empirical Bayes (EB), and
+  Sidik-Jonkman (SJ)
+- **Hartung-Knapp variance adjustment**: scales the standard error by √(Q\*/(k−1)) and uses a
+  t_{k−1} reference distribution for better small-sample coverage
+- **Heterogeneity statistics**: Cochran's Q, I², H², and τ² always computed from fixed-effects
+  weights for comparability across models
+- **Forest plots**: study squares sized by weight, summary diamond, back-transformed axes for
+  log-scale measures, and a heterogeneity footer
+- **Backend-agnostic input**: narwhals accepts pandas, Polars, or PyArrow DataFrames with identical
+  results
+
+## How this guide is organized
+
+- **[Installation](01-installation.qmd)**: how to install GlassDelta and its optional extras.
+- **[Quick start](02-quick-start.qmd)**: a complete example from raw study data to a pooled estimate
+  and forest plot.
+- **[Effect sizes](03-effect-sizes.qmd)**: all seven measures in depth, including formulas, required
+  columns, and continuity corrections.
+- **[Pooling models](04-pooling.qmd)**: fixed effects, random effects, τ² estimators, and the
+  Hartung-Knapp adjustment.
+- **[Forest plots](05-forest-plots.qmd)**: customizing the forest plot, back-transforming axes, and
+  reading the heterogeneity footer.
