@@ -1,0 +1,165 @@
+---
+title: Pooling models
+guide-section: "Core concepts"
+---
+
+```{python}
+#| echo: false
+#| output: false
+import great_docs as gd
+
+gd.enable_tbl_preview(n_head=8, n_tail=3)
+```
+
+`meta()` pools effect sizes using inverse-variance weighting. Each study is weighted by the
+reciprocal of its total variance: sampling variance plus, for random effects, between-study
+variance τ². The result is a `MetaResult` with the pooled estimate, confidence interval, and a full
+set of heterogeneity statistics.
+
+```{python}
+import numpy as np
+import pandas as pd
+import glassdelta as gd
+
+# BCG vaccine trials: 13 studies, 2x2 tables
+bcg = pd.DataFrame({
+    "author": [
+        "Aronson", "Ferguson & Simes", "Rosenthal et al",
+        "Hart & Sutherland", "Frimodt-Moller et al", "Stein & Aronson",
+        "Vandiviere et al", "TPT Madras", "Coetzee & Berjak",
+        "Rosenthal et al", "Comstock et al", "Comstock & Webster",
+        "Comstock et al",
+    ],
+    "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+    "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+    "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+    "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+})
+
+es = gd.effect_size(
+    bcg, measure="OR",
+    ai="tpos", bi="tneg", ci="cpos", di="cneg",
+    labels="author",
+)
+```
+
+## Fixed effects
+
+Under the fixed (or common) effects model, all studies are assumed to estimate the same true effect.
+τ² is set to zero and each study's weight is simply the reciprocal of its sampling variance. Use
+`method="FE"` (or equivalently `"CE"`).
+
+```{python}
+m_fe = gd.meta(es, method="FE")
+m_fe
+```
+
+Fixed-effects pooling is appropriate when the studies are so similar in design, population, and
+protocol that a single underlying effect is a reasonable assumption. In practice that is rare. For
+heterogeneous evidence bases, random-effects models are preferred.
+
+## Random effects
+
+Under random effects, the true effects are assumed to vary across studies according to a
+distribution with variance τ². The total variance for study $i$ is $v_i + \tau^2$, which
+down-weights very precise large studies compared to fixed effects.
+
+```{python}
+m_reml = gd.meta(es, method="REML")
+m_reml
+```
+
+REML (restricted maximum likelihood) is the default and the most widely recommended τ² estimator
+for meta-analysis. It accounts for uncertainty in the pooled mean when estimating τ² and generally
+has less downward bias than DL in small samples.
+
+## τ² estimators
+
+GlassDelta implements six random-effects τ² estimators:
+
+| Method | Description |
+|---|---|
+| `"DL"` | DerSimonian-Laird moment estimator (1986). Fast, closed-form, but can be biased downward. |
+| `"REML"` | Restricted maximum likelihood (default). Better finite-sample properties than ML. |
+| `"ML"` | Maximum likelihood. Biased downward relative to REML. Useful for LRT comparisons. |
+| `"PM"` | Paule-Mandel generalized Q-statistic (1982). Finds τ² so that Q\* equals its expectation k−1. |
+| `"EB"` | Empirical Bayes (Morris 1983). Fixed-point equation solved via root-finding. |
+| `"SJ"` | Sidik-Jonkman iterative estimator (2005). Good behavior when τ² is large relative to vi. |
+
+```{python}
+for method in ("DL", "REML", "ML", "PM", "EB", "SJ"):
+    m = gd.meta(es, method=method)
+    print(f"{method:4s}  τ²={m.tau2:.4f}  est={m.estimate:.4f}  "
+          f"CI=[{m.ci_low:.4f}, {m.ci_high:.4f}]")
+```
+
+Estimators rarely agree exactly, but the pooled estimate typically varies less than the CI width.
+REML is preferred for inference. DL works as a quick check.
+
+## Heterogeneity statistics
+
+All heterogeneity statistics are computed from fixed-effects weights, regardless of the pooling
+method. This keeps them comparable across models.
+
+```{python}
+m = gd.meta(es, method="REML")
+
+print(f"Q({m.q_df}) = {m.q:.2f},  p = {m.q_pvalue:.4f}")
+print(f"I²  = {m.i2:.1f}%")
+print(f"H²  = {m.h2:.2f}")
+print(f"τ²  = {m.tau2:.4f}  (REML)")
+```
+
+**Cochran's Q** tests the null hypothesis of homogeneity (all true effects equal). A significant p
+means more variability than expected from sampling error alone. **I²** is the proportion of total
+variability due to heterogeneity (0% = no heterogeneity, 100% = all variability is between-study).
+**H²** is Q/(k−1). H² = 1 means no excess heterogeneity.
+
+## Hartung-Knapp adjustment
+
+The Hartung-Knapp (2001) adjustment improves coverage of the confidence interval for the pooled
+estimate in small-k settings. It scales the standard error by $\sqrt{Q^*/(k-1)}$ and uses a
+$t_{k-1}$ reference distribution instead of the standard normal.
+
+```{python}
+m_hk = gd.meta(es, method="REML", hartung_knapp=True)
+
+print(f"Without HK:  [{m_reml.ci_low:.4f}, {m_reml.ci_high:.4f}]")
+print(f"With HK:     [{m_hk.ci_low:.4f}, {m_hk.ci_high:.4f}]")
+```
+
+The HK-adjusted interval is wider, especially when Q\* is large relative to k−1 (highly
+heterogeneous evidence). For k ≥ 20 the adjustment has little effect. It is ignored for
+fixed-effects models.
+
+## Confidence level
+
+The default confidence level is 95%. Use `conf_level` to change it.
+
+```{python}
+m99 = gd.meta(es, method="REML", conf_level=0.99)
+print(f"99% CI: [{m99.ci_low:.4f}, {m99.ci_high:.4f}]")
+```
+
+## Accessing results
+
+`MetaResult` attributes can be used directly in downstream computation:
+
+```{python}
+m = gd.meta(es, method="REML")
+
+# Back-transform to OR scale
+print(f"Pooled OR:  {np.exp(m.estimate):.3f}")
+print(f"95% CI OR:  [{np.exp(m.ci_low):.3f}, {np.exp(m.ci_high):.3f}]")
+
+# Study weights (sum to 100)
+print(f"\nWeights:\n{np.round(m.weights, 2)}")
+```
+
+The z-statistic and two-sided p-value for H₀: θ = 0 are available as properties:
+
+```{python}
+print(f"z = {m.zval:.3f},  p = {m.pval:.4f}")
+```
+
+When `hartung_knapp=True`, `zval` is a t-statistic and `pval` uses the t distribution.
