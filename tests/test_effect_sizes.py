@@ -1,0 +1,371 @@
+"""Tests for glassdelta._effect_sizes.
+
+Reference values are derived analytically or cross-checked against metafor (Viechtbauer 2010).
+R-parity fixtures (dat.bcg, dat.normand1999, etc.) will be added as a separate rparity suite once
+the R fixture harness is in place.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from glassdelta._effect_sizes import (
+    EffectSizeResult,
+    _calc_cor,
+    _calc_irr,
+    _calc_md,
+    _calc_or,
+    _calc_plo,
+    _calc_rr,
+    _calc_smd,
+    effect_size,
+)
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
+
+
+def _arr(*values: float) -> np.ndarray:
+    return np.asarray(values, dtype=np.float64)
+
+
+# ── _calc_md ─────────────────────────────────────────────────────────────────
+
+
+class TestCalcMD:
+    def test_basic(self) -> None:
+        yi, vi = _calc_md(
+            _arr(10.0),
+            _arr(2.0),
+            _arr(30.0),
+            _arr(8.0),
+            _arr(2.0),
+            _arr(30.0),
+        )
+        assert yi[0] == pytest.approx(2.0)
+        assert vi[0] == pytest.approx(4.0 / 30 + 4.0 / 30)
+
+    def test_unequal_sds(self) -> None:
+        yi, vi = _calc_md(
+            _arr(5.0),
+            _arr(1.0),
+            _arr(20.0),
+            _arr(3.0),
+            _arr(2.0),
+            _arr(25.0),
+        )
+        assert yi[0] == pytest.approx(2.0)
+        assert vi[0] == pytest.approx(1.0 / 20 + 4.0 / 25)
+
+    def test_multiple_studies(self) -> None:
+        yi, vi = _calc_md(
+            _arr(10.0, 12.0),
+            _arr(2.0, 3.0),
+            _arr(30.0, 40.0),
+            _arr(8.0, 9.0),
+            _arr(2.0, 3.0),
+            _arr(30.0, 40.0),
+        )
+        assert len(yi) == 2
+        assert yi[0] == pytest.approx(2.0)
+        assert yi[1] == pytest.approx(3.0)
+
+
+# ── _calc_smd ─────────────────────────────────────────────────────────────────
+
+
+class TestCalcSMD:
+    def test_equal_groups_unit_d(self) -> None:
+        # m1-m2=2, sp=2 → d=1 → g=J(58)*1
+        n = 30.0
+        df = n + n - 2  # 58
+        j = 1.0 - 3.0 / (4.0 * df - 1.0)
+        yi, vi = _calc_smd(
+            _arr(10.0),
+            _arr(2.0),
+            _arr(n),
+            _arr(8.0),
+            _arr(2.0),
+            _arr(n),
+        )
+        assert yi[0] == pytest.approx(j, rel=1e-10)
+        expected_vi = j**2 * (2 * n / (n * n) + j**2 / (2.0 * df))
+        assert vi[0] == pytest.approx(expected_vi, rel=1e-9)
+
+    def test_zero_difference(self) -> None:
+        yi, vi = _calc_smd(
+            _arr(5.0),
+            _arr(2.0),
+            _arr(20.0),
+            _arr(5.0),
+            _arr(2.0),
+            _arr(20.0),
+        )
+        assert yi[0] == pytest.approx(0.0, abs=1e-15)
+
+    def test_pooled_sd(self) -> None:
+        # Verify sp uses the pooled formula
+        n1, n2 = 20.0, 30.0
+        sd1, sd2 = 2.0, 3.0
+        df = n1 + n2 - 2
+        sp = np.sqrt(((n1 - 1) * sd1**2 + (n2 - 1) * sd2**2) / df)
+        j = 1.0 - 3.0 / (4.0 * df - 1.0)
+        d = 1.0 / sp  # m1-m2=1
+        yi, _ = _calc_smd(
+            _arr(6.0),
+            _arr(sd1),
+            _arr(n1),
+            _arr(5.0),
+            _arr(sd2),
+            _arr(n2),
+        )
+        assert yi[0] == pytest.approx(j * d, rel=1e-10)
+
+
+# ── _calc_or ─────────────────────────────────────────────────────────────────
+
+
+class TestCalcOR:
+    def test_basic(self) -> None:
+        # OR = (40*80)/(60*20) = 8/3
+        yi, vi = _calc_or(_arr(40.0), _arr(60.0), _arr(20.0), _arr(80.0))
+        assert yi[0] == pytest.approx(np.log(8.0 / 3.0), rel=1e-10)
+        assert vi[0] == pytest.approx(1 / 40 + 1 / 60 + 1 / 20 + 1 / 80, rel=1e-10)
+
+    def test_zero_cell_correction(self) -> None:
+        # ai=0 triggers +0.5 continuity correction on all cells
+        yi, vi = _calc_or(_arr(0.0), _arr(10.0), _arr(5.0), _arr(5.0))
+        ai, bi, ci, di = 0.5, 10.5, 5.5, 5.5
+        assert yi[0] == pytest.approx(np.log(ai * di / (bi * ci)), rel=1e-10)
+        assert vi[0] == pytest.approx(1 / ai + 1 / bi + 1 / ci + 1 / di, rel=1e-10)
+
+    def test_no_correction_when_no_zero(self) -> None:
+        # Verify original arrays are not mutated
+        ai_orig = np.array([40.0])
+        yi, vi = _calc_or(ai_orig, _arr(60.0), _arr(20.0), _arr(80.0))
+        assert ai_orig[0] == 40.0  # not mutated
+
+    def test_selective_correction(self) -> None:
+        # Only the row with a zero cell gets corrected
+        yi, vi = _calc_or(
+            _arr(40.0, 0.0),
+            _arr(60.0, 10.0),
+            _arr(20.0, 5.0),
+            _arr(80.0, 5.0),
+        )
+        assert yi[0] == pytest.approx(np.log(40 * 80 / (60 * 20)), rel=1e-10)
+        assert yi[1] == pytest.approx(np.log(0.5 * 5.5 / (10.5 * 5.5)), rel=1e-10)
+
+
+# ── _calc_rr ─────────────────────────────────────────────────────────────────
+
+
+class TestCalcRR:
+    def test_basic(self) -> None:
+        # group1: 40 events / 100 total = 0.4; group2: 20/100 = 0.2 → RR=2
+        yi, vi = _calc_rr(_arr(40.0), _arr(60.0), _arr(20.0), _arr(80.0))
+        assert yi[0] == pytest.approx(np.log(2.0), rel=1e-10)
+        n1, n2 = 100.0, 100.0
+        expected_vi = 60 / (40 * n1) + 80 / (20 * n2)
+        assert vi[0] == pytest.approx(expected_vi, rel=1e-10)
+
+    def test_zero_cell_correction(self) -> None:
+        yi, vi = _calc_rr(_arr(0.0), _arr(10.0), _arr(5.0), _arr(5.0))
+        ai, bi, ci, di = 0.5, 10.5, 5.5, 5.5
+        n1, n2 = ai + bi, ci + di
+        assert yi[0] == pytest.approx(np.log(ai / n1) - np.log(ci / n2), rel=1e-10)
+
+
+# ── _calc_cor ─────────────────────────────────────────────────────────────────
+
+
+class TestCalcCOR:
+    def test_basic(self) -> None:
+        yi, vi = _calc_cor(_arr(0.5), _arr(100.0))
+        assert yi[0] == pytest.approx(np.arctanh(0.5), rel=1e-10)
+        assert vi[0] == pytest.approx(1.0 / 97.0, rel=1e-10)
+
+    def test_zero_correlation(self) -> None:
+        yi, vi = _calc_cor(_arr(0.0), _arr(50.0))
+        assert yi[0] == pytest.approx(0.0, abs=1e-15)
+        assert vi[0] == pytest.approx(1.0 / 47.0, rel=1e-10)
+
+    def test_negative_correlation(self) -> None:
+        yi, _ = _calc_cor(_arr(-0.3), _arr(80.0))
+        assert yi[0] == pytest.approx(np.arctanh(-0.3), rel=1e-10)
+
+
+# ── _calc_plo ─────────────────────────────────────────────────────────────────
+
+
+class TestCalcPLO:
+    def test_basic(self) -> None:
+        # 30 events out of 100
+        yi, vi = _calc_plo(_arr(30.0), _arr(100.0))
+        assert yi[0] == pytest.approx(np.log(30.0 / 70.0), rel=1e-10)
+        assert vi[0] == pytest.approx(1 / 30 + 1 / 70, rel=1e-10)
+
+    def test_zero_events_correction(self) -> None:
+        yi, vi = _calc_plo(_arr(0.0), _arr(50.0))
+        assert yi[0] == pytest.approx(np.log(0.5 / 49.5), rel=1e-10)
+        assert vi[0] == pytest.approx(1 / 0.5 + 1 / 49.5, rel=1e-10)
+
+    def test_full_events_correction(self) -> None:
+        yi, vi = _calc_plo(_arr(20.0), _arr(20.0))
+        assert yi[0] == pytest.approx(np.log(19.5 / 0.5), rel=1e-10)
+
+    def test_no_mutation(self) -> None:
+        xi_orig = np.array([0.0])
+        _calc_plo(xi_orig, _arr(10.0))
+        assert xi_orig[0] == 0.0
+
+
+# ── _calc_irr ─────────────────────────────────────────────────────────────────
+
+
+class TestCalcIRR:
+    def test_basic(self) -> None:
+        # rate1 = 50/1000 = 0.05; rate2 = 25/1000 = 0.025 → IRR = 2
+        yi, vi = _calc_irr(_arr(50.0), _arr(1000.0), _arr(25.0), _arr(1000.0))
+        assert yi[0] == pytest.approx(np.log(2.0), rel=1e-10)
+        assert vi[0] == pytest.approx(1 / 50 + 1 / 25, rel=1e-10)
+
+    def test_equal_rates(self) -> None:
+        yi, _ = _calc_irr(_arr(30.0), _arr(600.0), _arr(30.0), _arr(600.0))
+        assert yi[0] == pytest.approx(0.0, abs=1e-15)
+
+
+# ── effect_size() public API ─────────────────────────────────────────────────
+
+
+class TestEffectSizeAPI:
+    def _bcg_like_df(self) -> pd.DataFrame:
+        """BCG-like data: ai/bi/ci/di columns."""
+        return pd.DataFrame(
+            {
+                "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+                "tneg": [
+                    119,
+                    300,
+                    228,
+                    13536,
+                    5036,
+                    1361,
+                    2537,
+                    87886,
+                    7470,
+                    1699,
+                    50448,
+                    2493,
+                    16886,
+                ],
+                "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+                "cneg": [
+                    128,
+                    274,
+                    209,
+                    12619,
+                    5761,
+                    1079,
+                    619,
+                    87892,
+                    7232,
+                    1600,
+                    27197,
+                    2338,
+                    17825,
+                ],
+                "trial": [f"T{i + 1}" for i in range(13)],
+            }
+        )
+
+    def test_smd_basic(self) -> None:
+        df = pd.DataFrame(
+            {
+                "mt": [10.0, 12.0],
+                "mc": [8.0, 9.0],
+                "st": [2.0, 2.5],
+                "sc": [2.0, 2.5],
+                "nt": [30, 40],
+                "nc": [30, 40],
+            }
+        )
+        es = effect_size(df, measure="SMD", m1="mt", sd1="st", n1="nt", m2="mc", sd2="sc", n2="nc")
+        assert isinstance(es, EffectSizeResult)
+        assert es.measure == "SMD"
+        assert es.k == 2
+        assert len(es.yi) == 2
+        assert len(es.vi) == 2
+        assert len(es.sei) == 2
+        assert np.all(es.vi > 0)
+
+    def test_or_with_labels(self) -> None:
+        df = self._bcg_like_df()
+        es = effect_size(
+            df, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg", labels="trial"
+        )
+        assert es.k == 13
+        assert es.labels is not None
+        assert es.labels[0] == "T1"
+        assert np.all(es.vi > 0)
+
+    def test_rr(self) -> None:
+        df = self._bcg_like_df()
+        es = effect_size(df, measure="RR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+        assert es.measure == "RR"
+        assert es.k == 13
+
+    def test_cor(self) -> None:
+        df = pd.DataFrame({"r": [0.2, 0.4, -0.1, 0.6], "n": [50, 80, 60, 100]})
+        es = effect_size(df, measure="COR", ri="r", ni="n")
+        assert es.k == 4
+        assert es.yi[0] == pytest.approx(np.arctanh(0.2), rel=1e-10)
+
+    def test_md(self) -> None:
+        df = pd.DataFrame(
+            {"m1": [10.0], "m2": [8.0], "sd1": [2.0], "sd2": [2.0], "n1": [30], "n2": [30]}
+        )
+        es = effect_size(df, measure="MD", m1="m1", sd1="sd1", n1="n1", m2="m2", sd2="sd2", n2="n2")
+        assert es.yi[0] == pytest.approx(2.0)
+
+    def test_plo(self) -> None:
+        df = pd.DataFrame({"x": [30, 50, 70], "n": [100, 100, 100]})
+        es = effect_size(df, measure="PLO", xi="x", ni="n")
+        assert es.k == 3
+
+    def test_irr(self) -> None:
+        df = pd.DataFrame({"x1": [50.0], "t1": [1000.0], "x2": [25.0], "t2": [1000.0]})
+        es = effect_size(df, measure="IRR", x1i="x1", t1i="t1", x2i="x2", t2i="t2")
+        assert es.yi[0] == pytest.approx(np.log(2.0), rel=1e-10)
+
+    def test_measure_case_insensitive(self) -> None:
+        df = pd.DataFrame({"r": [0.5], "n": [100]})
+        es = effect_size(df, measure="cor", ri="r", ni="n")
+        assert es.measure == "COR"
+
+    def test_unknown_measure_raises(self) -> None:
+        df = pd.DataFrame({"x": [1]})
+        with pytest.raises(ValueError, match="Unknown measure"):
+            effect_size(df, measure="XYZ", x="x")
+
+    def test_missing_column_arg_raises(self) -> None:
+        df = pd.DataFrame(
+            {"mt": [10.0], "mc": [8.0], "st": [2.0], "sc": [2.0], "nt": [30], "nc": [30]}
+        )
+        with pytest.raises(ValueError, match="requires column argument"):
+            effect_size(
+                df, measure="SMD", m1="mt", sd1="st", n1="nt", m2="mc", sd2="sc"
+            )  # nc missing
+
+    def test_repr(self) -> None:
+        df = pd.DataFrame({"r": [0.3, 0.5], "n": [50, 80]})
+        es = effect_size(df, measure="COR", ri="r", ni="n")
+        r = repr(es)
+        assert "COR" in r
+        assert "k=2" in r
+
+    def test_sei_property(self) -> None:
+        df = pd.DataFrame({"r": [0.4], "n": [100]})
+        es = effect_size(df, measure="COR", ri="r", ni="n")
+        assert es.sei[0] == pytest.approx(np.sqrt(es.vi[0]), rel=1e-10)
