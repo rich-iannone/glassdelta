@@ -1,0 +1,39 @@
+---
+title: Installation
+guide-section: "Getting started"
+---
+
+GlassDelta targets Python 3.10+ and is not yet on PyPI. Once released:
+
+```bash
+pip install glassdelta
+```
+
+## Optional extras
+
+The core depends only on Narwhals, NumPy, and SciPy. Visualization and DataFrame backends are
+optional extras:
+
+| Extra | Adds |
+|---|---|
+| `pd` | pandas (for DataFrame input) |
+| `pl` | Polars (for DataFrame input) |
+| `pa` | PyArrow (for DataFrame input) |
+| `altair` | Altair + vl-convert-python (for forest and funnel plots) |
+| `tables` | Great Tables (for summary tables) |
+| `all` | pd, pl, pa, altair, tables |
+
+```bash
+pip install "glassdelta[all]"
+```
+
+## From source
+
+```bash
+git clone https://github.com/rich-iannone/glassdelta.git
+cd glassdelta
+make install   # pip install -e ".[dev]"
+make check     # ruff + pyright + pytest
+```
+
+The version is derived from git tags by `setuptools_scm`. No version string is committed.
