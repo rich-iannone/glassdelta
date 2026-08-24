@@ -5,6 +5,8 @@ All formulae follow Viechtbauer (2010; metafor) and Borenstein et al. (2009).
 
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 from numpy.typing import NDArray
 from scipy.optimize import brentq, minimize_scalar
@@ -258,6 +260,42 @@ class MetaResult:
         if self.hartung_knapp:
             return float(2.0 * t_dist.sf(abs(self.zval), df=self.k - 1))
         return float(2.0 * norm.sf(abs(self.zval)))
+
+    def forest(
+        self,
+        es: EffectSizeResult,
+        *,
+        x_label: str | None = None,
+        back_transform: bool | None = None,
+        width: int = 700,
+    ) -> Any:
+        """Render a publication-ready forest plot.
+
+        Parameters
+        ----------
+        es : EffectSizeResult
+            Effect sizes and sampling variances used to fit this result.
+        x_label : str, optional
+            X-axis label. Inferred from `es.measure` when omitted.
+        back_transform : bool, optional
+            Exponentiate the axis for log-scale measures (`OR`, `RR`, `PLO`, `IRR`).
+            Defaults to `True` for those measures and `False` otherwise.
+        width : int
+            Total chart width in pixels. Default 700.
+
+        Returns
+        -------
+        altair.Chart
+        """
+        from glassdelta._render_gt import forest_plot
+
+        return forest_plot(
+            es,
+            self,
+            x_label=x_label,
+            back_transform=back_transform,
+            width=width,
+        )
 
     def __repr__(self) -> str:
         hk = ", HK" if self.hartung_knapp else ""
