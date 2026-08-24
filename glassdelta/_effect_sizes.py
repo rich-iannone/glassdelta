@@ -1,0 +1,343 @@
+"""Effect-size calculators: raw study data → standardized effect + variance.
+
+All formulas follow Borenstein, Hedges, Higgins & Rothstein (2009) and Viechtbauer (metafor).
+Citations are given per function for the audience that cites methods.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import narwhals as nw
+import numpy as np
+from numpy.typing import NDArray
+
+__all__ = ["EffectSizeResult", "effect_size"]
+
+_F64 = np.float64
+
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
+
+
+def _arr(x: Any) -> NDArray[_F64]:
+    return np.asarray(x, dtype=_F64)
+
+
+def _hedges_j(df: NDArray[_F64]) -> NDArray[_F64]:
+    """Small-sample correction J(m) = 1 − 3 / (4m − 1).
+
+    Hedges (1981); Borenstein et al. (2009).
+    """
+    return 1.0 - 3.0 / (4.0 * df - 1.0)
+
+
+# ── Per-measure calculators ───────────────────────────────────────────────────
+
+
+def _calc_smd(
+    m1: NDArray[_F64],
+    sd1: NDArray[_F64],
+    n1: NDArray[_F64],
+    m2: NDArray[_F64],
+    sd2: NDArray[_F64],
+    n2: NDArray[_F64],
+) -> tuple[NDArray[_F64], NDArray[_F64]]:
+    """Standardized mean difference (Hedges' g) with LS variance.
+
+    Hedges and Olkin (1985); Viechtbauer (2010), metafor `measure="SMD"`. The pooled-SD denominator
+    uses the within-group formula (equal-variance assumption). The LS (large-sample) variance
+    approximation is the metafor default.
+    """
+    df = n1 + n2 - 2.0
+    sp = np.sqrt(((n1 - 1.0) * sd1**2 + (n2 - 1.0) * sd2**2) / df)
+    d = (m1 - m2) / sp
+    j = _hedges_j(df)
+    yi = j * d
+    vi = j**2 * ((n1 + n2) / (n1 * n2) + yi**2 / (2.0 * (n1 + n2 - 2.0)))
+    return yi, vi
+
+
+def _calc_md(
+    m1: NDArray[_F64],
+    sd1: NDArray[_F64],
+    n1: NDArray[_F64],
+    m2: NDArray[_F64],
+    sd2: NDArray[_F64],
+    n2: NDArray[_F64],
+) -> tuple[NDArray[_F64], NDArray[_F64]]:
+    """Raw (unstandardized) mean difference.
+
+    From Borenstein et al. (2009).
+    """
+    yi = m1 - m2
+    vi = sd1**2 / n1 + sd2**2 / n2
+    return yi, vi
+
+
+def _calc_or(
+    ai: NDArray[_F64],
+    bi: NDArray[_F64],
+    ci: NDArray[_F64],
+    di: NDArray[_F64],
+) -> tuple[NDArray[_F64], NDArray[_F64]]:
+    """Log odds ratio from a 2x2 table.
+
+    `ai`/`bi` = events/non-events group 1.
+    `ci`/`di` = events/non-events group 2.
+
+    A continuity correction of 0.5 is added to all four cells in any row where at least one cell is
+    zero (Gart & Zweifel, 1967; Woolf, 1955). Borenstein et al. (2009).
+    """
+    ai, bi, ci, di = ai.copy(), bi.copy(), ci.copy(), di.copy()
+    zero_rows = (ai == 0) | (bi == 0) | (ci == 0) | (di == 0)
+    ai[zero_rows] += 0.5
+    bi[zero_rows] += 0.5
+    ci[zero_rows] += 0.5
+    di[zero_rows] += 0.5
+    yi = np.log(ai * di / (bi * ci))
+    vi = 1.0 / ai + 1.0 / bi + 1.0 / ci + 1.0 / di
+    return yi, vi
+
+
+def _calc_rr(
+    ai: NDArray[_F64],
+    bi: NDArray[_F64],
+    ci: NDArray[_F64],
+    di: NDArray[_F64],
+) -> tuple[NDArray[_F64], NDArray[_F64]]:
+    """Log risk ratio from a 2×2 table.
+
+    `ai`/`bi` = events/non-events group 1.
+    `ci`/`di` = events/non-events group 2.
+
+    A continuity correction of 0.5 is added to all four cells when `ai` or `ci` is zero. Borenstein
+    et al. (2009).
+    """
+    ai, bi, ci, di = ai.copy(), bi.copy(), ci.copy(), di.copy()
+    zero_rows = (ai == 0) | (ci == 0)
+    ai[zero_rows] += 0.5
+    bi[zero_rows] += 0.5
+    ci[zero_rows] += 0.5
+    di[zero_rows] += 0.5
+    n1i = ai + bi
+    n2i = ci + di
+    yi = np.log(ai / n1i) - np.log(ci / n2i)
+    vi = bi / (ai * n1i) + di / (ci * n2i)
+    return yi, vi
+
+
+def _calc_cor(
+    ri: NDArray[_F64],
+    ni: NDArray[_F64],
+) -> tuple[NDArray[_F64], NDArray[_F64]]:
+    """Fisher's z-transformed correlation.
+
+    Fisher (1915, 1921); Borenstein et al. (2009). The variance 1/(n - 3) is the standard
+    large-sample approximation.
+    """
+    yi = np.arctanh(ri)
+    vi = 1.0 / (ni - 3.0)
+    return yi, vi
+
+
+def _calc_plo(
+    xi: NDArray[_F64],
+    ni: NDArray[_F64],
+) -> tuple[NDArray[_F64], NDArray[_F64]]:
+    """Logit-transformed proportion.
+
+    `xi` = events, `ni` = total. A continuity correction of 0.5 is applied when `xi == 0` (add) or
+    `xi == ni` (subtract). Cox (1970); Borenstein et al. (2009).
+    """
+    xi = xi.copy()
+    xi[xi == 0] += 0.5
+    xi[xi == ni] -= 0.5
+    yi = np.log(xi / (ni - xi))
+    vi = 1.0 / xi + 1.0 / (ni - xi)
+    return yi, vi
+
+
+def _calc_irr(
+    x1i: NDArray[_F64],
+    t1i: NDArray[_F64],
+    x2i: NDArray[_F64],
+    t2i: NDArray[_F64],
+) -> tuple[NDArray[_F64], NDArray[_F64]]:
+    """Log incidence rate ratio.
+
+    `x1i`/`t1i` = events/person-time group 1. Analogous for group 2. Rothman, Greenland & Lash
+    (2008).
+    """
+    yi = np.log(x1i / t1i) - np.log(x2i / t2i)
+    vi = 1.0 / x1i + 1.0 / x2i
+    return yi, vi
+
+
+# ── Registry ─────────────────────────────────────────────────────────────────
+
+
+_REQUIRED_COLS: dict[str, list[str]] = {
+    "SMD": ["m1", "sd1", "n1", "m2", "sd2", "n2"],
+    "MD": ["m1", "sd1", "n1", "m2", "sd2", "n2"],
+    "OR": ["ai", "bi", "ci", "di"],
+    "RR": ["ai", "bi", "ci", "di"],
+    "COR": ["ri", "ni"],
+    "PLO": ["xi", "ni"],
+    "IRR": ["x1i", "t1i", "x2i", "t2i"],
+}
+
+
+# ── Result object ─────────────────────────────────────────────────────────────
+
+
+class EffectSizeResult:
+    """Standardized effects and sampling variances for *k* studies.
+
+    Attributes
+    ----------
+    yi : ndarray, shape (k,)
+        Effect-size estimates (e.g. log OR, Hedges' g, Fisher's z).
+    vi : ndarray, shape (k,)
+        Corresponding sampling variances.
+    measure : str
+        Effect-size measure code (e.g. `"SMD"`, `"OR"`).
+    labels : list[str] or None
+        Study labels, if provided.
+    """
+
+    def __init__(
+        self,
+        yi: NDArray[_F64],
+        vi: NDArray[_F64],
+        measure: str,
+        labels: list[str] | None = None,
+    ) -> None:
+        self.yi = yi
+        self.vi = vi
+        self.measure = measure
+        self.labels = labels
+
+    @property
+    def k(self) -> int:
+        """Number of studies."""
+        return int(len(self.yi))
+
+    @property
+    def sei(self) -> NDArray[_F64]:
+        """Standard errors (sqrt of sampling variances)."""
+        return np.sqrt(self.vi)
+
+    def __repr__(self) -> str:
+        return (
+            f"EffectSizeResult(measure={self.measure!r}, k={self.k}, "
+            f"yi_mean={float(self.yi.mean()):.4f})"
+        )
+
+
+# ── Public API ────────────────────────────────────────────────────────────────
+
+
+def effect_size(
+    data: Any,
+    *,
+    measure: str,
+    labels: str | None = None,
+    **col_args: str,
+) -> EffectSizeResult:
+    """Compute standardized effect sizes from study-level data.
+
+    Parameters
+    ----------
+    data : DataFrame-like
+        Study-level data. Accepts pandas, polars, PyArrow, or any Narwhals-compatible frame.
+    measure : str
+        Effect-size measure. One of:
+
+        * `"SMD"` — Hedges' g (standardized mean difference)
+        * `"MD"`  — raw (unstandardized) mean difference
+        * `"OR"`  — log odds ratio (2x2 table)
+        * `"RR"`  — log risk ratio (2x2 table)
+        * `"COR"` — Fisher's z-transformed correlation
+        * `"PLO"` — logit-transformed proportion
+        * `"IRR"` — log incidence rate ratio
+
+    labels : str, optional
+        Column name containing study labels.
+    **col_args : str
+        Column name mappings.  Required arguments depend on `measure`:
+
+        ============  ======================================
+        Measure       Required column arguments
+        ============  ======================================
+        SMD, MD       m1, sd1, n1, m2, sd2, n2
+        OR, RR        ai, bi, ci, di
+        COR           ri, ni
+        PLO           xi, ni
+        IRR           x1i, t1i, x2i, t2i
+        ============  ======================================
+
+    Returns
+    -------
+    EffectSizeResult
+
+    Examples
+    --------
+    >>> import pandas as pd, glassdelta as gd
+    >>> df = pd.DataFrame({"mt": [10, 12], "mc": [8, 9],
+    ...                    "st": [2.0, 2.5], "sc": [2.0, 2.5],
+    ...                    "nt": [30, 40], "nc": [30, 40]})
+    >>> es = gd.effect_size(df, measure="SMD",
+    ...                     m1="mt", sd1="st", n1="nt",
+    ...                     m2="mc", sd2="sc", n2="nc")
+    """
+    measure = measure.upper()
+    if measure not in _REQUIRED_COLS:
+        valid = ", ".join(f'"{m}"' for m in sorted(_REQUIRED_COLS))
+        raise ValueError(f"Unknown measure {measure!r}. Valid measures: {valid}.")
+
+    required = _REQUIRED_COLS[measure]
+    missing = [key for key in required if key not in col_args]
+    if missing:
+        raise ValueError(f"measure={measure!r} requires column argument(s): {', '.join(missing)}.")
+
+    frame = nw.from_native(data, eager_only=True)
+
+    cols: dict[str, NDArray[_F64]] = {key: _arr(frame[col_args[key]]) for key in required}
+
+    study_labels: list[str] | None = None
+    if labels is not None:
+        study_labels = [str(v) for v in frame[labels]]
+
+    if measure == "SMD":
+        yi, vi = _calc_smd(
+            cols["m1"],
+            cols["sd1"],
+            cols["n1"],
+            cols["m2"],
+            cols["sd2"],
+            cols["n2"],
+        )
+    elif measure == "MD":
+        yi, vi = _calc_md(
+            cols["m1"],
+            cols["sd1"],
+            cols["n1"],
+            cols["m2"],
+            cols["sd2"],
+            cols["n2"],
+        )
+    elif measure == "OR":
+        yi, vi = _calc_or(cols["ai"], cols["bi"], cols["ci"], cols["di"])
+    elif measure == "RR":
+        yi, vi = _calc_rr(cols["ai"], cols["bi"], cols["ci"], cols["di"])
+    elif measure == "COR":
+        yi, vi = _calc_cor(cols["ri"], cols["ni"])
+    elif measure == "PLO":
+        yi, vi = _calc_plo(cols["xi"], cols["ni"])
+    elif measure == "IRR":
+        yi, vi = _calc_irr(cols["x1i"], cols["t1i"], cols["x2i"], cols["t2i"])
+    else:
+        raise RuntimeError(f"Unhandled measure {measure!r}.")  # unreachable
+
+    return EffectSizeResult(yi=yi, vi=vi, measure=measure, labels=study_labels)
