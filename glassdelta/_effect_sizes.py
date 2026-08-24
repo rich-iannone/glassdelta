@@ -283,13 +283,22 @@ def effect_size(
 
     Examples
     --------
-    >>> import pandas as pd, glassdelta as gd
-    >>> df = pd.DataFrame({"mt": [10, 12], "mc": [8, 9],
-    ...                    "st": [2.0, 2.5], "sc": [2.0, 2.5],
-    ...                    "nt": [30, 40], "nc": [30, 40]})
-    >>> es = gd.effect_size(df, measure="SMD",
-    ...                     m1="mt", sd1="st", n1="nt",
-    ...                     m2="mc", sd2="sc", n2="nc")
+    Compute Hedges' g for two studies from summary statistics:
+
+    ```{python}
+    import pandas as pd
+    import glassdelta as gd
+
+    df = pd.DataFrame(
+        {"mt": [10, 12], "mc": [8, 9],
+         "st": [2.0, 2.5], "sc": [2.0, 2.5],
+         "nt": [30, 40], "nc": [30, 40]}
+    )
+    es = gd.effect_size(df, measure="SMD",
+                        m1="mt", sd1="st", n1="nt",
+                        m2="mc", sd2="sc", n2="nc")
+    es
+    ```
     """
     measure = measure.upper()
     if measure not in _REQUIRED_COLS:
