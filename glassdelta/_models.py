@@ -1,0 +1,398 @@
+"""Inverse-variance pooling: fixed/common and random effects with τ² estimators.
+
+All formulae follow Viechtbauer (2010; metafor) and Borenstein et al. (2009).
+"""
+
+from __future__ import annotations
+
+import numpy as np
+from numpy.typing import NDArray
+from scipy.optimize import brentq, minimize_scalar
+from scipy.stats import chi2, norm
+from scipy.stats import t as t_dist
+
+from glassdelta._effect_sizes import EffectSizeResult
+
+__all__ = ["MetaResult", "meta"]
+
+_F64 = np.float64
+_METHODS_FE: frozenset[str] = frozenset({"FE", "CE"})
+_METHODS_RE: frozenset[str] = frozenset({"DL", "REML", "ML", "PM", "EB", "SJ"})
+_METHODS_ALL: frozenset[str] = _METHODS_FE | _METHODS_RE
+
+
+# ── Core helpers ──────────────────────────────────────────────────────────────
+
+
+def _pool(yi: NDArray[_F64], wi: NDArray[_F64]) -> tuple[float, float, float]:
+    """Compute pooled estimate, variance, and Cochran's Q for given weights.
+
+    Returns `(estimate, variance, Q)`.
+    """
+    sum_wi = float(wi.sum())
+    mu = float(np.sum(wi * yi) / sum_wi)
+    v = float(1.0 / sum_wi)
+    q = float(np.sum(wi * (yi - mu) ** 2))
+    return mu, v, q
+
+
+# ── τ² estimators ─────────────────────────────────────────────────────────────
+
+
+def _tau2_dl(yi: NDArray[_F64], vi: NDArray[_F64]) -> float:
+    """DerSimonian-Laird moment estimator.
+
+    DerSimonian & Laird (1986).
+    """
+    wi = 1.0 / vi
+    sum_wi = float(wi.sum())
+    mu_fe, _, q = _pool(yi, wi)
+    k = len(yi)
+    c = sum_wi - float(np.sum(wi**2)) / sum_wi
+    return max(0.0, (q - (k - 1)) / c)
+
+
+def _tau2_reml(yi: NDArray[_F64], vi: NDArray[_F64]) -> float:
+    """Restricted maximum likelihood estimator.
+
+    Viechtbauer (2005).
+    """
+
+    def neg_reml(tau2: float) -> float:
+        wi = 1.0 / (vi + tau2)
+        sum_wi = float(wi.sum())
+        mu = float(np.sum(wi * yi) / sum_wi)
+        q_star = float(np.sum(wi * (yi - mu) ** 2))
+        return float(0.5 * (np.sum(np.log(vi + tau2)) + np.log(sum_wi) + q_star))
+
+    upper = max(100.0, float(vi.max()) * len(yi) * 10)
+    return max(0.0, float(minimize_scalar(neg_reml, bounds=(0.0, upper), method="bounded").x))
+
+
+def _tau2_ml(yi: NDArray[_F64], vi: NDArray[_F64]) -> float:
+    """Maximum likelihood estimator.
+
+    Viechtbauer (2005).
+    """
+
+    def neg_ml(tau2: float) -> float:
+        wi = 1.0 / (vi + tau2)
+        mu = float(np.sum(wi * yi) / wi.sum())
+        q_star = float(np.sum(wi * (yi - mu) ** 2))
+        return float(0.5 * (np.sum(np.log(vi + tau2)) + q_star))
+
+    upper = max(100.0, float(vi.max()) * len(yi) * 10)
+    return max(0.0, float(minimize_scalar(neg_ml, bounds=(0.0, upper), method="bounded").x))
+
+
+def _tau2_pm(yi: NDArray[_F64], vi: NDArray[_F64]) -> float:
+    """Paule-Mandel generalized Q-statistic estimator.
+
+    Paule & Mandel (1982).
+    """
+    k = len(yi)
+
+    def q_star_excess(tau2: float) -> float:
+        wi = 1.0 / (vi + tau2)
+        mu = float(np.sum(wi * yi) / wi.sum())
+        return float(np.sum(wi * (yi - mu) ** 2)) - (k - 1)
+
+    if q_star_excess(0.0) <= 0.0:
+        return 0.0
+    upper = max(100.0, float(vi.max()) * k * 10)
+    return float(brentq(q_star_excess, 0.0, upper))
+
+
+def _tau2_eb(yi: NDArray[_F64], vi: NDArray[_F64]) -> float:
+    """Empirical Bayes estimator via fixed-point root-finding.
+
+    Finds τ² satisfying τ² = max(0, (Q*(τ²) − (k−1)) / c(τ²)). Simple fixed-point iteration can
+    oscillate, so the root is found with `brentq`. Morris (1983), Viechtbauer (2005).
+    """
+    k = len(yi)
+
+    def g(tau2: float) -> float:
+        wi = 1.0 / (vi + tau2)
+        sum_wi = float(wi.sum())
+        mu = float(np.sum(wi * yi) / sum_wi)
+        q_star = float(np.sum(wi * (yi - mu) ** 2))
+        c = sum_wi - float(np.sum(wi**2)) / sum_wi
+        return max(0.0, (q_star - (k - 1)) / c)
+
+    tau2_0 = g(0.0)  # equals DL at τ²=0
+    if tau2_0 == 0.0:
+        return 0.0
+
+    def h(tau2: float) -> float:
+        return g(tau2) - tau2
+
+    if h(tau2_0) >= 0.0:  # pragma: no cover
+        upper = tau2_0 * 100.0
+        return float(brentq(h, tau2_0, upper))
+    return float(brentq(h, 0.0, tau2_0))
+
+
+def _tau2_sj(
+    yi: NDArray[_F64],
+    vi: NDArray[_F64],
+    *,
+    max_iter: int = 100,
+    tol: float = 1e-10,
+) -> float:
+    """Sidik-Jonkman iterative estimator.
+
+    Sidik & Jonkman (2005).
+    """
+    k = len(yi)
+    y_bar = float(yi.mean())
+    tau2 = float(np.sum((yi - y_bar) ** 2) / k)
+    if tau2 == 0.0:
+        tau2 = float(vi.mean())
+    for _ in range(max_iter):
+        wi = 1.0 / (vi + tau2)
+        mu = float(np.sum(wi * yi) / wi.sum())
+        tau2_new = float(np.sum((yi - mu) ** 2) / k)
+        if abs(tau2_new - tau2) < tol:
+            return tau2_new
+        tau2 = tau2_new
+    return tau2  # pragma: no cover
+
+
+_TAU2_FN = {
+    "DL": _tau2_dl,
+    "REML": _tau2_reml,
+    "ML": _tau2_ml,
+    "PM": _tau2_pm,
+    "EB": _tau2_eb,
+    "SJ": _tau2_sj,
+}
+
+
+# ── Result object ─────────────────────────────────────────────────────────────
+
+
+class MetaResult:
+    """Pooled meta-analytic estimate and associated statistics.
+
+    Attributes
+    ----------
+    estimate : float
+        Pooled effect-size estimate.
+    se : float
+        Standard error of `estimate` (Hartung-Knapp adjusted when applicable).
+    ci_low : float
+        Lower bound of the confidence interval.
+    ci_high : float
+        Upper bound of the confidence interval.
+    tau2 : float
+        Between-study variance estimate (0 for fixed/common effects).
+    i2 : float
+        I² heterogeneity statistic in percent; Higgins & Thompson (2002).
+    h2 : float
+        H² = max(1, Q / (k - 1)); Higgins & Thompson (2002).
+    q : float
+        Cochran's Q statistic (fixed-effects weights).
+    q_df : int
+        Degrees of freedom for Q (k - 1).
+    q_pvalue : float
+        Two-sided p-value for the Q test of homogeneity.
+    k : int
+        Number of studies.
+    method : str
+        Pooling method / τ² estimator code.
+    conf_level : float
+        Confidence level used for the interval.
+    hartung_knapp : bool
+        Whether the Hartung-Knapp variance adjustment was applied.
+    measure : str
+        Effect-size measure inherited from the input `EffectSizeResult`.
+    weights : ndarray, shape (k,)
+        Relative study weights as percentages (sum to 100).
+    """
+
+    def __init__(
+        self,
+        *,
+        estimate: float,
+        se: float,
+        ci_low: float,
+        ci_high: float,
+        tau2: float,
+        i2: float,
+        h2: float,
+        q: float,
+        q_df: int,
+        q_pvalue: float,
+        k: int,
+        method: str,
+        conf_level: float,
+        hartung_knapp: bool,
+        measure: str,
+        weights: NDArray[_F64],
+    ) -> None:
+        self.estimate = estimate
+        self.se = se
+        self.ci_low = ci_low
+        self.ci_high = ci_high
+        self.tau2 = tau2
+        self.i2 = i2
+        self.h2 = h2
+        self.q = q
+        self.q_df = q_df
+        self.q_pvalue = q_pvalue
+        self.k = k
+        self.method = method
+        self.conf_level = conf_level
+        self.hartung_knapp = hartung_knapp
+        self.measure = measure
+        self.weights = weights
+
+    @property
+    def zval(self) -> float:
+        """Test statistic (z or t when `hartung_knapp` is True)."""
+        return self.estimate / self.se
+
+    @property
+    def pval(self) -> float:
+        """Two-sided p-value for H₀: θ = 0."""
+        if self.hartung_knapp:
+            return float(2.0 * t_dist.sf(abs(self.zval), df=self.k - 1))
+        return float(2.0 * norm.sf(abs(self.zval)))
+
+    def __repr__(self) -> str:
+        hk = ", HK" if self.hartung_knapp else ""
+        return (
+            f"MetaResult(method={self.method!r}{hk}, k={self.k}, "
+            f"estimate={self.estimate:.4f}, "
+            f"ci=[{self.ci_low:.4f}, {self.ci_high:.4f}], "
+            f"tau2={self.tau2:.4f}, I2={self.i2:.1f}%)"
+        )
+
+
+# ── Public API ────────────────────────────────────────────────────────────────
+
+
+def meta(
+    es: EffectSizeResult,
+    *,
+    method: str = "REML",
+    conf_level: float = 0.95,
+    hartung_knapp: bool = False,
+) -> MetaResult:
+    """Pool effect sizes using inverse-variance weighting.
+
+    Parameters
+    ----------
+    es : EffectSizeResult
+        Effect sizes and sampling variances from `effect_size()`.
+    method : str
+        Pooling method / τ² estimator. One of:
+
+        * `"FE"` / `"CE"` — fixed/common effects (τ² = 0)
+        * `"DL"` — DerSimonian & Laird (1986) moment estimator
+        * `"REML"` — restricted maximum likelihood (default)
+        * `"ML"` — maximum likelihood
+        * `"PM"` — Paule & Mandel (1982) generalized Q-statistic
+        * `"EB"` — empirical Bayes (Morris 1983)
+        * `"SJ"` — Sidik & Jonkman (2005) iterative estimator
+
+    conf_level : float
+        Confidence level (default 0.95).
+    hartung_knapp : bool
+        Apply the Hartung-Knapp (2001) variance correction for random-effects models. Scales the
+        standard error by sqrt(Q* / (k - 1)) and uses a t_{k-1} reference distribution. Ignored for
+        fixed/common effects.
+
+    Returns
+    -------
+    MetaResult
+
+    Examples
+    --------
+    Pool log odds ratios from BCG-trial data using REML random effects:
+
+    ```{python}
+    import pandas as pd
+    import glassdelta as gd
+
+    bcg = pd.DataFrame({
+        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+    })
+    es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+    m = gd.meta(es, method="REML")
+    m
+    ```
+    """
+    method = method.upper()
+    if method == "CE":
+        method = "FE"
+    if method not in _METHODS_ALL:
+        valid = ", ".join(f'"{m}"' for m in sorted(_METHODS_ALL))
+        raise ValueError(f"Unknown method {method!r}. Valid: {valid}.")
+
+    yi = es.yi
+    vi = es.vi
+    k = es.k
+
+    if k < 2 and method not in _METHODS_FE:
+        raise ValueError(f"Random-effects method {method!r} requires k ≥ 2 studies; got k={k}.")
+
+    # Fixed-effects Q (always computed; used for I², H², and heterogeneity tests)
+    wi_fe = 1.0 / vi
+    mu_fe, v_fe, q = _pool(yi, wi_fe)
+    q_df = k - 1
+    q_pvalue = float(chi2.sf(q, df=q_df)) if q_df > 0 else 1.0
+    i2 = max(0.0, (q - q_df) / q) * 100.0 if q > 0.0 else 0.0
+    h2 = max(1.0, q / q_df) if q_df > 0 else 1.0
+
+    alpha = 1.0 - conf_level
+
+    if method in _METHODS_FE:
+        tau2 = 0.0
+        mu, v = mu_fe, v_fe
+        wi = wi_fe
+        se = float(np.sqrt(v))
+        z = float(norm.ppf(1.0 - alpha / 2.0))
+        ci_low = mu - z * se
+        ci_high = mu + z * se
+
+    else:
+        tau2 = _TAU2_FN[method](yi, vi)
+        wi = 1.0 / (vi + tau2)
+        mu, v, q_star = _pool(yi, wi)
+        se = float(np.sqrt(v))
+
+        if hartung_knapp:
+            hk_se = se * float(np.sqrt(q_star / q_df))
+            t_crit = float(t_dist.ppf(1.0 - alpha / 2.0, df=q_df))
+            ci_low = mu - t_crit * hk_se
+            ci_high = mu + t_crit * hk_se
+            se = hk_se
+        else:
+            z = float(norm.ppf(1.0 - alpha / 2.0))
+            ci_low = mu - z * se
+            ci_high = mu + z * se
+
+    weights = wi / wi.sum() * 100.0
+
+    return MetaResult(
+        estimate=float(mu),
+        se=se,
+        ci_low=float(ci_low),
+        ci_high=float(ci_high),
+        tau2=tau2,
+        i2=i2,
+        h2=h2,
+        q=float(q),
+        q_df=q_df,
+        q_pvalue=q_pvalue,
+        k=k,
+        method=method,
+        conf_level=conf_level,
+        hartung_knapp=hartung_knapp,
+        measure=es.measure,
+        weights=weights,
+    )
