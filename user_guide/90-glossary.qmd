@@ -1,0 +1,103 @@
+---
+title: Glossary
+guide-section: "Reference"
+---
+
+**Back-transformation**
+Exponentiating a log-scale effect-size estimate to return it to its natural multiplicative scale.
+For log odds ratios, $\exp(\hat\theta)$ gives the odds ratio. Applied by default in forest plots for
+`OR`, `RR`, `PLO`, and `IRR` measures.
+
+**Cochran's Q**
+A chi-squared test statistic for homogeneity. Computed as $Q = \sum w_i (y_i - \hat\mu)^2$ where
+$w_i = 1/v_i$ are the fixed-effects weights. A large Q (relative to the degrees of freedom k−1)
+indicates more between-study variability than expected from sampling error alone.
+
+**Common effects model**
+Synonym for fixed effects. Encoded as `method="CE"` in GlassDelta (normalized to `"FE"` internally).
+Assumes all studies estimate the same true effect.
+
+**Conf level**
+Confidence level for the pooled estimate's interval. Default is 0.95 (95% CI). Controlled via
+`conf_level` in `meta()`.
+
+**Continuity correction**
+Addition of 0.5 to zero cells in a 2×2 table to keep the log odds or log risk ratio defined.
+Applied row-wise. Only rows with at least one zero cell are corrected.
+
+**DerSimonian-Laird (DL)**
+A moment estimator of τ²: $\max(0,\,(Q - (k-1)) / c)$, where $c = \sum w_i - \sum w_i^2 / \sum w_i$.
+Fast and closed-form but can be biased downward when k is small.
+
+**Empirical Bayes (EB)**
+A τ² estimator that finds the fixed point of the DL-like shrinkage function $g(\tau^2)$. GlassDelta
+solves the root $g(\tau^2) - \tau^2 = 0$ via `brentq` to avoid oscillation in the naive iteration.
+
+**EffectSizeResult**
+The return type of `effect_size()`. Holds per-study effect-size estimates `yi`, sampling variances
+`vi`, the measure code, optional study labels, and derived properties `sei` and `k`.
+
+**Fixed effects**
+A pooling model that assumes a single shared true effect. τ² = 0 and weights are $1/v_i$.
+Use `method="FE"` in `meta()`. Appropriate only when between-study heterogeneity is negligible.
+
+**Forest plot**
+The canonical meta-analysis visualization. Each study is shown as a weighted square with a
+horizontal CI bar and the summary estimate is a diamond. Rendered by `MetaResult.forest()`.
+
+**H²**
+$H^2 = \max(1,\, Q/(k-1))$. H² = 1 means no excess heterogeneity. H² = 4 means four times more
+variability than expected. Related to I² by $I^2 = 1 - 1/H^2$.
+
+**Hartung-Knapp (HK) adjustment**
+A variance correction for the random-effects pooled estimate that scales the standard error by
+$\sqrt{Q^*/(k-1)}$ and uses a $t_{k-1}$ reference distribution. Improves coverage when k is small.
+Enabled by `hartung_knapp=True` in `meta()`.
+
+**Hedges' g**
+A bias-corrected standardized mean difference. The small-sample correction factor
+$J(m) = 1 - 3/(4m-1)$ is applied to Cohen's d to reduce upward bias when sample sizes are small.
+
+**I²**
+The percentage of total variability attributable to between-study heterogeneity:
+$I^2 = \max(0,\, (Q - (k-1))/Q) \times 100$. Commonly interpreted as 25% (low), 50% (moderate),
+75% (high), though context matters.
+
+**Inverse-variance weighting**
+The pooling principle: each study is weighted by the reciprocal of its total variance. Under fixed
+effects the weight is $1/v_i$ and under random effects it is $1/(v_i + \tau^2)$.
+
+**Maximum likelihood (ML)**
+A τ² estimator that maximizes the full log-likelihood (without the REML correction for fixed
+effects). Biased downward relative to REML. Useful for likelihood ratio tests comparing models with
+different fixed parts.
+
+**MetaResult**
+The return type of `meta()`. Holds the pooled estimate, standard error, confidence interval, τ², I²,
+H², Q, Q df, Q p-value, study weights, pooling method, confidence level, and the `hartung_knapp`
+flag. Also provides `zval`, `pval`, and the `forest()` method.
+
+**Paule-Mandel (PM)**
+A τ² estimator that finds the value of τ² for which the weighted Q statistic equals its expectation
+k−1. Solved by root-finding (`brentq`). Generally comparable to REML.
+
+**Random effects**
+A pooling model that accounts for genuine between-study heterogeneity. Each study estimates a
+draw from a distribution of true effects with variance τ². Weights are $1/(v_i + \tau^2)$.
+
+**REML**
+Restricted maximum likelihood. The default τ² estimator in GlassDelta. Accounts for uncertainty in
+the pooled mean by profiling it out of the likelihood before estimating τ², giving less downward
+bias than ML.
+
+**Sampling variance**
+The within-study variance of the effect-size estimate, denoted $v_i$. Depends only on the study's
+own data (sample size, event counts, etc.) and drives the inverse-variance weight.
+
+**Sidik-Jonkman (SJ)**
+An iterative τ² estimator initialized from the naive sample variance of the effects. Iterates
+$\tau^2_{t+1} = (1/k) \sum (y_i - \hat\mu)^2$ to convergence. Performs well when τ² is large.
+
+**τ² (tau-squared)**
+The between-study variance parameter in a random-effects model. τ² = 0 reduces to fixed effects.
+GlassDelta offers six estimators: DL, REML, ML, PM, EB, SJ.

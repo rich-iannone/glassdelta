@@ -1,0 +1,58 @@
+# Great Docs Configuration
+# See https://posit-dev.github.io/great-docs/user-guide/configuration.html
+
+parser: numpy
+
+site_url: "https://rich-iannone.github.io/glassdelta/"
+
+dynamic: true
+
+logo:
+  light: assets/glassdelta_logo_light.png
+  dark: assets/glassdelta_logo_dark.png
+
+hero:
+  name: false
+  logo_height: 120px
+  badges: false
+
+# Lucide icons prepended to user-guide sidebar entries (keyed by page title).
+nav_icons:
+  sidebar:
+    "Get started": compass
+    "Installation": download
+    "Quick start": rocket
+    "Effect sizes": sigma
+    "Pooling models": layers
+    "Forest plots": chart-gantt
+    "Glossary": book-open
+
+authors:
+  - name: Richard Iannone
+    role: Maintainer
+    email: riannone@me.com
+    github: rich-iannone
+    orcid: 0000-0003-3925-190X
+
+# API Reference Structure
+# -----------------------
+
+reference:
+  - title: Effect sizes
+    desc: >
+      Compute standardized effect sizes and sampling variances from raw
+      study-level summary statistics.
+    contents:
+      - effect_size
+      - name: EffectSizeResult
+        members: true
+
+  - title: Pooling
+    desc: >
+      Pool effect sizes using inverse-variance weighting under fixed or
+      random effects, with six τ² estimators and optional Hartung-Knapp
+      variance adjustment.
+    contents:
+      - meta
+      - name: MetaResult
+        members: true

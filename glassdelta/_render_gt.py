@@ -1,0 +1,362 @@
+"""Altair renderers for forest and funnel plots.
+
+Uses Altair for the visual forest panel and a multi-panel ``hconcat`` layout to
+produce publication-ready plots.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
+from scipy.stats import norm
+
+if TYPE_CHECKING:
+    from glassdelta._effect_sizes import EffectSizeResult
+    from glassdelta._models import MetaResult
+
+__all__ = ["forest_plot"]
+
+_LOG_MEASURES: frozenset[str] = frozenset({"OR", "RR", "PLO", "IRR"})
+
+_MEASURE_LABELS: dict[str, tuple[str, str]] = {
+    "SMD": ("Standardized Mean Difference (Hedges' g)", "Hedges' g"),
+    "MD": ("Mean Difference", "Mean Difference"),
+    "OR": ("Odds Ratio", "Log Odds Ratio"),
+    "RR": ("Risk Ratio", "Log Risk Ratio"),
+    "COR": ("Fisher's z (Correlation)", "Fisher's z"),
+    "PLO": ("Proportion", "Logit Proportion"),
+    "IRR": ("Incidence Rate Ratio", "Log Incidence Rate Ratio"),
+}
+
+
+def forest_plot(
+    es: EffectSizeResult,
+    result: MetaResult,
+    *,
+    x_label: str | None = None,
+    back_transform: bool | None = None,
+    width: int = 700,
+) -> Any:
+    """Render a publication-ready forest plot for a meta-analytic result.
+
+    Parameters
+    ----------
+    es : EffectSizeResult
+        Effect sizes and sampling variances from `effect_size()`.
+    result : MetaResult
+        Pooled estimate from `meta()`.
+    x_label : str, optional
+        X-axis label. Defaults to the measure-appropriate label.
+    back_transform : bool, optional
+        Exponentiate the x-axis and statistics (for `OR`, `RR`, `PLO`, `IRR`).
+        Defaults to `True` when the measure is on the log scale.
+    width : int
+        Total chart width in pixels. Default 700.
+
+    Returns
+    -------
+    altair.Chart
+        A layered / concatenated Altair chart that displays inline in notebooks
+        or can be saved with `.save()`.
+
+    Examples
+    --------
+    Draw a forest plot for BCG-trial log odds ratios pooled with REML:
+
+    ```{python}
+    import pandas as pd
+    import glassdelta as gd
+
+    bcg = pd.DataFrame({
+        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+    })
+    es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+    m = gd.meta(es, method="REML")
+    m.forest(es)
+    ```
+    """
+    try:
+        import altair as alt  # pyright: ignore[reportMissingImports]
+    except ImportError as exc:  # pragma: no cover
+        raise ImportError(  # pragma: no cover
+            "Altair is required for forest_plot. Install it with `pip install altair`."
+        ) from exc
+
+    try:
+        import pandas as pd  # pyright: ignore[reportMissingImports]
+    except ImportError as exc:  # pragma: no cover
+        raise ImportError(  # pragma: no cover
+            "pandas is required for forest_plot. Install it with `pip install pandas`."
+        ) from exc
+
+    # ── Back-transform and axis label ─────────────────────────────────────────
+
+    if back_transform is None:
+        back_transform = es.measure in _LOG_MEASURES
+
+    if x_label is None:
+        bt_label, raw_label = _MEASURE_LABELS.get(es.measure, ("Effect Size", "Effect Size"))
+        x_label = bt_label if back_transform else raw_label
+
+    k = es.k
+    yi = es.yi.copy()
+    sei = es.sei.copy()
+    conf_z = float(norm.ppf(1.0 - (1.0 - result.conf_level) / 2.0))
+
+    labels = es.labels if es.labels is not None else [f"Study {i + 1}" for i in range(k)]
+
+    ci_low_arr = yi - conf_z * sei
+    ci_high_arr = yi + conf_z * sei
+
+    if back_transform:
+        yi_show = np.exp(yi)
+        ci_low_arr = np.exp(ci_low_arr)
+        ci_high_arr = np.exp(ci_high_arr)
+        est_show = float(np.exp(result.estimate))
+        sum_ci_low = float(np.exp(result.ci_low))
+        sum_ci_high = float(np.exp(result.ci_high))
+        ref_x = 1.0
+    else:
+        yi_show = yi.copy()
+        est_show = result.estimate
+        sum_ci_low = result.ci_low
+        sum_ci_high = result.ci_high
+        ref_x = 0.0
+
+    # ── Formatted text columns ────────────────────────────────────────────────
+
+    level_pct = int(result.conf_level * 100)
+
+    def _fmt(v: float, lo: float, hi: float) -> str:
+        return f"{v:.3f} [{lo:.3f}, {hi:.3f}]"
+
+    stat_strs = [
+        _fmt(float(yi_show[i]), float(ci_low_arr[i]), float(ci_high_arr[i])) for i in range(k)
+    ]
+    sum_stat = _fmt(est_show, sum_ci_low, sum_ci_high)
+    weight_strs = [f"{w:.1f}%" for w in result.weights]
+
+    # ── Row numbering ─────────────────────────────────────────────────────────
+    # Row 0: column headers; rows 1..k: studies; row k+2: summary (k+1 is the gap)
+
+    study_rows = list(range(1, k + 1))
+    sum_row = k + 2
+
+    # ── DataFrames ────────────────────────────────────────────────────────────
+
+    study_df = pd.DataFrame({
+        "row": study_rows,
+        "label": labels,
+        "yi": yi_show,
+        "ci_low": ci_low_arr,
+        "ci_high": ci_high_arr,
+        "weight": result.weights,
+        "stat_str": stat_strs,
+        "weight_str": weight_strs,
+        "is_summary": [0] * k,
+    })
+
+    sum_df = pd.DataFrame({
+        "row": [sum_row],
+        "label": ["Summary"],
+        "yi": [est_show],
+        "ci_low": [sum_ci_low],
+        "ci_high": [sum_ci_high],
+        "weight": [100.0],
+        "stat_str": [sum_stat],
+        "weight_str": [""],
+        "is_summary": [1],
+    })
+
+    # Header row used for text panels only
+    hdr_df = pd.DataFrame({
+        "row": [0.0],
+        "label": ["Study"],
+        "yi": [float("nan")],
+        "ci_low": [float("nan")],
+        "ci_high": [float("nan")],
+        "weight": [float("nan")],
+        "stat_str": [f"Estimate [{level_pct}% CI]"],
+        "weight_str": ["Weight"],
+        "is_summary": [2],
+    })
+
+    all_df = pd.concat([hdr_df, study_df, sum_df], ignore_index=True)
+    regular_df = pd.DataFrame(all_df[all_df["is_summary"] == 0])
+    bold_df = pd.DataFrame(all_df[all_df["is_summary"] != 0])
+
+    # ── X scale ───────────────────────────────────────────────────────────────
+
+    all_x = np.array(
+        [float(v) for v in list(study_df["ci_low"]) + list(study_df["ci_high"])]
+        + [sum_ci_low, sum_ci_high]
+    )
+    x_range = float(all_x.max()) - float(all_x.min())
+    x_pad = max(x_range * 0.08, 1e-6)
+    x_min = float(all_x.min()) - x_pad
+    x_max = float(all_x.max()) + x_pad
+    x_scale = alt.Scale(domain=[x_min, x_max])
+
+    # ── Y scale (reversed: row 0 at top) ─────────────────────────────────────
+
+    y_top = -0.7
+    y_bot = sum_row + 0.7
+    y_scale = alt.Scale(domain=[y_bot, y_top])
+
+    row_px = 22
+    height = int((sum_row + 2) * row_px)
+
+    # ── Panel widths ──────────────────────────────────────────────────────────
+
+    LABEL_W = 175
+    STATS_W = 160
+    WEIGHT_W = 60
+    PLOT_W = max(180, width - LABEL_W - STATS_W - WEIGHT_W)
+
+    # ── Helper: y encoding ────────────────────────────────────────────────────
+
+    def _y(axis: Any = None) -> alt.Y:
+        return alt.Y("row:Q", scale=y_scale, axis=axis)
+
+    _y_hidden = alt.Axis(labels=False, ticks=False, domain=False, grid=False, title=None)
+
+    # ── Label panel ───────────────────────────────────────────────────────────
+
+    label_regular = (
+        alt.Chart(regular_df)
+        .mark_text(align="right", baseline="middle", fontSize=11, color="#222")
+        .encode(x=alt.value(LABEL_W - 6), y=_y(_y_hidden), text="label:N")
+    )
+    label_bold = (
+        alt.Chart(bold_df)
+        .mark_text(align="right", baseline="middle", fontSize=11, fontWeight="bold", color="#222")
+        .encode(x=alt.value(LABEL_W - 6), y=_y(), text="label:N")
+    )
+    label_panel = alt.layer(label_regular, label_bold).properties(width=LABEL_W, height=height)
+
+    # ── Forest panel ──────────────────────────────────────────────────────────
+
+    x_ax = alt.Axis(title=x_label, titleFontSize=11, labelFontSize=10, tickCount=5)
+
+    def _x(field: str = "ci_low") -> alt.X:
+        return alt.X(f"{field}:Q", scale=x_scale, axis=x_ax)
+
+    # CI bars for individual studies
+    ci_bars = (
+        alt.Chart(study_df)
+        .mark_rule(strokeWidth=1.5, color="#1f77b4")
+        .encode(x=_x("ci_low"), x2="ci_high:Q", y=_y(_y_hidden))
+    )
+
+    # Weighted squares for individual studies
+    pts = (
+        alt.Chart(study_df)
+        .mark_point(filled=True, shape="square", color="#1f77b4")
+        .encode(
+            x=_x("yi"),
+            y=_y(_y_hidden),
+            size=alt.Size(
+                "weight:Q",
+                scale=alt.Scale(range=[25, 280]),
+                legend=None,
+            ),
+        )
+    )
+
+    # Summary CI bar (thicker)
+    sum_ci_bar = (
+        alt.Chart(sum_df)
+        .mark_rule(strokeWidth=2, color="#1f77b4")
+        .encode(x=_x("ci_low"), x2="ci_high:Q", y=_y(_y_hidden))
+    )
+
+    # Summary diamond
+    diamond = (
+        alt.Chart(sum_df)
+        .mark_point(filled=True, shape="diamond", color="#1f77b4", size=160)
+        .encode(x=_x("yi"), y=_y(_y_hidden))
+    )
+
+    # Reference line (dashed, at 0 or 1)
+    ref_df = pd.DataFrame({"x": [ref_x]})
+    ref_line = (
+        alt.Chart(ref_df)
+        .mark_rule(strokeDash=[4, 3], color="#999", strokeWidth=1)
+        .encode(x=alt.X("x:Q", scale=x_scale))
+    )
+
+    # Separator line between studies and summary
+    sep_df = pd.DataFrame({"y": [k + 1.5]})
+    sep_line = (
+        alt.Chart(sep_df)
+        .mark_rule(color="#ccc", strokeWidth=0.8)
+        .encode(y=alt.Y("y:Q", scale=y_scale))
+    )
+
+    forest_panel = alt.layer(
+        ref_line, ci_bars, pts, sum_ci_bar, diamond, sep_line
+    ).properties(width=PLOT_W, height=height)
+
+    # ── Statistics text panel ─────────────────────────────────────────────────
+
+    stats_regular = (
+        alt.Chart(regular_df)
+        .mark_text(align="left", baseline="middle", fontSize=11, color="#222")
+        .encode(x=alt.value(6), y=_y(_y_hidden), text="stat_str:N")
+    )
+    stats_bold = (
+        alt.Chart(bold_df)
+        .mark_text(align="left", baseline="middle", fontSize=11, fontWeight="bold", color="#222")
+        .encode(x=alt.value(6), y=_y(), text="stat_str:N")
+    )
+    stats_panel = alt.layer(stats_regular, stats_bold).properties(width=STATS_W, height=height)
+
+    # ── Weight text panel ─────────────────────────────────────────────────────
+
+    weight_regular = (
+        alt.Chart(regular_df)
+        .mark_text(align="right", baseline="middle", fontSize=11, color="#555")
+        .encode(x=alt.value(WEIGHT_W - 4), y=_y(_y_hidden), text="weight_str:N")
+    )
+    weight_bold = (
+        alt.Chart(bold_df)
+        .mark_text(align="right", baseline="middle", fontSize=11, fontWeight="bold", color="#555")
+        .encode(x=alt.value(WEIGHT_W - 4), y=_y(), text="weight_str:N")
+    )
+    weight_panel = alt.layer(weight_regular, weight_bold).properties(width=WEIGHT_W, height=height)
+
+    # ── Heterogeneity footer (as chart title/subtitle) ────────────────────────
+
+    hk_note = ", HK-adjusted" if result.hartung_knapp else ""
+    if result.method in {"FE", "CE"}:
+        tau2_str = "τ² = 0 (fixed effects)"
+    else:
+        tau2_str = f"τ² = {result.tau2:.4f}  (method: {result.method}{hk_note})"
+
+    footer = (
+        f"{tau2_str};  I² = {result.i2:.1f}%;  "
+        f"Q({result.q_df}) = {result.q:.2f}, p = {result.q_pvalue:.3f}"
+    )
+
+    # ── Assemble ──────────────────────────────────────────────────────────────
+
+    chart = (
+        alt.hconcat(label_panel, forest_panel, stats_panel, weight_panel, spacing=0)
+        .resolve_scale(y="shared")
+        .properties(
+            title=alt.TitleParams(
+                text=footer,
+                anchor="start",
+                fontSize=10,
+                color="#666",
+            )
+        )
+        .configure_view(strokeWidth=0)
+        .configure_axis(grid=False)
+    )
+
+    return chart

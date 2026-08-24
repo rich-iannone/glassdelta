@@ -1,0 +1,165 @@
+---
+title: Forest plots
+guide-section: "Core concepts"
+---
+
+```{python}
+#| echo: false
+#| output: false
+import great_docs as gd
+
+gd.enable_tbl_preview(n_head=8, n_tail=3)
+```
+
+A forest plot is the canonical visualization for a meta-analysis. GlassDelta renders one through
+`MetaResult.forest()`, which takes the `EffectSizeResult` used to fit the model and returns an
+Altair chart suitable for display in notebooks or export to PNG/SVG.
+
+```{python}
+import pandas as pd
+import glassdelta as gd
+
+bcg = pd.DataFrame({
+    "author": [
+        "Aronson", "Ferguson & Simes", "Rosenthal et al",
+        "Hart & Sutherland", "Frimodt-Moller et al", "Stein & Aronson",
+        "Vandiviere et al", "TPT Madras", "Coetzee & Berjak",
+        "Rosenthal et al", "Comstock et al", "Comstock & Webster",
+        "Comstock et al",
+    ],
+    "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+    "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+    "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+    "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+})
+
+es = gd.effect_size(
+    bcg, measure="OR",
+    ai="tpos", bi="tneg", ci="cpos", di="cneg",
+    labels="author",
+)
+m = gd.meta(es, method="REML")
+```
+
+## Basic forest plot
+
+Call `m.forest(es)` to draw the plot. Each study appears as a square (area proportional to weight)
+with a horizontal bar for the confidence interval. The summary row at the bottom shows a diamond
+centered on the pooled estimate.
+
+```{python}
+m.forest(es)
+```
+
+## Reading the plot
+
+The four columns are:
+
+1. **Study**: the study label from `labels=` in `effect_size()`, or "Study 1", "Study 2", … when
+   no labels are provided.
+2. **Forest chart**: the visual panel. The dashed vertical line is the null (OR = 1 for
+   back-transformed log-scale measures, 0 for raw scales). The horizontal bar spans the confidence
+   interval at the `conf_level` used in `meta()`.
+3. **Estimate [CI]**: the numeric point estimate and confidence interval, formatted to three decimal
+   places.
+4. **Weight**: each study's relative weight as a percentage, summing to 100 across all studies.
+
+The gray footer line carries the heterogeneity statistics: τ², I², and Cochran's Q with its p-value,
+plus the pooling method and any Hartung-Knapp note.
+
+## Back-transformation
+
+For log-scale measures (`OR`, `RR`, `PLO`, `IRR`), the x-axis and statistics column are
+back-transformed to the natural scale by default (`back_transform=True`). Pass
+`back_transform=False` to work on the log scale.
+
+```{python}
+m.forest(es, back_transform=False)
+```
+
+On the log scale the null line moves to 0 and the x-axis label changes to "Log Odds Ratio".
+
+For measures that are already on a natural scale (`SMD`, `MD`, `COR`), `back_transform` defaults to
+`False` and has no effect even when set to `True`. For SMD there is no log transformation to undo,
+and for COR you would apply `np.tanh` manually.
+
+## Custom x-axis label
+
+Override the inferred x-axis label with `x_label`:
+
+```{python}
+m.forest(es, x_label="Vaccine Efficacy (OR)")
+```
+
+## Chart width
+
+The default total width is 700 pixels. Adjust with `width`:
+
+```{python}
+m.forest(es, width=900)
+```
+
+The forest panel expands to fill the extra space while the text columns stay fixed.
+
+## Study labels
+
+Labels come from the `labels=` argument passed to `effect_size()`. Without labels, studies are
+named "Study 1" through "Study k":
+
+```{python}
+es_unlabeled = gd.effect_size(
+    bcg, measure="OR",
+    ai="tpos", bi="tneg", ci="cpos", di="cneg",
+)
+m_unlabeled = gd.meta(es_unlabeled, method="REML")
+m_unlabeled.forest(es_unlabeled)
+```
+
+## Fixed-effects forest plot
+
+Forest plots work for any pooling method. The footer reflects the method used:
+
+```{python}
+m_fe = gd.meta(es, method="FE")
+m_fe.forest(es)
+```
+
+Under fixed effects τ² = 0 and all variability in the forest comes from sampling error. The squares
+tend to be more differentiated in size because fixed-effects weights span a wider range.
+
+## SMD example
+
+For Hedges' g (SMD), the null line is at 0 and the x-axis label is "Hedges' g". No
+back-transformation is applied.
+
+```{python}
+smd_data = pd.DataFrame({
+    "study":   ["A", "B", "C", "D", "E"],
+    "m1":  [52.1, 48.3, 61.0, 44.5, 57.2],
+    "sd1": [10.2,  9.8, 11.5,  8.9, 10.8],
+    "n1":  [  45,   38,   52,   40,   48],
+    "m2":  [47.5, 44.1, 55.2, 41.0, 52.5],
+    "sd2": [ 9.9, 10.3, 10.8,  9.1, 10.1],
+    "n2":  [  43,   36,   50,   38,   45],
+})
+
+es_smd = gd.effect_size(
+    smd_data, measure="SMD",
+    m1="m1", sd1="sd1", n1="n1",
+    m2="m2", sd2="sd2", n2="n2",
+    labels="study",
+)
+m_smd = gd.meta(es_smd, method="REML")
+m_smd.forest(es_smd)
+```
+
+## Saving the plot
+
+The returned object is an Altair `Chart`. Use `.save()` to write it to disk:
+
+```python
+chart = m.forest(es)
+chart.save("forest.html")   # interactive HTML
+chart.save("forest.png")    # PNG (requires vl-convert-python)
+chart.save("forest.svg")    # SVG
+```
