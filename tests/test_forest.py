@@ -105,7 +105,11 @@ class TestXLabel:
 
     def test_or_back_transform_default_label(self) -> None:
         pytest.importorskip("altair")
-        for measure, expected in [("OR", "Odds Ratio"), ("RR", "Risk Ratio"), ("IRR", "Incidence Rate Ratio")]:
+        for measure, expected in [
+            ("OR", "Odds Ratio"),
+            ("RR", "Risk Ratio"),
+            ("IRR", "Incidence Rate Ratio"),
+        ]:
             es_m = EffectSizeResult(yi=YI.copy(), vi=VI.copy(), measure=measure)
             r = _result(es_m)
             spec_str = str(forest_plot(es_m, r).to_dict())
@@ -226,6 +230,7 @@ class TestEdgeCases:
         result = _result(es, method="REML")
         chart = forest_plot(es, result)
         spec_str = str(chart.to_dict())
+
         assert "Effect Size" in spec_str
 
     def test_cor_measure_no_back_transform(self) -> None:
@@ -236,4 +241,27 @@ class TestEdgeCases:
         result = meta(es)
         chart = forest_plot(es, result)
         spec_str = str(chart.to_dict())
+
         assert "Fisher" in spec_str
+
+    def test_pi_in_footer_for_re(self) -> None:
+        pytest.importorskip("altair")
+        es = _es()
+        result = _result(es)
+
+        assert result.pred_low is not None
+
+        spec_str = str(forest_plot(es, result).to_dict())
+
+        assert "PI = [" in spec_str
+
+    def test_no_pi_in_footer_for_fe(self) -> None:
+        pytest.importorskip("altair")
+        es = _es()
+        result = _result(es, method="FE")
+
+        assert result.pred_low is None
+
+        spec_str = str(forest_plot(es, result).to_dict())
+
+        assert "PI = [" not in spec_str

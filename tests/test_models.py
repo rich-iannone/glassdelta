@@ -409,3 +409,78 @@ class TestMetaErrors:
         m = meta(_make_es(), method="reml")
 
         assert m.method == "REML"
+
+
+# ── Prediction intervals ──────────────────────────────────────────────────────
+
+
+class TestPredictionInterval:
+    def test_re_k5_has_pi(self) -> None:
+        m = meta(_make_es(), method="REML")
+
+        assert m.pred_low is not None
+        assert m.pred_high is not None
+
+    def test_fe_pi_is_none(self) -> None:
+        m = meta(_make_es(), method="FE")
+
+        assert m.pred_low is None
+        assert m.pred_high is None
+
+    def test_k2_pi_is_none(self) -> None:
+        es2 = EffectSizeResult(
+            yi=np.array([0.2, 0.4]),
+            vi=np.array([0.01, 0.02]),
+            measure="SMD",
+        )
+        m = meta(es2, method="REML")
+
+        assert m.pred_low is None
+        assert m.pred_high is None
+
+    def test_pi_wider_than_ci(self) -> None:
+        m = meta(_make_es(), method="REML")
+        assert m.pred_low is not None and m.pred_high is not None
+
+        assert m.pred_low < m.ci_low
+        assert m.pred_high > m.ci_high
+
+    def test_pi_symmetric_around_estimate(self) -> None:
+        m = meta(_make_es(), method="REML")
+        assert m.pred_low is not None and m.pred_high is not None
+
+        half_lo = m.estimate - m.pred_low
+        half_hi = m.pred_high - m.estimate
+        assert half_lo == pytest.approx(half_hi, rel=1e-10)
+
+    def test_pi_values_match_formula(self) -> None:
+        # Reference: μ ± t_{k-2} * sqrt(τ² + mean(vi))
+        m = meta(_make_es(), method="DL")
+        assert m.pred_low is not None and m.pred_high is not None
+
+        pi_se = float(np.sqrt(m.tau2 + float(VI.mean())))
+        t_crit = float(t_dist.ppf(0.975, df=K - 2))
+        expected_lo = m.estimate - t_crit * pi_se
+        expected_hi = m.estimate + t_crit * pi_se
+
+        assert m.pred_low == pytest.approx(expected_lo, rel=1e-10)
+        assert m.pred_high == pytest.approx(expected_hi, rel=1e-10)
+
+    @pytest.mark.parametrize("method", ["DL", "REML", "ML", "PM", "EB", "SJ"])
+    def test_all_re_methods_have_pi(self, method: str) -> None:
+        m = meta(_make_es(), method=method)
+
+        assert m.pred_low is not None
+        assert m.pred_high is not None
+
+    def test_repr_shows_pi_for_re(self) -> None:
+        m = meta(_make_es(), method="REML")
+        r = repr(m)
+
+        assert "pi=[" in r
+
+    def test_repr_no_pi_for_fe(self) -> None:
+        m = meta(_make_es(), method="FE")
+        r = repr(m)
+
+        assert "pi=[" not in r
