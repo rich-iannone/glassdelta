@@ -148,42 +148,48 @@ def forest_plot(
 
     # ── DataFrames ────────────────────────────────────────────────────────────
 
-    study_df = pd.DataFrame({
-        "row": study_rows,
-        "label": labels,
-        "yi": yi_show,
-        "ci_low": ci_low_arr,
-        "ci_high": ci_high_arr,
-        "weight": result.weights,
-        "stat_str": stat_strs,
-        "weight_str": weight_strs,
-        "is_summary": [0] * k,
-    })
+    study_df = pd.DataFrame(
+        {
+            "row": study_rows,
+            "label": labels,
+            "yi": yi_show,
+            "ci_low": ci_low_arr,
+            "ci_high": ci_high_arr,
+            "weight": result.weights,
+            "stat_str": stat_strs,
+            "weight_str": weight_strs,
+            "is_summary": [0] * k,
+        }
+    )
 
-    sum_df = pd.DataFrame({
-        "row": [sum_row],
-        "label": ["Summary"],
-        "yi": [est_show],
-        "ci_low": [sum_ci_low],
-        "ci_high": [sum_ci_high],
-        "weight": [100.0],
-        "stat_str": [sum_stat],
-        "weight_str": [""],
-        "is_summary": [1],
-    })
+    sum_df = pd.DataFrame(
+        {
+            "row": [sum_row],
+            "label": ["Summary"],
+            "yi": [est_show],
+            "ci_low": [sum_ci_low],
+            "ci_high": [sum_ci_high],
+            "weight": [100.0],
+            "stat_str": [sum_stat],
+            "weight_str": [""],
+            "is_summary": [1],
+        }
+    )
 
     # Header row used for text panels only
-    hdr_df = pd.DataFrame({
-        "row": [0.0],
-        "label": ["Study"],
-        "yi": [float("nan")],
-        "ci_low": [float("nan")],
-        "ci_high": [float("nan")],
-        "weight": [float("nan")],
-        "stat_str": [f"Estimate [{level_pct}% CI]"],
-        "weight_str": ["Weight"],
-        "is_summary": [2],
-    })
+    hdr_df = pd.DataFrame(
+        {
+            "row": [0.0],
+            "label": ["Study"],
+            "yi": [float("nan")],
+            "ci_low": [float("nan")],
+            "ci_high": [float("nan")],
+            "weight": [float("nan")],
+            "stat_str": [f"Estimate [{level_pct}% CI]"],
+            "weight_str": ["Weight"],
+            "is_summary": [2],
+        }
+    )
 
     all_df = pd.concat([hdr_df, study_df, sum_df], ignore_index=True)
     regular_df = pd.DataFrame(all_df[all_df["is_summary"] == 0])
@@ -297,9 +303,9 @@ def forest_plot(
         .encode(y=alt.Y("y:Q", scale=y_scale))
     )
 
-    forest_panel = alt.layer(
-        ref_line, ci_bars, pts, sum_ci_bar, diamond, sep_line
-    ).properties(width=PLOT_W, height=height)
+    forest_panel = alt.layer(ref_line, ci_bars, pts, sum_ci_bar, diamond, sep_line).properties(
+        width=PLOT_W, height=height
+    )
 
     # ── Statistics text panel ─────────────────────────────────────────────────
 
@@ -337,9 +343,20 @@ def forest_plot(
     else:
         tau2_str = f"τ² = {result.tau2:.4f}  (method: {result.method}{hk_note})"
 
+    if result.pred_low is not None and result.pred_high is not None:
+        if back_transform:
+            pi_lo = float(np.exp(result.pred_low))
+            pi_hi = float(np.exp(result.pred_high))
+        else:
+            pi_lo = result.pred_low
+            pi_hi = result.pred_high
+        pi_str = f";  PI = [{pi_lo:.3f}, {pi_hi:.3f}]"
+    else:
+        pi_str = ""
+
     footer = (
         f"{tau2_str};  I² = {result.i2:.1f}%;  "
-        f"Q({result.q_df}) = {result.q:.2f}, p = {result.q_pvalue:.3f}"
+        f"Q({result.q_df}) = {result.q:.2f}, p = {result.q_pvalue:.3f}{pi_str}"
     )
 
     # ── Assemble ──────────────────────────────────────────────────────────────
