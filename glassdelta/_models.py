@@ -210,6 +210,10 @@ class MetaResult:
         Effect-size measure inherited from the input `EffectSizeResult`.
     weights : ndarray, shape (k,)
         Relative study weights as percentages (sum to 100).
+    pred_low : float or None
+        Lower bound of the prediction interval. `None` for fixed-effects models or k < 3.
+    pred_high : float or None
+        Upper bound of the prediction interval. `None` for fixed-effects models or k < 3.
     """
 
     def __init__(
@@ -231,6 +235,8 @@ class MetaResult:
         hartung_knapp: bool,
         measure: str,
         weights: NDArray[_F64],
+        pred_low: float | None = None,
+        pred_high: float | None = None,
     ) -> None:
         self.estimate = estimate
         self.se = se
@@ -248,6 +254,8 @@ class MetaResult:
         self.hartung_knapp = hartung_knapp
         self.measure = measure
         self.weights = weights
+        self.pred_low = pred_low
+        self.pred_high = pred_high
 
     @property
     def zval(self) -> float:
@@ -299,10 +307,13 @@ class MetaResult:
 
     def __repr__(self) -> str:
         hk = ", HK" if self.hartung_knapp else ""
+        pi_part = ""
+        if self.pred_low is not None and self.pred_high is not None:
+            pi_part = f", pi=[{self.pred_low:.4f}, {self.pred_high:.4f}]"
         return (
             f"MetaResult(method={self.method!r}{hk}, k={self.k}, "
             f"estimate={self.estimate:.4f}, "
-            f"ci=[{self.ci_low:.4f}, {self.ci_high:.4f}], "
+            f"ci=[{self.ci_low:.4f}, {self.ci_high:.4f}]{pi_part}, "
             f"tau2={self.tau2:.4f}, I2={self.i2:.1f}%)"
         )
 
@@ -416,6 +427,15 @@ def meta(
 
     weights = wi / wi.sum() * 100.0
 
+    # Prediction interval: μ ± t_{k-2} · sqrt(τ² + mean(vi)), RE only, k ≥ 3
+    pred_low: float | None = None
+    pred_high: float | None = None
+    if method not in _METHODS_FE and k >= 3:
+        pi_se = float(np.sqrt(tau2 + float(vi.mean())))
+        t_pi = float(t_dist.ppf(1.0 - alpha / 2.0, df=k - 2))
+        pred_low = float(mu) - t_pi * pi_se
+        pred_high = float(mu) + t_pi * pi_se
+
     return MetaResult(
         estimate=float(mu),
         se=se,
@@ -433,4 +453,6 @@ def meta(
         hartung_knapp=hartung_knapp,
         measure=es.measure,
         weights=weights,
+        pred_low=pred_low,
+        pred_high=pred_high,
     )
