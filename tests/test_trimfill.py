@@ -13,7 +13,7 @@ from glassdelta._render_gt import trimfill_plot
 # ── Shared fixture data ───────────────────────────────────────────────────────
 
 # 8 studies: clear left-asymmetry (excess on right side = studies above mean).
-# 5 above mean, 3 below — forces k0 > 0 for side="left".
+# 5 above mean, 3 below (forces k0 > 0 for side="left").
 YI = np.array([0.1, 0.4, 0.6, 0.8, 1.0, -0.5, -0.3, -0.2])
 VI = np.array([0.02, 0.03, 0.04, 0.02, 0.03, 0.02, 0.03, 0.04])
 K = 8
