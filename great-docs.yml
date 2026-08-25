@@ -26,6 +26,7 @@ nav_icons:
     "Pooling models": layers
     "Forest plots": chart-gantt
     "Funnel plots and publication bias": filter
+    "Sensitivity analysis": flask-conical
     "Glossary": book-open
 
 authors:
@@ -64,4 +65,12 @@ reference:
     contents:
       - egger_test
       - name: EggerResult
+        members: true
+
+  - title: Sensitivity analysis
+    desc: >
+      Leave-one-out re-fitting to identify influential studies.
+    contents:
+      - loo
+      - name: LooResult
         members: true

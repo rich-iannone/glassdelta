@@ -5,7 +5,7 @@ from __future__ import annotations
 from importlib.metadata import PackageNotFoundError, version
 
 from glassdelta._effect_sizes import EffectSizeResult, effect_size
-from glassdelta._models import EggerResult, MetaResult, egger_test, meta
+from glassdelta._models import EggerResult, LooResult, MetaResult, egger_test, loo, meta
 
 try:
     __version__ = version("glassdelta")
@@ -15,9 +15,11 @@ except PackageNotFoundError:  # pragma: no cover
 __all__ = [
     "EggerResult",
     "EffectSizeResult",
+    "LooResult",
     "MetaResult",
     "effect_size",
     "egger_test",
+    "loo",
     "meta",
     "__version__",
 ]

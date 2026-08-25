@@ -13,9 +13,9 @@ from scipy.stats import norm
 
 if TYPE_CHECKING:
     from glassdelta._effect_sizes import EffectSizeResult
-    from glassdelta._models import MetaResult
+    from glassdelta._models import LooResult, MetaResult
 
-__all__ = ["forest_plot", "funnel_plot"]
+__all__ = ["forest_plot", "funnel_plot", "loo_plot"]
 
 _LOG_MEASURES: frozenset[str] = frozenset({"OR", "RR", "PLO", "IRR"})
 
@@ -585,3 +585,205 @@ def funnel_plot(
     )
 
     return chart
+
+
+def loo_plot(
+    loo_result: LooResult,
+    *,
+    x_label: str | None = None,
+    back_transform: bool | None = None,
+    width: int = 600,
+) -> Any:
+    """Render a leave-one-out sensitivity plot.
+
+    Parameters
+    ----------
+    loo_result : LooResult
+        Output of `loo()`.
+    x_label : str, optional
+        X-axis label. Inferred from the measure when omitted.
+    back_transform : bool, optional
+        Exponentiate the x-axis for log-scale measures (`OR`, `RR`, `PLO`, `IRR`).
+        Defaults to `True` for those measures, `False` otherwise.
+    width : int
+        Chart width in pixels. Default 600.
+
+    Returns
+    -------
+    altair.Chart
+
+    Examples
+    --------
+    Plot leave-one-out sensitivity for BCG-trial log odds ratios:
+
+    ```{python}
+    import pandas as pd
+    import glassdelta as gd
+
+    bcg = pd.DataFrame({
+        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+    })
+    es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+    m = gd.meta(es, method="REML")
+    loo_result = gd.loo(es, m)
+    loo_result.plot()
+    ```
+    """
+    try:
+        import altair as alt  # pyright: ignore[reportMissingImports]
+    except ImportError as exc:  # pragma: no cover
+        raise ImportError(  # pragma: no cover
+            "Altair is required for loo_plot. Install it with `pip install altair`."
+        ) from exc
+
+    try:
+        import pandas as pd  # pyright: ignore[reportMissingImports]
+    except ImportError as exc:  # pragma: no cover
+        raise ImportError(  # pragma: no cover
+            "pandas is required for loo_plot. Install it with `pip install pandas`."
+        ) from exc
+
+    # -- Back-transform --------------------------------------------------------
+
+    if back_transform is None:
+        back_transform = loo_result.measure in _LOG_MEASURES
+
+    if x_label is None:
+        bt_label, raw_label = _MEASURE_LABELS.get(
+            loo_result.measure, ("Effect Size", "Effect Size")
+        )
+        x_label = bt_label if back_transform else raw_label
+
+    k = loo_result.k
+    estimates = loo_result.estimates.copy()
+    ci_lows = loo_result.ci_lows.copy()
+    ci_highs = loo_result.ci_highs.copy()
+    orig_est = loo_result.original.estimate
+    orig_ci_low = loo_result.original.ci_low
+    orig_ci_high = loo_result.original.ci_high
+
+    if back_transform:
+        estimates = np.exp(estimates)
+        ci_lows = np.exp(ci_lows)
+        ci_highs = np.exp(ci_highs)
+        orig_est = float(np.exp(orig_est))
+        orig_ci_low = float(np.exp(orig_ci_low))
+        orig_ci_high = float(np.exp(orig_ci_high))
+
+    level_pct = int(loo_result.conf_level * 100)
+
+    def _fmt(v: float, lo: float, hi: float) -> str:
+        return f"{v:.3f} [{lo:.3f}, {hi:.3f}]"
+
+    stat_strs = [
+        _fmt(float(estimates[i]), float(ci_lows[i]), float(ci_highs[i])) for i in range(k)
+    ]
+
+    # Row ordering: first study at top
+    rows = list(range(k, 0, -1))
+
+    df = pd.DataFrame({
+        "row": rows,
+        "label": loo_result.labels,
+        "est": estimates,
+        "ci_low": ci_lows,
+        "ci_high": ci_highs,
+        "stat_str": stat_strs,
+    })
+
+    # -- Scales ----------------------------------------------------------------
+
+    all_x = np.concatenate([ci_lows, ci_highs, [orig_ci_low, orig_ci_high]])
+    x_range = float(all_x.max()) - float(all_x.min())
+    x_pad = max(x_range * 0.08, 1e-6)
+    x_min = float(all_x.min()) - x_pad
+    x_max = float(all_x.max()) + x_pad
+    x_scale = alt.Scale(domain=[x_min, x_max])
+
+    y_scale = alt.Scale(domain=[0, k + 1])
+    y_hidden = alt.Axis(labels=False, ticks=False, domain=False, grid=False, title=None)
+
+    row_px = 22
+    height = int((k + 2) * row_px)
+
+    LABEL_W = 185
+    STATS_W = 165
+    PLOT_W = max(180, width - LABEL_W - STATS_W)
+
+    def _y(axis: Any = None) -> alt.Y:
+        return alt.Y("row:Q", scale=y_scale, axis=axis)
+
+    x_ax = alt.Axis(title=x_label, titleFontSize=11, labelFontSize=10, tickCount=5)
+
+    def _x(field: str) -> alt.X:
+        return alt.X(f"{field}:Q", scale=x_scale, axis=x_ax)
+
+    # -- Label panel -----------------------------------------------------------
+
+    label_panel = (
+        alt.Chart(df)
+        .mark_text(align="right", baseline="middle", fontSize=11, color="#222")
+        .encode(x=alt.value(LABEL_W - 6), y=_y(y_hidden), text="label:N")
+        .properties(width=LABEL_W, height=height)
+    )
+
+    # -- Forest panel ----------------------------------------------------------
+
+    ci_bars = (
+        alt.Chart(df)
+        .mark_rule(strokeWidth=1.5, color="#1f77b4")
+        .encode(x=_x("ci_low"), x2="ci_high:Q", y=_y(y_hidden))
+    )
+
+    pts = (
+        alt.Chart(df)
+        .mark_point(filled=True, shape="circle", color="#1f77b4", size=50)
+        .encode(x=_x("est"), y=_y(y_hidden))
+    )
+
+    ref_df_loo = pd.DataFrame({"x": [orig_est]})
+    ref_line = (
+        alt.Chart(ref_df_loo)
+        .mark_rule(strokeDash=[4, 3], color="#e07020", strokeWidth=1.5)
+        .encode(x=alt.X("x:Q", scale=x_scale))
+    )
+
+    forest_panel = alt.layer(ref_line, ci_bars, pts).properties(
+        width=PLOT_W, height=height
+    )
+
+    # -- Stats panel -----------------------------------------------------------
+
+    stats_panel = (
+        alt.Chart(df)
+        .mark_text(align="left", baseline="middle", fontSize=11, color="#222")
+        .encode(x=alt.value(6), y=_y(y_hidden), text="stat_str:N")
+        .properties(width=STATS_W, height=height)
+    )
+
+    # -- Footer ----------------------------------------------------------------
+
+    hk_note = ", HK-adjusted" if loo_result.hartung_knapp else ""
+    footer = (
+        f"Leave-one-out sensitivity  ({level_pct}% CI, method: "
+        f"{loo_result.method}{hk_note});  "
+        f"orange line = full-data estimate"
+    )
+
+    return (
+        alt.hconcat(label_panel, forest_panel, stats_panel, spacing=0)
+        .resolve_scale(y="shared")
+        .properties(
+            title=alt.TitleParams(
+                text=footer,
+                anchor="start",
+                fontSize=10,
+                color="#666",
+            )
+        )
+        .configure_view(strokeWidth=0)
+        .configure_axis(grid=False)
+    )

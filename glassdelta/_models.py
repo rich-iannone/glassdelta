@@ -15,7 +15,7 @@ from scipy.stats import t as t_dist
 
 from glassdelta._effect_sizes import EffectSizeResult
 
-__all__ = ["EggerResult", "MetaResult", "egger_test", "meta"]
+__all__ = ["EggerResult", "LooResult", "MetaResult", "egger_test", "loo", "meta"]
 
 _F64 = np.float64
 _METHODS_FE: frozenset[str] = frozenset({"FE", "CE"})
@@ -341,6 +341,32 @@ class MetaResult:
             width=width,
         )
 
+    def loo(
+        self,
+        es: EffectSizeResult,
+        *,
+        width: int = 600,
+    ) -> Any:
+        """Run leave-one-out sensitivity analysis using this result's settings.
+
+        Parameters
+        ----------
+        es : EffectSizeResult
+            Effect sizes and sampling variances used to fit this result.
+        width : int
+            Plot width in pixels when calling `.plot()` on the returned object.
+            Default 600.
+
+        Returns
+        -------
+        LooResult
+        """
+        return loo(
+            es,
+            self,
+            _width_hint=width,
+        )
+
     def __repr__(self) -> str:
         hk = ", HK" if self.hartung_knapp else ""
         pi_part = ""
@@ -617,4 +643,222 @@ def egger_test(es: EffectSizeResult) -> EggerResult:
         pval=pval,
         df=df,
         k=k,
+    )
+
+
+# ── Leave-one-out sensitivity ─────────────────────────────────────────────────
+
+
+class LooResult:
+    """Results of a leave-one-out sensitivity analysis.
+
+    Each row corresponds to one study being excluded and the model re-fitted
+    on the remaining k − 1 studies using the same settings as the original.
+
+    Attributes
+    ----------
+    labels : list of str
+        Label of the excluded study for each row.
+    estimates : ndarray, shape (k,)
+        Pooled estimates with each study excluded.
+    ci_lows : ndarray, shape (k,)
+        Lower confidence-interval bounds.
+    ci_highs : ndarray, shape (k,)
+        Upper confidence-interval bounds.
+    ses : ndarray, shape (k,)
+        Standard errors of the leave-one-out pooled estimates.
+    tau2s : ndarray, shape (k,)
+        τ² estimates with each study excluded (0 for fixed effects).
+    i2s : ndarray, shape (k,)
+        I² values with each study excluded.
+    original : MetaResult
+        The pooled result for the full dataset (all k studies).
+    k : int
+        Number of studies (and rows in the result).
+    method : str
+        Pooling method used.
+    conf_level : float
+        Confidence level.
+    hartung_knapp : bool
+        Whether the Hartung-Knapp adjustment was applied.
+    measure : str
+        Effect-size measure.
+    """
+
+    def __init__(
+        self,
+        *,
+        labels: list[str],
+        estimates: NDArray[_F64],
+        ci_lows: NDArray[_F64],
+        ci_highs: NDArray[_F64],
+        ses: NDArray[_F64],
+        tau2s: NDArray[_F64],
+        i2s: NDArray[_F64],
+        original: MetaResult,
+        k: int,
+        method: str,
+        conf_level: float,
+        hartung_knapp: bool,
+        measure: str,
+        _width_hint: int = 600,
+    ) -> None:
+        self.labels = labels
+        self.estimates = estimates
+        self.ci_lows = ci_lows
+        self.ci_highs = ci_highs
+        self.ses = ses
+        self.tau2s = tau2s
+        self.i2s = i2s
+        self.original = original
+        self.k = k
+        self.method = method
+        self.conf_level = conf_level
+        self.hartung_knapp = hartung_knapp
+        self.measure = measure
+        self._width_hint = _width_hint
+
+    def plot(
+        self,
+        *,
+        x_label: str | None = None,
+        back_transform: bool | None = None,
+        width: int | None = None,
+    ) -> Any:
+        """Render a leave-one-out sensitivity plot.
+
+        Parameters
+        ----------
+        x_label : str, optional
+            X-axis label. Inferred from the measure when omitted.
+        back_transform : bool, optional
+            Exponentiate the x-axis for log-scale measures (`OR`, `RR`, `PLO`, `IRR`).
+            Defaults to `True` for those measures, `False` otherwise.
+        width : int, optional
+            Chart width in pixels. Defaults to the value set when `loo()` was called.
+
+        Returns
+        -------
+        altair.Chart
+        """
+        from glassdelta._render_gt import loo_plot
+
+        return loo_plot(
+            self,
+            x_label=x_label,
+            back_transform=back_transform,
+            width=width if width is not None else self._width_hint,
+        )
+
+    def __repr__(self) -> str:
+        level_pct = int(self.conf_level * 100)
+        header = f"LooResult(method={self.method!r}, k={self.k}, {level_pct}% CI)\n"
+        rows = []
+        for i, lbl in enumerate(self.labels):
+            rows.append(
+                f"  -{lbl:<30s}  est={self.estimates[i]:.4f} "
+                f"[{self.ci_lows[i]:.4f}, {self.ci_highs[i]:.4f}]  "
+                f"tau2={self.tau2s[i]:.4f}  I2={self.i2s[i]:.1f}%"
+            )
+        return header + "\n".join(rows)
+
+
+def loo(
+    es: EffectSizeResult,
+    result: MetaResult,
+    *,
+    _width_hint: int = 600,
+) -> LooResult:
+    """Run leave-one-out sensitivity analysis.
+
+    Re-fits the meta-analytic model k times, excluding one study at a time,
+    using the same settings (method, conf_level, hartung_knapp) as `result`.
+    Requires k ≥ 3 (so each sub-model has at least k − 1 ≥ 2 studies).
+
+    Parameters
+    ----------
+    es : EffectSizeResult
+        Effect sizes and sampling variances from `effect_size()`.
+    result : MetaResult
+        Original pooled result from `meta()`. Provides method, conf_level, and
+        hartung_knapp settings, and is stored as the reference on `LooResult`.
+
+    Returns
+    -------
+    LooResult
+
+    Examples
+    --------
+    Assess sensitivity by dropping each BCG trial in turn:
+
+    ```{python}
+    import pandas as pd
+    import glassdelta as gd
+
+    bcg = pd.DataFrame({
+        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+    })
+    es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+    m = gd.meta(es, method="REML")
+    loo = gd.loo(es, m)
+    loo
+    ```
+    """
+    k = es.k
+    if k < 3:
+        raise ValueError(f"loo requires k ≥ 3 studies; got k={k}.")
+
+    default_labels = [f"Study {i + 1}" for i in range(k)]
+    all_labels = es.labels if es.labels is not None else default_labels
+
+    estimates_out: list[float] = []
+    ci_lows_out: list[float] = []
+    ci_highs_out: list[float] = []
+    ses_out: list[float] = []
+    tau2s_out: list[float] = []
+    i2s_out: list[float] = []
+
+    idx = np.arange(k)
+    for i in range(k):
+        mask = idx != i
+        yi_i = es.yi[mask]
+        vi_i = es.vi[mask]
+        labels_i = [all_labels[j] for j in range(k) if j != i]
+        es_i = EffectSizeResult(
+            yi=yi_i,
+            vi=vi_i,
+            measure=es.measure,
+            labels=labels_i,
+        )
+        m_i = meta(
+            es_i,
+            method=result.method,
+            conf_level=result.conf_level,
+            hartung_knapp=result.hartung_knapp,
+        )
+        estimates_out.append(m_i.estimate)
+        ci_lows_out.append(m_i.ci_low)
+        ci_highs_out.append(m_i.ci_high)
+        ses_out.append(m_i.se)
+        tau2s_out.append(m_i.tau2)
+        i2s_out.append(m_i.i2)
+
+    return LooResult(
+        labels=list(all_labels),
+        estimates=np.array(estimates_out),
+        ci_lows=np.array(ci_lows_out),
+        ci_highs=np.array(ci_highs_out),
+        ses=np.array(ses_out),
+        tau2s=np.array(tau2s_out),
+        i2s=np.array(i2s_out),
+        original=result,
+        k=k,
+        method=result.method,
+        conf_level=result.conf_level,
+        hartung_knapp=result.hartung_knapp,
+        measure=es.measure,
+        _width_hint=_width_hint,
     )
