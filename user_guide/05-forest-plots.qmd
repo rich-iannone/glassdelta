@@ -153,6 +153,29 @@ m_smd = gd.meta(es_smd, method="REML")
 m_smd.forest(es_smd)
 ```
 
+## Sorting studies
+
+Pass `sort_by=` to reorder studies before plotting. The summary row is always last regardless of the
+chosen order.
+
+```{python}
+# Heaviest studies first (default direction)
+m.forest(es, sort_by="weight")
+```
+
+```{python}
+# Smallest to largest effect size
+m.forest(es, sort_by="estimate", sort_ascending=True)
+```
+
+```{python}
+# Alphabetical by label
+m.forest(es, sort_by="label", sort_ascending=True)
+```
+
+The three accepted values for `sort_by` are `"weight"`, `"estimate"`, and
+`"label"`. `sort_ascending=False` (the default) sorts descending.
+
 ## Saving the plot
 
 The returned object is an Altair `Chart`. Use `.save()` to write it to disk:
