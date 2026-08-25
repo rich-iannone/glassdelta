@@ -13,9 +13,9 @@ from scipy.stats import norm
 
 if TYPE_CHECKING:
     from glassdelta._effect_sizes import EffectSizeResult
-    from glassdelta._models import LooResult, MetaResult, SubgroupResult
+    from glassdelta._models import CumulativeResult, LooResult, MetaRegResult, MetaResult, SubgroupResult
 
-__all__ = ["forest_plot", "funnel_plot", "loo_plot", "subgroup_plot"]
+__all__ = ["cumulative_plot", "forest_plot", "funnel_plot", "loo_plot", "metareg_plot", "subgroup_plot"]
 
 _LOG_MEASURES: frozenset[str] = frozenset({"OR", "RR", "PLO", "IRR"})
 
@@ -992,3 +992,250 @@ def subgroup_plot(
         .configure_view(strokeWidth=0)
         .configure_axis(grid=False)
     )
+
+
+# ── Meta-regression coefficient plot ─────────────────────────────────────────
+
+
+def metareg_plot(
+    result: MetaRegResult,
+    *,
+    exclude_intercept: bool = True,
+    width: int = 550,
+) -> Any:
+    """Render a meta-regression coefficient plot.
+
+    Each non-intercept predictor is shown as one row: point estimate and
+    confidence interval. A vertical reference line is drawn at x = 0.
+
+    Parameters
+    ----------
+    result : MetaRegResult
+        Output of `metareg()`.
+    exclude_intercept : bool
+        Omit the intercept row. Default ``True``.
+    width : int
+        Chart width in pixels. Default 550.
+
+    Returns
+    -------
+    altair.Chart
+    """
+    import altair as alt
+
+    names = result.predictor_names
+    if exclude_intercept:
+        names = [n for n in names if n != "intercept"]
+
+    rows = [
+        {
+            "predictor": n,
+            "coef": result.coef[n],
+            "ci_low": result.ci_low[n],
+            "ci_high": result.ci_high[n],
+            "pval": result.pval[n],
+        }
+        for n in names
+    ]
+
+    level_pct = int(result.conf_level * 100)
+    x_label = "Coefficient"
+
+    base = alt.Chart(alt.Data(values=rows))
+
+    error_bars = base.mark_rule(color="#555", strokeWidth=1.5).encode(
+        x=alt.X("ci_low:Q", title=x_label),
+        x2=alt.X2("ci_high:Q"),
+        y=alt.Y("predictor:N", sort=names, title=None),
+    )
+
+    points = base.mark_point(filled=True, size=80, color="#1e6091").encode(
+        x=alt.X("coef:Q"),
+        y=alt.Y("predictor:N", sort=names),
+        tooltip=[
+            alt.Tooltip("predictor:N", title="Predictor"),
+            alt.Tooltip("coef:Q", title="Coef", format=".4f"),
+            alt.Tooltip("ci_low:Q", title=f"CI low ({level_pct}%)", format=".4f"),
+            alt.Tooltip("ci_high:Q", title=f"CI high ({level_pct}%)", format=".4f"),
+            alt.Tooltip("pval:Q", title="p-value", format=".4f"),
+        ],
+    )
+
+    ref_line = (
+        alt.Chart(alt.Data(values=[{"x": 0}]))
+        .mark_rule(color="orange", strokeDash=[4, 3], strokeWidth=1.5)
+        .encode(x=alt.X("x:Q"))
+    )
+
+    footer_parts = [
+        f"Meta-regression: k={result.k}, p={result.p}, τ²={result.tau2:.4f}, R²={result.r2:.1%}",
+        f"Q_model({result.q_model_df})={result.q_model:.3f} p={result.q_model_pvalue:.4f}  "
+        f"Q_res({result.q_residual_df})={result.q_residual:.3f} p={result.q_residual_pvalue:.4f}",
+    ]
+    footer = "  |  ".join(footer_parts)
+
+    chart = (
+        (ref_line + error_bars + points)
+        .properties(width=width, title=alt.TitleParams(text=footer, anchor="start", fontSize=10, color="#666"))
+        .configure_view(strokeWidth=0)
+        .configure_axis(grid=False)
+    )
+    return chart
+
+
+# ── Cumulative meta-analysis plot ─────────────────────────────────────────────
+
+
+def cumulative_plot(
+    result: CumulativeResult,
+    *,
+    x_label: str | None = None,
+    back_transform: bool | None = None,
+    width: int = 650,
+) -> Any:
+    """Render a cumulative meta-analysis plot.
+
+    Each row shows the pooled estimate after adding the study named in that
+    row. The final row matches the full-data pooled estimate. An orange
+    dashed vertical line marks the original full-data estimate.
+
+    Parameters
+    ----------
+    result : CumulativeResult
+        Output of `cumulative()`.
+    x_label : str, optional
+        X-axis label. Inferred from measure when omitted.
+    back_transform : bool, optional
+        Exponentiate the axis for log-scale measures. Defaults to ``True``
+        for OR, RR, PLO, IRR.
+    width : int
+        Chart width in pixels. Default 650.
+
+    Returns
+    -------
+    altair.HConcatChart
+    """
+    import altair as alt
+
+    measure = result.measure
+    do_bt = (measure in _LOG_MEASURES) if back_transform is None else back_transform
+
+    if x_label is None:
+        bt_label, raw_label = _MEASURE_LABELS.get(measure, ("Effect Size", "Effect Size"))
+        x_label = bt_label if do_bt else raw_label
+
+    level_pct = int(result.conf_level * 100)
+    k = result.k
+
+    rows: list[dict[str, Any]] = []
+    for i in range(k):
+        est = result.estimates[i]
+        lo = result.ci_lows[i]
+        hi = result.ci_highs[i]
+        tau2 = result.tau2s[i]
+        i2 = result.i2s[i]
+        lbl = result.labels[i]
+        if np.isnan(est):
+            rows.append({
+                "label": lbl,
+                "step": i,
+                "k_step": i + 1,
+                "est": None,
+                "ci_low": None,
+                "ci_high": None,
+                "tau2": None,
+                "i2": None,
+                "valid": False,
+            })
+        else:
+            est_plot = float(np.exp(est)) if do_bt else float(est)
+            lo_plot = float(np.exp(lo)) if do_bt else float(lo)
+            hi_plot = float(np.exp(hi)) if do_bt else float(hi)
+            rows.append({
+                "label": lbl,
+                "step": i,
+                "k_step": i + 1,
+                "est": est_plot,
+                "ci_low": lo_plot,
+                "ci_high": hi_plot,
+                "tau2": round(float(tau2), 4),
+                "i2": round(float(i2), 1),
+                "valid": True,
+            })
+
+    # Full-data reference line
+    full_est = result.original.estimate
+    ref_val = float(np.exp(full_est)) if do_bt else float(full_est)
+
+    sort_order = [r["label"] for r in rows]
+
+    base = alt.Chart(alt.Data(values=rows))
+
+    # --- CI panel ---
+    valid_base = base.transform_filter("datum.valid === true")
+
+    ci_bars = valid_base.mark_rule(color="#555", strokeWidth=1.5).encode(
+        x=alt.X("ci_low:Q", title=x_label, scale=alt.Scale(zero=False)),
+        x2="ci_high:Q",
+        y=alt.Y("label:N", sort=sort_order, title=None, axis=alt.Axis(labelLimit=240)),
+    )
+    diamonds = valid_base.mark_point(shape="diamond", filled=True, size=60, color="#1e6091").encode(
+        x=alt.X("est:Q"),
+        y=alt.Y("label:N", sort=sort_order),
+        tooltip=[
+            alt.Tooltip("label:N", title="Study added"),
+            alt.Tooltip("k_step:Q", title="k"),
+            alt.Tooltip("est:Q", title=x_label, format=".4f"),
+            alt.Tooltip("ci_low:Q", title=f"CI low ({level_pct}%)", format=".4f"),
+            alt.Tooltip("ci_high:Q", title=f"CI high ({level_pct}%)", format=".4f"),
+            alt.Tooltip("tau2:Q", title="τ²", format=".4f"),
+            alt.Tooltip("i2:Q", title="I²", format=".1f"),
+        ],
+    )
+    ref_line = (
+        alt.Chart(alt.Data(values=[{"x": ref_val}]))
+        .mark_rule(color="orange", strokeDash=[4, 3], strokeWidth=1.5)
+        .encode(x=alt.X("x:Q"))
+    )
+
+    ci_panel = (ref_line + ci_bars + diamonds).properties(width=width)
+
+    # --- τ² panel ---
+    tau2_panel = (
+        valid_base
+        .mark_bar(color="#b0c4d8", size=10)
+        .encode(
+            x=alt.X("tau2:Q", title="τ²"),
+            y=alt.Y("label:N", sort=sort_order, title=None, axis=None),
+        )
+        .properties(width=80)
+    )
+
+    # --- I² panel ---
+    i2_panel = (
+        valid_base
+        .mark_bar(color="#aed6a0", size=10)
+        .encode(
+            x=alt.X("i2:Q", title="I² (%)"),
+            y=alt.Y("label:N", sort=sort_order, title=None, axis=None),
+        )
+        .properties(width=80)
+    )
+
+    # Footer
+    hk_note = "  (HK-adjusted)" if result.hartung_knapp else ""
+    footer = (
+        f"Cumulative meta-analysis: {result.method}, {level_pct}% CI{hk_note}  "
+        f"|  Orange line = full-data estimate ({ref_val:.3f})"
+    )
+
+    chart = (
+        alt.hconcat(ci_panel, tau2_panel, i2_panel)
+        .resolve_scale(y="shared")
+        .properties(
+            title=alt.TitleParams(text=footer, anchor="start", fontSize=10, color="#666")
+        )
+        .configure_view(strokeWidth=0)
+        .configure_axis(grid=False)
+    )
+    return chart
