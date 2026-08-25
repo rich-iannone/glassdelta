@@ -286,6 +286,10 @@ class MetaResult:
         Lower bound of the Q-profile confidence interval for τ². `None` for fixed-effects models.
     tau2_ci_high : float or None
         Upper bound of the Q-profile confidence interval for τ². `None` for fixed-effects models.
+    i2_ci_low : float or None
+        Lower bound of the I² confidence interval derived from the τ² CI. `None` for FE models.
+    i2_ci_high : float or None
+        Upper bound of the I² confidence interval derived from the τ² CI. `None` for FE models.
     """
 
     def __init__(
@@ -311,6 +315,8 @@ class MetaResult:
         pred_high: float | None = None,
         tau2_ci_low: float | None = None,
         tau2_ci_high: float | None = None,
+        i2_ci_low: float | None = None,
+        i2_ci_high: float | None = None,
     ) -> None:
         self.estimate = estimate
         self.se = se
@@ -332,6 +338,8 @@ class MetaResult:
         self.pred_high = pred_high
         self.tau2_ci_low = tau2_ci_low
         self.tau2_ci_high = tau2_ci_high
+        self.i2_ci_low = i2_ci_low
+        self.i2_ci_high = i2_ci_high
 
     @property
     def zval(self) -> float:
@@ -586,11 +594,14 @@ class MetaResult:
         tau2_ci_part = ""
         if self.tau2_ci_low is not None and self.tau2_ci_high is not None:
             tau2_ci_part = f", tau2_ci=[{self.tau2_ci_low:.4f}, {self.tau2_ci_high:.4f}]"
+        i2_ci_part = ""
+        if self.i2_ci_low is not None and self.i2_ci_high is not None:
+            i2_ci_part = f" [{self.i2_ci_low:.1f}%, {self.i2_ci_high:.1f}%]"
         return (
             f"MetaResult(method={self.method!r}{hk}, k={self.k}, "
             f"estimate={self.estimate:.4f}, "
             f"ci=[{self.ci_low:.4f}, {self.ci_high:.4f}]{pi_part}, "
-            f"tau2={self.tau2:.4f}{tau2_ci_part}, I2={self.i2:.1f}%)"
+            f"tau2={self.tau2:.4f}{tau2_ci_part}, I2={self.i2:.1f}%{i2_ci_part})"
         )
 
 
@@ -719,6 +730,16 @@ def meta(
     if method not in _METHODS_FE:
         tau2_ci_low, tau2_ci_high = _tau2_ci_qprofile(yi, vi, conf_level=conf_level)
 
+    # I² CI derived from τ² CI via the sampling variance of a typical study
+    # s2wi = (k-1)·Σwᵢ_FE / ((Σwᵢ_FE)² − Σwᵢ_FE²)  (Higgins & Thompson 2002)
+    i2_ci_low: float | None = None
+    i2_ci_high: float | None = None
+    if method not in _METHODS_FE and tau2_ci_low is not None and tau2_ci_high is not None:
+        wi_fe = 1.0 / vi
+        s2wi = float((k - 1) * wi_fe.sum() / (wi_fe.sum() ** 2 - (wi_fe**2).sum()))
+        i2_ci_low = max(0.0, 100.0 * tau2_ci_low / (tau2_ci_low + s2wi))
+        i2_ci_high = min(100.0, 100.0 * tau2_ci_high / (tau2_ci_high + s2wi))
+
     return MetaResult(
         estimate=float(mu),
         se=se,
@@ -740,6 +761,8 @@ def meta(
         pred_high=pred_high,
         tau2_ci_low=tau2_ci_low,
         tau2_ci_high=tau2_ci_high,
+        i2_ci_low=i2_ci_low,
+        i2_ci_high=i2_ci_high,
     )
 
 
