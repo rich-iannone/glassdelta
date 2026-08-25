@@ -33,6 +33,8 @@ nav_icons:
     "Trim-and-fill": scissors
     "Baujat plot": scatter-chart
     "Influence diagnostics": activity
+    "Prediction intervals": expand
+    "Confidence interval for τ²": sigma
     "Glossary": book-open
 
 authors:
@@ -129,3 +131,15 @@ reference:
       - influence
       - name: InfluenceResult
         members: true
+
+  - title: Prediction intervals and τ² CI
+    desc: >
+      Prediction interval for a future study's true effect, and Q-profile
+      confidence interval for the between-study variance τ².
+    contents:
+      - name: MetaResult
+        members:
+          - pred_low
+          - pred_high
+          - tau2_ci_low
+          - tau2_ci_high
