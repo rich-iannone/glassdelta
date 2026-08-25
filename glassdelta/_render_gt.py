@@ -56,6 +56,8 @@ def forest_plot(
     x_label: str | None = None,
     back_transform: bool | None = None,
     add_pi: bool = True,
+    sort_by: str | None = None,
+    sort_ascending: bool = False,
     width: int = 700,
 ) -> Any:
     """Render a publication-ready forest plot for a meta-analytic result.
@@ -74,6 +76,13 @@ def forest_plot(
     add_pi : bool
         Overlay the prediction interval as a dashed line at the summary row.
         Shown only for random-effects models with k ≥ 3. Default `True`.
+    sort_by : {"weight", "estimate", "label"} or None
+        Sort studies before plotting. `"weight"` sorts by RE weight,
+        `"estimate"` by effect size, `"label"` alphabetically. `None` keeps
+        the original order (default).
+    sort_ascending : bool
+        Sort direction. Default `False` (descending). Ignored when `sort_by`
+        is `None`.
     width : int
         Total chart width in pixels. Default 700.
 
@@ -128,9 +137,31 @@ def forest_plot(
     k = es.k
     yi = es.yi.copy()
     sei = es.sei.copy()
+    weights = result.weights.copy()
     conf_z = float(norm.ppf(1.0 - (1.0 - result.conf_level) / 2.0))
 
-    labels = es.labels if es.labels is not None else [f"Study {i + 1}" for i in range(k)]
+    labels = list(es.labels if es.labels is not None else [f"Study {i + 1}" for i in range(k)])
+
+    # ── Optional study sort ────────────────────────────────────────────────────
+
+    if sort_by is not None:
+        if sort_by == "weight":
+            sort_key = weights
+        elif sort_by == "estimate":
+            sort_key = yi
+        elif sort_by == "label":
+            sort_key = np.array([str(lb) for lb in labels])
+        else:
+            raise ValueError(
+                f"sort_by must be 'weight', 'estimate', 'label', or None; got {sort_by!r}"
+            )
+        idx = np.argsort(sort_key)
+        if not sort_ascending:
+            idx = idx[::-1]
+        yi = yi[idx]
+        sei = sei[idx]
+        weights = weights[idx]
+        labels = [labels[i] for i in idx]
 
     ci_low_arr = yi - conf_z * sei
     ci_high_arr = yi + conf_z * sei
@@ -161,7 +192,7 @@ def forest_plot(
         _fmt(float(yi_show[i]), float(ci_low_arr[i]), float(ci_high_arr[i])) for i in range(k)
     ]
     sum_stat = _fmt(est_show, sum_ci_low, sum_ci_high)
-    weight_strs = [f"{w:.1f}%" for w in result.weights]
+    weight_strs = [f"{w:.1f}%" for w in weights]
 
     # ── Row numbering ─────────────────────────────────────────────────────────
     # Row 0: column headers; rows 1..k: studies; row k+2: summary (k+1 is the gap)
@@ -178,7 +209,7 @@ def forest_plot(
             "yi": yi_show,
             "ci_low": ci_low_arr,
             "ci_high": ci_high_arr,
-            "weight": result.weights,
+            "weight": weights,
             "stat_str": stat_strs,
             "weight_str": weight_strs,
             "is_summary": [0] * k,
@@ -452,6 +483,7 @@ def funnel_plot(
     *,
     x_label: str | None = None,
     back_transform: bool | None = None,
+    add_contours: bool = True,
     width: int = 500,
 ) -> Any:
     """Render a funnel plot for visual assessment of publication bias.
@@ -467,6 +499,9 @@ def funnel_plot(
     back_transform : bool, optional
         Exponentiate the x-axis for log-scale measures (`OR`, `RR`, `PLO`, `IRR`).
         Defaults to `False` (log scale is conventional for funnel plots).
+    add_contours : bool
+        Overlay significance contour lines at p = 0.10, 0.05, and 0.01 relative
+        to the null (0 for raw scale, 1 for back-transformed). Default `True`.
     width : int
         Chart width in pixels. Default 500.
 
@@ -558,9 +593,42 @@ def funnel_plot(
 
     ref_df = pd.DataFrame({"x": [est_show]})
 
+    # ── Significance contour lines ────────────────────────────────────────────
+    # Centered on the null value (0 for raw scale, 1 for back-transformed).
+    # Lines at z = 1.645 (p=0.10), 1.960 (p=0.05), 2.576 (p=0.01).
+
+    null_x = 1.0 if back_transform else 0.0
+    _z_contour_defs = [
+        (float(norm.ppf(0.95)), "#aaaaaa", [2, 2], "p = 0.10"),
+        (float(norm.ppf(0.975)), "#666666", [4, 2], "p = 0.05"),
+        (float(norm.ppf(0.995)), "#333333", [5, 2], "p = 0.01"),
+    ]
+
+    contour_layers: list[Any] = []
+    contour_x_vals: list[float] = []
+    if add_contours:
+        for z_crit, color, dash, _label in _z_contour_defs:
+            if back_transform:
+                c_lo = np.exp(-z_crit * se_vals)  # null=1, log-null=0
+                c_hi = np.exp(z_crit * se_vals)
+            else:
+                c_lo = null_x - z_crit * se_vals
+                c_hi = null_x + z_crit * se_vals
+            contour_x_vals.extend([float(c_lo.min()), float(c_hi.max())])
+            for c_vals in [c_lo, c_hi]:
+                contour_layers.append(
+                    alt.Chart(pd.DataFrame({"se": se_vals, "x": c_vals}))
+                    .mark_line(color=color, strokeDash=dash, strokeWidth=1, opacity=0.85)
+                    .encode(
+                        x=alt.X("x:Q"),
+                        y=alt.Y("se:Q"),
+                    )
+                )
+
     # ── X / Y scale ──────────────────────────────────────────────────────────
 
-    all_x = np.concatenate([yi_show, funnel_lo, funnel_hi])
+    all_x_vals = list(yi_show) + list(funnel_lo) + list(funnel_hi) + contour_x_vals
+    all_x = np.array(all_x_vals)
     x_range = float(all_x.max()) - float(all_x.min())
     x_pad = max(x_range * 0.06, 1e-6)
     x_min = float(all_x.min()) - x_pad
@@ -619,22 +687,31 @@ def funnel_plot(
         .encode(x=alt.X("x:Q", scale=x_scale))
     )
 
-    # ── Egger footer ──────────────────────────────────────────────────────────
+    # ── Footer (Egger + Begg) ─────────────────────────────────────────────────
 
     k = es.k
     if k >= 3:
-        from glassdelta._models import egger_test
+        from glassdelta._models import begg_test, egger_test
 
         eg = egger_test(es)
+        bg = begg_test(es)
         footer = (
-            f"Egger's test: intercept = {eg.intercept:.4f} (SE {eg.se:.4f}), "
-            f"t({eg.df}) = {eg.tval:.3f}, p = {eg.pval:.3f}"
+            f"Egger: intercept = {eg.intercept:.4f} (SE {eg.se:.4f}), "
+            f"t({eg.df}) = {eg.tval:.3f}, p = {eg.pval:.3f}  |  "
+            f"Begg: τ = {bg.tau:.4f}, z = {bg.z:.3f}, p = {bg.pvalue:.3f}"
         )
     else:
-        footer = f"k = {k} (Egger's test requires k ≥ 3)"
+        footer = f"k = {k} (asymmetry tests require k ≥ 3)"
 
     chart = (
-        alt.layer(funnel_area, funnel_border_lo, funnel_border_hi, ref_line, points)
+        alt.layer(
+            funnel_area,
+            *contour_layers,
+            funnel_border_lo,
+            funnel_border_hi,
+            ref_line,
+            points,
+        )
         .properties(
             width=width,
             height=height,
