@@ -30,6 +30,7 @@ nav_icons:
     "Subgroup analysis": layers-2
     "Meta-regression": trending-up
     "Cumulative meta-analysis": list-ordered
+    "Trim-and-fill": scissors
     "Glossary": book-open
 
 authors:
@@ -100,4 +101,12 @@ reference:
     contents:
       - cumulative
       - name: CumulativeResult
+        members: true
+
+  - title: Trim-and-fill
+    desc: >
+      Estimate and impute missing studies to produce a publication-bias-adjusted estimate.
+    contents:
+      - trimfill
+      - name: TrimFillResult
         members: true
