@@ -25,6 +25,7 @@ nav_icons:
     "Effect sizes": sigma
     "Pooling models": layers
     "Forest plots": chart-gantt
+    "Funnel plots and publication bias": filter
     "Glossary": book-open
 
 authors:
@@ -55,4 +56,12 @@ reference:
     contents:
       - meta
       - name: MetaResult
+        members: true
+
+  - title: Publication bias
+    desc: >
+      Assess funnel-plot asymmetry with Egger's weighted regression test.
+    contents:
+      - egger_test
+      - name: EggerResult
         members: true
