@@ -77,8 +77,8 @@ The `side` argument specifies where studies are assumed to be *missing*. For
 most meta-analyses of beneficial interventions, `side="left"` (the default)
 assumes that small studies with null or negative results are unpublished.
 For the BCG data, where all effects are protective (negative log OR), missing
-studies would more likely have weak effects closer to the null — use
-`side="right"`.
+studies would more likely have weak effects closer to the null (use
+`side="right"`).
 
 Egger's test can inform this choice: a positive intercept suggests the funnel
 leans right (use `side="left"`), a negative intercept suggests it leans left
