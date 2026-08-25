@@ -218,6 +218,13 @@ interval is identical regardless of which τ² estimator was used for the point 
 Implemented in `meta()`; available as `MetaResult.tau2_ci_low` and `MetaResult.tau2_ci_high`.
 Reference: Viechtbauer (2007).
 
+**I² CI (confidence interval for I²)**
+A confidence interval for the I² heterogeneity statistic derived by mapping the Q-profile τ² CI
+through the Higgins and Thompson (2002) formula. Uses the typical within-study variance
+s²_wi = (k−1)·Σwᵢ / ((Σwᵢ)² − Σwᵢ²), where the wᵢ are fixed-effects weights. Bounds are clamped
+to [0%, 100%]. Available as `MetaResult.i2_ci_low` and `MetaResult.i2_ci_high` for RE models.
+Displayed in the forest plot footer alongside the τ² CI.
+
 **τ² (tau-squared)**
 The between-study variance parameter in a random-effects model. τ² = 0 reduces to fixed effects.
 GlassDelta offers six estimators: DL, REML, ML, PM, EB, SJ.
