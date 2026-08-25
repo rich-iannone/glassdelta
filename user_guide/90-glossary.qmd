@@ -142,6 +142,40 @@ Re-pooling effect sizes within levels of a categorical moderator and testing whe
 estimates differ via Q_between. Implemented by `subgroup()` and visualized by
 `SubgroupResult.plot()`.
 
+**CumulativeResult**
+The return type of `cumulative()`. Holds per-step arrays of pooled estimates, CIs, τ², I², and labels,
+plus the accumulation order and the original full-data `MetaResult`.
+
+**Cumulative meta-analysis**
+Re-fitting the pooled model after adding one study at a time in a specified order. Used to assess
+the stability of the pooled estimate as evidence accumulated. Implemented by `cumulative()` and
+visualized by `CumulativeResult.plot()`.
+
+**MetaRegResult**
+The return type of `metareg()`. Holds regression coefficients, standard errors, t-statistics,
+p-values, CIs, τ², R², Q_model, and Q_residual for a mixed-effects meta-regression.
+
+**Meta-regression**
+A weighted least-squares regression of effect sizes on study-level moderators. Numeric moderators
+are used as-is; categorical moderators are dummy-coded. τ² is re-estimated via REML for the mixed
+model. Implemented by `metareg()` and visualized by `MetaRegResult.plot()`.
+
+**Mixed model**
+A meta-regression model that includes both fixed-effect moderators and a random-effects residual τ².
+Allows study true effects to vary around a moderator-predicted mean.
+
+**Q_model**
+Omnibus Wald test for the non-intercept coefficients in a meta-regression. Follows χ²(p − 1) under
+the null that all moderator coefficients are zero.
+
+**Q_residual**
+Residual heterogeneity Q after accounting for moderators in a meta-regression. Follows χ²(k − p)
+under the null of no remaining heterogeneity.
+
+**R² (pseudo)**
+The proportion of between-study variance (τ²) explained by moderators in a meta-regression:
+max(0, (τ²_null − τ²_model) / τ²_null). R² = 0 when the model does not reduce τ².
+
 **τ² (tau-squared)**
 The between-study variance parameter in a random-effects model. τ² = 0 reduces to fixed effects.
 GlassDelta offers six estimators: DL, REML, ML, PM, EB, SJ.
