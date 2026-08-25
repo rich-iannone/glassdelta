@@ -16,10 +16,10 @@ depends on the direction or significance of its results. In a meta-analysis
 this inflates the pooled estimate and distorts heterogeneity statistics.
 GlassDelta provides three complementary tools:
 
-- **Funnel plot** — visual assessment via symmetry
-- **Egger's test** — regression-based asymmetry test (weighted on precision)
-- **Begg's test** — rank-based asymmetry test (non-parametric)
-- **Trim-and-fill** — sensitivity analysis with imputed studies (see the
+- **Funnel plot**: visual assessment via symmetry
+- **Egger's test**: regression-based asymmetry test (weighted on precision)
+- **Begg's test**: rank-based asymmetry test (non-parametric)
+- **Trim-and-fill**: sensitivity analysis with imputed studies (see the
   [Trim-and-fill](11-trimfill.qmd) guide)
 
 ```{python}
