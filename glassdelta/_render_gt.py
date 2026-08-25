@@ -13,9 +13,9 @@ from scipy.stats import norm
 
 if TYPE_CHECKING:
     from glassdelta._effect_sizes import EffectSizeResult
-    from glassdelta._models import LooResult, MetaResult
+    from glassdelta._models import LooResult, MetaResult, SubgroupResult
 
-__all__ = ["forest_plot", "funnel_plot", "loo_plot"]
+__all__ = ["forest_plot", "funnel_plot", "loo_plot", "subgroup_plot"]
 
 _LOG_MEASURES: frozenset[str] = frozenset({"OR", "RR", "PLO", "IRR"})
 
@@ -771,6 +771,211 @@ def loo_plot(
         f"Leave-one-out sensitivity  ({level_pct}% CI, method: "
         f"{loo_result.method}{hk_note});  "
         f"orange line = full-data estimate"
+    )
+
+    return (
+        alt.hconcat(label_panel, forest_panel, stats_panel, spacing=0)
+        .resolve_scale(y="shared")
+        .properties(
+            title=alt.TitleParams(
+                text=footer,
+                anchor="start",
+                fontSize=10,
+                color="#666",
+            )
+        )
+        .configure_view(strokeWidth=0)
+        .configure_axis(grid=False)
+    )
+
+
+def subgroup_plot(
+    sg_result: SubgroupResult,
+    *,
+    x_label: str | None = None,
+    back_transform: bool | None = None,
+    width: int = 600,
+) -> Any:
+    """Render a subgroup comparison plot.
+
+    Parameters
+    ----------
+    sg_result : SubgroupResult
+        Output of `subgroup()`.
+    x_label : str, optional
+        X-axis label. Inferred from the measure when omitted.
+    back_transform : bool, optional
+        Exponentiate the x-axis for log-scale measures (`OR`, `RR`, `PLO`, `IRR`).
+        Defaults to `True` for those measures, `False` otherwise.
+    width : int
+        Chart width in pixels. Default 600.
+
+    Returns
+    -------
+    altair.Chart
+
+    Examples
+    --------
+    Compare BCG vaccine trials by latitude band:
+
+    ```{python}
+    import pandas as pd
+    import glassdelta as gd
+
+    bcg = pd.DataFrame({
+        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+        "latitude": ["High", "High", "High", "High", "Low", "Low",
+                     "Low", "Low", "Low", "High", "Low", "High", "Low"],
+    })
+    es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+    m = gd.meta(es, method="REML")
+    sg = gd.subgroup(es, m, bcg["latitude"])
+    sg.plot()
+    ```
+    """
+    try:
+        import altair as alt  # pyright: ignore[reportMissingImports]
+    except ImportError as exc:  # pragma: no cover
+        raise ImportError(  # pragma: no cover
+            "Altair is required for subgroup_plot. Install it with `pip install altair`."
+        ) from exc
+
+    try:
+        import pandas as pd  # pyright: ignore[reportMissingImports]
+    except ImportError as exc:  # pragma: no cover
+        raise ImportError(  # pragma: no cover
+            "pandas is required for subgroup_plot. Install it with `pip install pandas`."
+        ) from exc
+
+    # -- Back-transform --------------------------------------------------------
+
+    if back_transform is None:
+        back_transform = sg_result.measure in _LOG_MEASURES
+
+    if x_label is None:
+        bt_label, raw_label = _MEASURE_LABELS.get(
+            sg_result.measure, ("Effect Size", "Effect Size")
+        )
+        x_label = bt_label if back_transform else raw_label
+
+    group_names = sg_result.group_names
+    G = len(group_names)
+    level_pct = int(sg_result.conf_level * 100)
+
+    def _bt(v: float) -> float:
+        return float(np.exp(v)) if back_transform else float(v)
+
+    estimates = np.array([_bt(sg_result.results[g].estimate) for g in group_names])
+    ci_lows = np.array([_bt(sg_result.results[g].ci_low) for g in group_names])
+    ci_highs = np.array([_bt(sg_result.results[g].ci_high) for g in group_names])
+    k_per_group = [sg_result.results[g].k for g in group_names]
+
+    orig_est = _bt(sg_result.original.estimate)
+    orig_ci_low = _bt(sg_result.original.ci_low)
+    orig_ci_high = _bt(sg_result.original.ci_high)
+
+    def _fmt(v: float, lo: float, hi: float) -> str:
+        return f"{v:.3f} [{lo:.3f}, {hi:.3f}]"
+
+    stat_strs = [
+        _fmt(float(estimates[i]), float(ci_lows[i]), float(ci_highs[i]))
+        for i in range(G)
+    ]
+    labels = [f"{g}  (k = {k_per_group[i]})" for i, g in enumerate(group_names)]
+
+    # Rows: G at top -> 1 at bottom
+    rows = list(range(G, 0, -1))
+
+    df = pd.DataFrame({
+        "row": rows,
+        "label": labels,
+        "est": estimates,
+        "ci_low": ci_lows,
+        "ci_high": ci_highs,
+        "stat_str": stat_strs,
+    })
+
+    # -- Scales ----------------------------------------------------------------
+
+    all_x = np.concatenate([ci_lows, ci_highs, [orig_ci_low, orig_ci_high]])
+    x_range = float(all_x.max()) - float(all_x.min())
+    x_pad = max(x_range * 0.10, 1e-6)
+    x_min = float(all_x.min()) - x_pad
+    x_max = float(all_x.max()) + x_pad
+    x_scale = alt.Scale(domain=[x_min, x_max])
+
+    y_scale = alt.Scale(domain=[0, G + 1])
+    y_hidden = alt.Axis(labels=False, ticks=False, domain=False, grid=False, title=None)
+
+    row_px = 26
+    height = int((G + 2) * row_px)
+
+    LABEL_W = 200
+    STATS_W = 165
+    PLOT_W = max(180, width - LABEL_W - STATS_W)
+
+    def _y(axis: Any = None) -> alt.Y:
+        return alt.Y("row:Q", scale=y_scale, axis=axis)
+
+    x_ax = alt.Axis(title=x_label, titleFontSize=11, labelFontSize=10, tickCount=5)
+
+    def _x(field: str) -> alt.X:
+        return alt.X(f"{field}:Q", scale=x_scale, axis=x_ax)
+
+    # -- Label panel -----------------------------------------------------------
+
+    label_panel = (
+        alt.Chart(df)
+        .mark_text(align="right", baseline="middle", fontSize=11, color="#222")
+        .encode(x=alt.value(LABEL_W - 6), y=_y(y_hidden), text="label:N")
+        .properties(width=LABEL_W, height=height)
+    )
+
+    # -- Forest panel ----------------------------------------------------------
+
+    ci_bars = (
+        alt.Chart(df)
+        .mark_rule(strokeWidth=2, color="#1f77b4")
+        .encode(x=_x("ci_low"), x2="ci_high:Q", y=_y(y_hidden))
+    )
+
+    diamonds = (
+        alt.Chart(df)
+        .mark_point(filled=True, shape="diamond", color="#1f77b4", size=100)
+        .encode(x=_x("est"), y=_y(y_hidden))
+    )
+
+    ref_df_sg = pd.DataFrame({"x": [orig_est]})
+    ref_line = (
+        alt.Chart(ref_df_sg)
+        .mark_rule(strokeDash=[4, 3], color="#e07020", strokeWidth=1.5)
+        .encode(x=alt.X("x:Q", scale=x_scale))
+    )
+
+    forest_panel = alt.layer(ref_line, ci_bars, diamonds).properties(
+        width=PLOT_W, height=height
+    )
+
+    # -- Stats panel -----------------------------------------------------------
+
+    stats_panel = (
+        alt.Chart(df)
+        .mark_text(align="left", baseline="middle", fontSize=11, color="#222")
+        .encode(x=alt.value(6), y=_y(y_hidden), text="stat_str:N")
+        .properties(width=STATS_W, height=height)
+    )
+
+    # -- Footer ----------------------------------------------------------------
+
+    hk_note = ", HK-adjusted" if sg_result.hartung_knapp else ""
+    footer = (
+        f"Q_between({sg_result.q_between_df}) = {sg_result.q_between:.3f}, "
+        f"p = {sg_result.q_between_pvalue:.3f}  "
+        f"(method: {sg_result.method}{hk_note});  "
+        f"orange line = overall pooled estimate"
     )
 
     return (

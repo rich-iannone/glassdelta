@@ -15,7 +15,16 @@ from scipy.stats import t as t_dist
 
 from glassdelta._effect_sizes import EffectSizeResult
 
-__all__ = ["EggerResult", "LooResult", "MetaResult", "egger_test", "loo", "meta"]
+__all__ = [
+    "EggerResult",
+    "LooResult",
+    "MetaResult",
+    "SubgroupResult",
+    "egger_test",
+    "loo",
+    "meta",
+    "subgroup",
+]
 
 _F64 = np.float64
 _METHODS_FE: frozenset[str] = frozenset({"FE", "CE"})
@@ -366,6 +375,27 @@ class MetaResult:
             self,
             _width_hint=width,
         )
+
+    def subgroup(
+        self,
+        es: EffectSizeResult,
+        groups: Any,
+    ) -> Any:
+        """Run subgroup analysis using this result's settings.
+
+        Parameters
+        ----------
+        es : EffectSizeResult
+            Effect sizes and sampling variances used to fit this result.
+        groups : sequence of str, length k
+            Group label for each study. Studies with the same label are pooled
+            together as a subgroup.
+
+        Returns
+        -------
+        SubgroupResult
+        """
+        return subgroup(es, self, groups)
 
     def __repr__(self) -> str:
         hk = ", HK" if self.hartung_knapp else ""
@@ -861,4 +891,243 @@ def loo(
         hartung_knapp=result.hartung_knapp,
         measure=es.measure,
         _width_hint=_width_hint,
+    )
+
+# ── Subgroup analysis ─────────────────────────────────────────────────────────
+
+
+class SubgroupResult:
+    """Results of a subgroup analysis.
+
+    Each subgroup is pooled independently using the same settings as the
+    original model. Between-group heterogeneity is tested with Cochran's
+    Q_between statistic.
+
+    Attributes
+    ----------
+    group_names : list of str
+        Unique group labels in order of first appearance.
+    results : dict[str, MetaResult]
+        Pooled result for each group, keyed by group label.
+    q_between : float
+        Cochran's Q_between = Q_total_FE − Σ Q_within_g_FE.
+    q_between_df : int
+        Degrees of freedom for Q_between (number of groups − 1).
+    q_between_pvalue : float
+        Two-sided p-value for Q_between under χ²(q_between_df).
+    original : MetaResult
+        The pooled result for the full dataset (all k studies).
+    k : int
+        Total number of studies.
+    method : str
+        Pooling method used within each group.
+    conf_level : float
+        Confidence level.
+    hartung_knapp : bool
+        Whether the Hartung-Knapp adjustment was applied.
+    measure : str
+        Effect-size measure.
+    """
+
+    def __init__(
+        self,
+        *,
+        group_names: list[str],
+        results: dict[str, MetaResult],
+        q_between: float,
+        q_between_df: int,
+        q_between_pvalue: float,
+        original: MetaResult,
+        k: int,
+        method: str,
+        conf_level: float,
+        hartung_knapp: bool,
+        measure: str,
+    ) -> None:
+        self.group_names = group_names
+        self.results = results
+        self.q_between = q_between
+        self.q_between_df = q_between_df
+        self.q_between_pvalue = q_between_pvalue
+        self.original = original
+        self.k = k
+        self.method = method
+        self.conf_level = conf_level
+        self.hartung_knapp = hartung_knapp
+        self.measure = measure
+
+    def plot(
+        self,
+        *,
+        x_label: str | None = None,
+        back_transform: bool | None = None,
+        width: int = 600,
+    ) -> Any:
+        """Render a subgroup comparison plot.
+
+        Parameters
+        ----------
+        x_label : str, optional
+            X-axis label. Inferred from the measure when omitted.
+        back_transform : bool, optional
+            Exponentiate the x-axis for log-scale measures (`OR`, `RR`, `PLO`, `IRR`).
+            Defaults to `True` for those measures, `False` otherwise.
+        width : int
+            Chart width in pixels. Default 600.
+
+        Returns
+        -------
+        altair.Chart
+        """
+        from glassdelta._render_gt import subgroup_plot
+
+        return subgroup_plot(
+            self,
+            x_label=x_label,
+            back_transform=back_transform,
+            width=width,
+        )
+
+    def __repr__(self) -> str:
+        level_pct = int(self.conf_level * 100)
+        lines = [
+            f"SubgroupResult(method={self.method!r}, k={self.k}, "
+            f"{level_pct}% CI, G={len(self.group_names)})",
+        ]
+        for g in self.group_names:
+            r = self.results[g]
+            lines.append(
+                f"  {g:<28s}  k={r.k}  est={r.estimate:.4f} "
+                f"[{r.ci_low:.4f}, {r.ci_high:.4f}]  "
+                f"tau2={r.tau2:.4f}  I2={r.i2:.1f}%"
+            )
+        lines.append(
+            f"  Q_between({self.q_between_df}) = {self.q_between:.4f}, "
+            f"p = {self.q_between_pvalue:.4f}"
+        )
+        return "\n".join(lines)
+
+
+def subgroup(
+    es: EffectSizeResult,
+    result: MetaResult,
+    groups: Any,
+) -> SubgroupResult:
+    """Run a subgroup analysis.
+
+    Pools effect sizes independently within each group using the same method,
+    conf_level, and hartung_knapp settings as `result`. Between-group
+    heterogeneity is tested with Q_between = Q_total_FE − Σ Q_within_g_FE,
+    which follows χ²(G − 1) under homogeneity. Requires at least 2 groups and
+    at least 2 studies per group.
+
+    Parameters
+    ----------
+    es : EffectSizeResult
+        Effect sizes and sampling variances from `effect_size()`.
+    result : MetaResult
+        Original pooled result from `meta()`. Provides method, conf_level, and
+        hartung_knapp settings.
+    groups : sequence of str, length k
+        Group label for each study. Studies sharing a label are pooled together.
+
+    Returns
+    -------
+    SubgroupResult
+
+    Examples
+    --------
+    Compare BCG vaccine trials by latitude band:
+
+    ```{python}
+    import pandas as pd
+    import glassdelta as gd
+
+    bcg = pd.DataFrame({
+        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+        "latitude": ["High", "High", "High", "High", "Low", "Low",
+                     "Low", "Low", "Low", "High", "Low", "High", "Low"],
+    })
+    es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+    m = gd.meta(es, method="REML")
+    gd.subgroup(es, m, bcg["latitude"])
+    ```
+    """
+    yi = es.yi
+    vi = es.vi
+    k = es.k
+
+    # Normalise groups to a list of strings
+    group_list: list[str] = [str(g) for g in groups]
+    if len(group_list) != k:
+        raise ValueError(
+            f"Length of `groups` ({len(group_list)}) must equal k ({k})."
+        )
+
+    # Unique group names preserving first-appearance order
+    seen: dict[str, None] = {}
+    for g in group_list:
+        seen[g] = None
+    group_names = list(seen.keys())
+    n_groups = len(group_names)
+
+    if n_groups < 2:
+        raise ValueError(
+            f"subgroup requires at least 2 distinct groups; got {n_groups}."
+        )
+
+    default_labels = [f"Study {i + 1}" for i in range(k)]
+    all_labels = es.labels if es.labels is not None else default_labels
+
+    # FE Q within each group (for Q_between computation)
+    q_within_total = 0.0
+
+    results: dict[str, MetaResult] = {}
+    for g in group_names:
+        mask = np.array([gl == g for gl in group_list])
+        if int(mask.sum()) < 2:
+            raise ValueError(
+                f"Group {g!r} has fewer than 2 studies. "
+                "Each group must have at least 2 studies."
+            )
+        yi_g = yi[mask]
+        vi_g = vi[mask]
+        labels_g = [all_labels[i] for i in range(k) if group_list[i] == g]
+        es_g = EffectSizeResult(
+            yi=yi_g, vi=vi_g, measure=es.measure, labels=labels_g
+        )
+        # FE Q within group (always, for Q_between computation)
+        wi_fe_g = 1.0 / vi_g
+        _, _, q_g = _pool(yi_g, wi_fe_g)
+        q_within_total += q_g
+        # Group pooled estimate with original settings
+        results[g] = meta(
+            es_g,
+            method=result.method,
+            conf_level=result.conf_level,
+            hartung_knapp=result.hartung_knapp,
+        )
+
+    # Q_between = Q_total_FE - sum(Q_within_g_FE)
+    wi_fe_all = 1.0 / vi
+    _, _, q_total_fe = _pool(yi, wi_fe_all)
+    q_between = float(max(0.0, q_total_fe - q_within_total))
+    q_between_df = n_groups - 1
+    q_between_pvalue = float(chi2.sf(q_between, df=q_between_df))
+
+    return SubgroupResult(
+        group_names=group_names,
+        results=results,
+        q_between=q_between,
+        q_between_df=q_between_df,
+        q_between_pvalue=q_between_pvalue,
+        original=result,
+        k=k,
+        method=result.method,
+        conf_level=result.conf_level,
+        hartung_knapp=result.hartung_knapp,
+        measure=es.measure,
     )

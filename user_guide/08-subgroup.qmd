@@ -1,0 +1,140 @@
+---
+title: Subgroup analysis
+guide-section: "Core concepts"
+---
+
+```{python}
+#| echo: false
+#| output: false
+import great_docs as gd
+
+gd.enable_tbl_preview(n_head=8, n_tail=3)
+```
+
+A subgroup analysis pools effect sizes independently within each level of a
+categorical moderator and tests whether the group-level estimates differ from
+one another. GlassDelta implements this through `subgroup()`, which re-fits the
+model within each group and reports the between-group Q test.
+
+```{python}
+import pandas as pd
+import glassdelta as gd
+
+bcg = pd.DataFrame({
+    "author": [
+        "Aronson", "Ferguson & Simes", "Rosenthal et al",
+        "Hart & Sutherland", "Frimodt-Moller et al", "Stein & Aronson",
+        "Vandiviere et al", "TPT Madras", "Coetzee & Berjak",
+        "Rosenthal et al", "Comstock et al", "Comstock & Webster",
+        "Comstock et al",
+    ],
+    "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+    "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+    "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+    "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+    # Trials are often grouped by latitude of the study site
+    "latitude": ["High", "High", "High", "High", "Low", "Low",
+                 "Low", "Low", "Low", "High", "Low", "High", "Low"],
+})
+
+es = gd.effect_size(
+    bcg, measure="OR",
+    ai="tpos", bi="tneg", ci="cpos", di="cneg",
+    labels="author",
+)
+m = gd.meta(es, method="REML")
+```
+
+## Running a subgroup analysis
+
+Pass `subgroup()` the effect sizes, the pooled result, and a sequence of group
+labels — one per study, in the same order.
+
+```{python}
+sg = gd.subgroup(es, m, bcg["latitude"])
+sg
+```
+
+Each row reports the pooled estimate, CI, τ², and I² for that subgroup.
+The last line gives the between-group Q test.
+
+## The subgroup comparison plot
+
+`sg.plot()` shows one row per group. Each row displays the group's pooled
+estimate (diamond) and CI. The orange dashed line is the overall full-data
+estimate.
+
+```{python}
+sg.plot()
+```
+
+A group whose CI barely overlaps the orange line, or whose estimate sits far
+from the others, drives between-group heterogeneity.
+
+## The Q_between test
+
+Q_between = Q_total_FE − Σ Q_within_g_FE follows χ²(G − 1) under the null
+hypothesis that all group-level true effects are equal. A small p-value means
+the subgroup moderator explains a meaningful share of the heterogeneity.
+
+```{python}
+print(f"Q_between({sg.q_between_df}) = {sg.q_between:.3f},  p = {sg.q_between_pvalue:.3f}")
+```
+
+For the BCG data, trials at high latitude show stronger protective effects than
+those at low latitude — consistent with prior findings on UV exposure and the
+BCG vaccine.
+
+## Accessing per-group results
+
+`sg.results` is a dict from group name to `MetaResult`. Each can be used like
+any pooled result:
+
+```{python}
+import numpy as np
+
+for name, r in sg.results.items():
+    or_est = np.exp(r.estimate)
+    or_lo = np.exp(r.ci_low)
+    or_hi = np.exp(r.ci_high)
+    print(f"{name:6s}  OR = {or_est:.3f}  [{or_lo:.3f}, {or_hi:.3f}]  k={r.k}")
+```
+
+## Back-transformation
+
+The plot back-transforms by default for log-scale measures. Pass
+`back_transform=False` to stay on the log scale:
+
+```{python}
+sg.plot(back_transform=False)
+```
+
+## Settings inheritance
+
+`subgroup()` inherits method, confidence level, and Hartung-Knapp setting from
+the original `MetaResult`. To run subgroup analysis with different settings,
+fit a new result first.
+
+```{python}
+m_hk = gd.meta(es, method="REML", hartung_knapp=True)
+sg_hk = m_hk.subgroup(es, bcg["latitude"])
+sg_hk.plot()
+```
+
+## Groups as any sequence
+
+The `groups` argument accepts any sequence — a list, NumPy array, or pandas
+Series — as long as its length equals k.
+
+```{python}
+# Using a plain list is fine
+sg_list = gd.subgroup(es, m, bcg["latitude"].tolist())
+print(sg_list.group_names)
+```
+
+## Caveats
+
+Subgroup analyses are prone to false positives when the moderator is chosen
+post-hoc or many subgroups are tested. Pre-specify subgroups in the protocol
+and interpret Q_between as a screening tool rather than a confirmatory test.
+Power is low when the number of groups is large relative to k.
