@@ -13,7 +13,7 @@ gd.enable_tbl_preview(n_head=8, n_tail=3)
 
 The between-study variance τ² is estimated, not known exactly. Reporting a
 confidence interval for τ² communicates how precisely the heterogeneity has
-been pinned down — essential context when τ² is the primary focus of the
+been pinned down. This is essential context when τ² is the primary focus of the
 analysis, when comparing heterogeneity across subgroups, or when feeding τ²
 into a subsequent decision model.
 
@@ -106,12 +106,12 @@ print(f"FE tau2_ci_low: {m_fe.tau2_ci_low}")  # None
 
 The lower bound of the τ² CI is clipped at zero because variance cannot be
 negative. A lower bound of exactly 0.0 means the data are consistent with
-τ² = 0 at the stated confidence level — the same conclusion as a
+τ² = 0 at the stated confidence level. This is the same conclusion as a
 non-significant Q test, but quantified as a one-sided bound rather than a
 p-value.
 
 ```{python}
-# Artificially homogeneous data — all studies share the same effect
+# Artificially homogeneous data (all studies share the same effect)
 import numpy as np
 
 yi_hom = np.full(8, 0.3)
@@ -120,5 +120,7 @@ from glassdelta._effect_sizes import EffectSizeResult
 
 es_hom = EffectSizeResult(yi=yi_hom, vi=vi_hom, measure="SMD")
 m_hom = gd.meta(es_hom, method="REML")
-print(f"τ² = {m_hom.tau2:.4f}, CI = [{m_hom.tau2_ci_low:.4f}, {m_hom.tau2_ci_high:.4f}]")
+print(
+    f"τ² = {m_hom.tau2:.4f}, CI = [{m_hom.tau2_ci_low:.4f}, {m_hom.tau2_ci_high:.4f}]"
+)
 ```
