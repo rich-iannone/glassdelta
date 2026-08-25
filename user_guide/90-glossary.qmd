@@ -179,3 +179,13 @@ max(0, (τ²_null − τ²_model) / τ²_null). R² = 0 when the model does not 
 **τ² (tau-squared)**
 The between-study variance parameter in a random-effects model. τ² = 0 reduces to fixed effects.
 GlassDelta offers six estimators: DL, REML, ML, PM, EB, SJ.
+
+**Trim-and-fill**
+A publication-bias correction that iteratively estimates the number of missing studies (k0) on one
+side of the funnel, trims extreme studies to find a more symmetric centre, then imputes k0 mirror-image
+studies and re-pools. Implemented by `trimfill()`. Results should be treated as a sensitivity analysis:
+large k0 or high heterogeneity can make the adjusted estimate unreliable.
+
+**TrimFillResult**
+The return type of `trimfill()`. Holds k0, the side, the estimator used, the filled study arrays
+(`filled_yi`, `filled_vi`), the original `MetaResult`, and the bias-adjusted `MetaResult` (`.adjusted`).
