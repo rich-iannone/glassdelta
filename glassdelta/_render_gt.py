@@ -14,6 +14,7 @@ from scipy.stats import norm
 if TYPE_CHECKING:
     from glassdelta._effect_sizes import EffectSizeResult
     from glassdelta._models import (
+        BaujatResult,
         CumulativeResult,
         LooResult,
         MetaRegResult,
@@ -23,6 +24,7 @@ if TYPE_CHECKING:
     )
 
 __all__ = [
+    "baujat_plot",
     "cumulative_plot",
     "forest_plot",
     "funnel_plot",
@@ -1372,6 +1374,112 @@ def trimfill_plot(
         (orig_line + adj_line + points)
         .properties(
             width=width,
+            title=alt.TitleParams(
+                text=footer,
+                anchor="start",
+                fontSize=10,
+                color="#666",
+            ),
+        )
+        .configure_view(strokeWidth=0)
+        .configure_axis(grid=False)
+    )
+    return chart
+
+
+# ── Baujat plot ───────────────────────────────────────────────────────────────
+
+
+def baujat_plot(
+    result: BaujatResult,
+    *,
+    width: int = 500,
+    height: int = 400,
+) -> Any:
+    """Render a Baujat diagnostic scatter plot.
+
+    Each study is plotted as a point:
+
+    - x-axis: contribution to Cochran's Q (fixed-effects weights)
+    - y-axis: absolute shift in the pooled estimate under leave-one-out
+
+    Dashed reference lines at the mean of each axis divide the plot into four
+    quadrants. Studies in the top-right quadrant drive both heterogeneity and
+    the pooled estimate; studies in the top-left are influential but
+    homogeneous; those in the bottom-right inflate Q without shifting the
+    estimate much.
+
+    Parameters
+    ----------
+    result : BaujatResult
+        Output of `baujat()`.
+    width : int
+        Chart width in pixels. Default 500.
+    height : int
+        Chart height in pixels. Default 400.
+
+    Returns
+    -------
+    altair.Chart
+    """
+    import altair as alt
+
+    rows = [
+        {
+            "label": result.labels[i],
+            "contrib_q": float(result.contrib_q[i]),
+            "influence": float(result.influence[i]),
+        }
+        for i in range(result.k)
+    ]
+
+    mean_q = float(result.contrib_q.mean())
+    mean_inf = float(result.influence.mean())
+
+    base = alt.Chart(alt.Data(values=rows))
+
+    points = base.mark_point(filled=True, size=70, color="#1e6091").encode(
+        x=alt.X(
+            "contrib_q:Q",
+            title="Contribution to Cochran's Q",
+            scale=alt.Scale(zero=True),
+        ),
+        y=alt.Y(
+            "influence:Q",
+            title="Influence on pooled estimate (|Δ|)",
+            scale=alt.Scale(zero=True),
+        ),
+        tooltip=[
+            alt.Tooltip("label:N", title="Study"),
+            alt.Tooltip("contrib_q:Q", title="Q contribution", format=".4f"),
+            alt.Tooltip("influence:Q", title="Influence |Δ|", format=".4f"),
+        ],
+    )
+
+    labels = base.mark_text(align="left", dx=6, dy=-4, fontSize=10, color="#444").encode(
+        x=alt.X("contrib_q:Q"),
+        y=alt.Y("influence:Q"),
+        text=alt.Text("label:N"),
+    )
+
+    ref_q = (
+        alt.Chart(alt.Data(values=[{"x": mean_q}]))
+        .mark_rule(color="#aaa", strokeDash=[3, 3], strokeWidth=1)
+        .encode(x=alt.X("x:Q"))
+    )
+    ref_inf = (
+        alt.Chart(alt.Data(values=[{"y": mean_inf}]))
+        .mark_rule(color="#aaa", strokeDash=[3, 3], strokeWidth=1)
+        .encode(y=alt.Y("y:Q"))
+    )
+
+    footer = f"Baujat plot: {result.method}, k={result.k}  |  Dashed lines at column means"
+
+    chart = (
+        (ref_q + ref_inf + points + labels)
+        .properties(
+            width=width,
+            height=height,
             title=alt.TitleParams(
                 text=footer,
                 anchor="start",
