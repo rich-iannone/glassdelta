@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from glassdelta._models import (
         BaujatResult,
         CumulativeResult,
+        InfluenceResult,
         LooResult,
         MetaRegResult,
         MetaResult,
@@ -28,6 +29,7 @@ __all__ = [
     "cumulative_plot",
     "forest_plot",
     "funnel_plot",
+    "influence_plot",
     "loo_plot",
     "metareg_plot",
     "subgroup_plot",
@@ -1486,6 +1488,146 @@ def baujat_plot(
                 fontSize=10,
                 color="#666",
             ),
+        )
+        .configure_view(strokeWidth=0)
+        .configure_axis(grid=False)
+    )
+    return chart
+
+
+# ── Influence diagnostic plot ─────────────────────────────────────────────────
+
+
+def influence_plot(
+    result: InfluenceResult,
+    *,
+    width: int = 650,
+) -> Any:
+    """Render a multi-panel influence diagnostic plot.
+
+    Four panels share a common y-axis (study labels):
+
+    - **Hat**: leverage (threshold line at 2/k)
+    - **Cook's D**: overall influence (threshold at 4/k)
+    - **DFFITS**: signed scaled shift (threshold lines at ±1)
+    - **|rstudent|**: absolute externally studentized residual (line at 1.96)
+
+    Parameters
+    ----------
+    result : InfluenceResult
+        Output of `influence()`.
+    width : int
+        Total chart width across all panels. Default 650.
+
+    Returns
+    -------
+    altair.HConcatChart
+    """
+    import altair as alt
+
+    k = result.k
+    panel_w = max(80, width // 4)
+
+    rows = [
+        {
+            "label": result.labels[i],
+            "hat": float(result.hat[i]),
+            "cook_d": float(result.cook_d[i]),
+            "dffits": float(result.dffits[i]),
+            "abs_rs": float(abs(result.rstudent[i])),
+        }
+        for i in range(k)
+    ]
+
+    sort_order = [r["label"] for r in rows]
+
+    base = alt.Chart(alt.Data(values=rows))
+
+    def _bar(field: str, title: str, color: str) -> Any:
+        return (
+            base.mark_bar(size=10, color=color)
+            .encode(
+                x=alt.X(f"{field}:Q", title=title),
+                y=alt.Y("label:N", sort=sort_order, title=None),
+                tooltip=[
+                    alt.Tooltip("label:N", title="Study"),
+                    alt.Tooltip(f"{field}:Q", title=title, format=".4f"),
+                ],
+            )
+            .properties(width=panel_w)
+        )
+
+    hat_panel = _bar("hat", "Hat (leverage)", "#5b9bd5")
+    cookd_panel = _bar("cook_d", "Cook's D", "#ed7d31")
+    dffits_data = [{"label": result.labels[i], "dffits": float(result.dffits[i])} for i in range(k)]
+    dffits_panel = (
+        alt.Chart(alt.Data(values=dffits_data))
+        .mark_bar(size=10)
+        .encode(
+            x=alt.X("dffits:Q", title="DFFITS"),
+            y=alt.Y("label:N", sort=sort_order, title=None, axis=None),
+            color=alt.condition(
+                "datum.dffits >= 0",
+                alt.value("#70ad47"),
+                alt.value("#c00000"),
+            ),
+            tooltip=[
+                alt.Tooltip("label:N", title="Study"),
+                alt.Tooltip("dffits:Q", title="DFFITS", format=".4f"),
+            ],
+        )
+        .properties(width=panel_w)
+    )
+    rs_panel = _bar("abs_rs", "|rstudent|", "#7030a0")
+
+    # Threshold reference lines
+    hat_ref = (
+        alt.Chart(alt.Data(values=[{"x": 2.0 / k}]))
+        .mark_rule(color="orange", strokeDash=[3, 3], strokeWidth=1)
+        .encode(x=alt.X("x:Q"))
+    )
+    cookd_ref = (
+        alt.Chart(alt.Data(values=[{"x": 4.0 / k}]))
+        .mark_rule(color="orange", strokeDash=[3, 3], strokeWidth=1)
+        .encode(x=alt.X("x:Q"))
+    )
+    dffits_ref_pos = (
+        alt.Chart(alt.Data(values=[{"x": 1.0}]))
+        .mark_rule(color="orange", strokeDash=[3, 3], strokeWidth=1)
+        .encode(x=alt.X("x:Q"))
+    )
+    dffits_ref_neg = (
+        alt.Chart(alt.Data(values=[{"x": -1.0}]))
+        .mark_rule(color="orange", strokeDash=[3, 3], strokeWidth=1)
+        .encode(x=alt.X("x:Q"))
+    )
+    rs_ref = (
+        alt.Chart(alt.Data(values=[{"x": 1.96}]))
+        .mark_rule(color="orange", strokeDash=[3, 3], strokeWidth=1)
+        .encode(x=alt.X("x:Q"))
+    )
+
+    footer = (
+        f"Influence diagnostics: {result.method}, k={result.k}  |  "
+        f"Orange lines: hat > 2/k={2 / k:.3f},  Cook's D > 4/k={4 / k:.3f},  "
+        f"|DFFITS| > 1,  |rstudent| > 1.96"
+    )
+
+    chart = (
+        alt.hconcat(
+            (hat_ref + hat_panel).properties(width=panel_w),
+            (cookd_ref + cookd_panel).properties(width=panel_w),
+            (dffits_ref_neg + dffits_ref_pos + dffits_panel).properties(width=panel_w),
+            (rs_ref + rs_panel).properties(width=panel_w),
+        )
+        .resolve_scale(y="shared")
+        .properties(
+            title=alt.TitleParams(
+                text=footer,
+                anchor="start",
+                fontSize=10,
+                color="#666",
+            )
         )
         .configure_view(strokeWidth=0)
         .configure_axis(grid=False)
