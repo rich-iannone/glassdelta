@@ -3,6 +3,15 @@ title: Glossary
 guide-section: "Reference"
 ---
 
+**Baujat plot**
+A diagnostic scatter that shows each study's contribution to Cochran's Q (x-axis) against its
+influence on the pooled estimate (y-axis, computed via leave-one-out). Studies in the top-right
+quadrant are the most problematic. Implemented by `baujat()`.
+
+**BaujatResult**
+The return type of `baujat()`. Holds per-study `contrib_q` and `influence` arrays, study labels,
+and the original `MetaResult`. The sum of `contrib_q` equals Cochran's Q exactly.
+
 **Back-transformation**
 Exponentiating a log-scale effect-size estimate to return it to its natural multiplicative scale.
 For log odds ratios, $\exp(\hat\theta)$ gives the odds ratio. Applied by default in forest plots for
