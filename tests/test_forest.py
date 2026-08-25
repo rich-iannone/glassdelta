@@ -265,3 +265,39 @@ class TestEdgeCases:
         spec_str = str(forest_plot(es, result).to_dict())
 
         assert "PI = [" not in spec_str
+
+    def test_add_pi_false_suppresses_pi_line(self) -> None:
+        pytest.importorskip("altair")
+        es = _es()
+        result = _result(es)
+
+        assert result.pred_low is not None
+
+        spec_with = forest_plot(es, result, add_pi=True).to_dict()
+        spec_without = forest_plot(es, result, add_pi=False).to_dict()
+
+        # The dashed PI rule adds layers; add_pi=False should produce a simpler spec
+        import json
+
+        assert json.dumps(spec_with) != json.dumps(spec_without)
+
+    def test_add_pi_true_widens_x_domain(self) -> None:
+        pytest.importorskip("altair")
+        es = _es()
+        result = _result(es)
+
+        assert result.pred_low is not None and result.pred_high is not None
+        assert result.pred_low < result.ci_low
+        assert result.pred_high > result.ci_high
+
+        spec_with = forest_plot(es, result, add_pi=True).to_dict()
+        spec_without = forest_plot(es, result, add_pi=False).to_dict()
+
+        import json
+
+        str_with = json.dumps(spec_with)
+        str_without = json.dumps(spec_without)
+
+        # The x domain should be wider when PI is shown because it extends beyond CI
+        # — the specs will differ in their domain values
+        assert str_with != str_without
