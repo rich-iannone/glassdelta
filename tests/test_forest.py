@@ -301,3 +301,71 @@ class TestEdgeCases:
         # The x domain should be wider when PI is shown because it extends beyond CI
         # — the specs will differ in their domain values
         assert str_with != str_without
+
+
+# ── Sort tests ────────────────────────────────────────────────────────────────
+
+
+class TestForestSort:
+    def test_sort_by_weight_returns_chart(self) -> None:
+        pytest.importorskip("altair")
+        es = _es()
+        result = _result(es)
+        chart = forest_plot(es, result, sort_by="weight")
+        assert chart is not None
+
+    def test_sort_by_estimate_returns_chart(self) -> None:
+        pytest.importorskip("altair")
+        es = _es()
+        result = _result(es)
+        chart = forest_plot(es, result, sort_by="estimate")
+        assert chart is not None
+
+    def test_sort_by_label_returns_chart(self) -> None:
+        pytest.importorskip("altair")
+        lbls = ["C", "A", "E", "B", "D"]
+        es = _es(labels=lbls)
+        result = _result(es)
+        chart = forest_plot(es, result, sort_by="label")
+        assert chart is not None
+
+    def test_sort_ascending_returns_chart(self) -> None:
+        pytest.importorskip("altair")
+        es = _es()
+        result = _result(es)
+        chart = forest_plot(es, result, sort_by="weight", sort_ascending=True)
+        assert chart is not None
+
+    def test_sort_produces_different_spec_than_unsorted(self) -> None:
+        pytest.importorskip("altair")
+        import json
+
+        es = _es(labels=["C", "A", "E", "B", "D"])
+        result = _result(es)
+        spec_sorted = json.dumps(forest_plot(es, result, sort_by="label").to_dict())
+        spec_unsorted = json.dumps(forest_plot(es, result, sort_by=None).to_dict())
+        assert spec_sorted != spec_unsorted
+
+    def test_sort_none_is_default(self) -> None:
+        pytest.importorskip("altair")
+        import json
+
+        es = _es()
+        result = _result(es)
+        spec_default = json.dumps(forest_plot(es, result).to_dict())
+        spec_none = json.dumps(forest_plot(es, result, sort_by=None).to_dict())
+        assert spec_default == spec_none
+
+    def test_invalid_sort_by_raises_value_error(self) -> None:
+        pytest.importorskip("altair")
+        es = _es()
+        result = _result(es)
+        with pytest.raises(ValueError, match="sort_by"):
+            forest_plot(es, result, sort_by="invalid")
+
+    def test_meta_result_forest_sort_by_forwarded(self) -> None:
+        pytest.importorskip("altair")
+        es = _es()
+        result = _result(es)
+        chart = result.forest(es, sort_by="estimate")
+        assert chart is not None
