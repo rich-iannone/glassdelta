@@ -7,6 +7,7 @@ from importlib.metadata import PackageNotFoundError, version
 from glassdelta._effect_sizes import EffectSizeResult, effect_size
 from glassdelta._models import (
     BaujatResult,
+    BeggResult,
     CumulativeResult,
     EggerResult,
     InfluenceResult,
@@ -16,6 +17,7 @@ from glassdelta._models import (
     SubgroupResult,
     TrimFillResult,
     baujat,
+    begg_test,
     cumulative,
     egger_test,
     influence,
@@ -33,6 +35,7 @@ except PackageNotFoundError:  # pragma: no cover
 
 __all__ = [
     "BaujatResult",
+    "BeggResult",
     "CumulativeResult",
     "EggerResult",
     "EffectSizeResult",
@@ -43,6 +46,7 @@ __all__ = [
     "SubgroupResult",
     "TrimFillResult",
     "baujat",
+    "begg_test",
     "cumulative",
     "effect_size",
     "egger_test",
