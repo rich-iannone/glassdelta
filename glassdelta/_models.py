@@ -16,6 +16,7 @@ from scipy.stats import t as t_dist
 from glassdelta._effect_sizes import EffectSizeResult
 
 __all__ = [
+    "BaujatResult",
     "CumulativeResult",
     "EggerResult",
     "LooResult",
@@ -23,6 +24,7 @@ __all__ = [
     "MetaResult",
     "SubgroupResult",
     "TrimFillResult",
+    "baujat",
     "cumulative",
     "egger_test",
     "loo",
@@ -470,6 +472,20 @@ class MetaResult:
         TrimFillResult
         """
         return trimfill(es, self, side=side, estimator=estimator)
+
+    def baujat(self, es: EffectSizeResult) -> Any:
+        """Compute Baujat statistics for a diagnostic scatter plot.
+
+        Parameters
+        ----------
+        es : EffectSizeResult
+            Effect sizes and sampling variances used to fit this result.
+
+        Returns
+        -------
+        BaujatResult
+        """
+        return baujat(es, self)
 
     def __repr__(self) -> str:
         hk = ", HK" if self.hartung_knapp else ""
@@ -2033,4 +2049,161 @@ def trimfill(
         measure=es.measure,
         filled_yi=yi_fill,
         filled_vi=vi_fill,
+    )
+
+
+# ── Baujat plot ───────────────────────────────────────────────────────────────
+
+
+class BaujatResult:
+    """Results for a Baujat diagnostic plot.
+
+    Each study is characterised by two quantities:
+
+    - `contrib_q`: its contribution to Cochran's Q (fixed-effects weights)
+    - `influence`: the absolute shift in the pooled estimate when that study is removed (computed
+    with the same method as the original fit)
+
+    Studies with large values on both axes exert a disproportionate effect on both the heterogeneity
+    statistic and the pooled estimate.
+
+    Attributes
+    ----------
+    contrib_q : ndarray, shape (k,)
+        Per-study contribution to Cochran's Q: w_i * (y_i - μ̂_FE)².
+    influence : ndarray, shape (k,)
+        Absolute LOO shift: |μ̂_full - μ̂_{(-i)}|, using the same method and settings as the original
+        fit.
+    labels : list[str]
+        Study labels.
+    k : int
+        Number of studies.
+    method : str
+        Pooling method.
+    conf_level : float
+        Confidence level.
+    original : MetaResult
+        Full-data pooled result.
+    """
+
+    def __init__(
+        self,
+        *,
+        contrib_q: NDArray[_F64],
+        influence: NDArray[_F64],
+        labels: list[str],
+        k: int,
+        method: str,
+        conf_level: float,
+        original: MetaResult,
+    ) -> None:
+        self.contrib_q = contrib_q
+        self.influence = influence
+        self.labels = labels
+        self.k = k
+        self.method = method
+        self.conf_level = conf_level
+        self.original = original
+
+    def plot(self, *, width: int = 500, height: int = 400) -> Any:
+        """Render the Baujat scatter plot.
+
+        Parameters
+        ----------
+        width : int
+            Chart width in pixels. Default 500.
+        height : int
+            Chart height in pixels. Default 400.
+
+        Returns
+        -------
+        altair.Chart
+        """
+        from glassdelta._render_gt import baujat_plot
+
+        return baujat_plot(self, width=width, height=height)
+
+    def __repr__(self) -> str:
+        lines = [f"BaujatResult(method={self.method!r}, k={self.k})"]
+        max_q = int(np.argmax(self.contrib_q))
+        max_inf = int(np.argmax(self.influence))
+        lines.append(
+            f"  Highest Q contribution: {self.labels[max_q]} ({self.contrib_q[max_q]:.4f})"
+        )
+        lines.append(
+            f"  Highest influence:      {self.labels[max_inf]} ({self.influence[max_inf]:.4f})"
+        )
+        return "\n".join(lines)
+
+
+def baujat(
+    es: EffectSizeResult,
+    result: MetaResult,
+) -> BaujatResult:
+    """Compute Baujat statistics for a diagnostic scatter plot.
+
+    For each study, computes:
+
+    - its contribution to Cochran's Q (fixed-effects weights)
+    - the absolute shift in the pooled estimate when that study is removed (leave-one-out, using the
+    same method and settings as `result`)
+
+    Requires k ≥ 3.
+
+    Parameters
+    ----------
+    es : EffectSizeResult
+        Effect sizes and sampling variances from `effect_size()`.
+    result : MetaResult
+        Original pooled result; provides method, conf_level, and hartung_knapp settings.
+
+    Returns
+    -------
+    BaujatResult
+
+    Examples
+    --------
+    ```{python}
+    import pandas as pd
+    import glassdelta as gd
+
+    bcg = pd.DataFrame({
+        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+    })
+    es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+    m = gd.meta(es, method="REML")
+    gd.baujat(es, m)
+    ```
+    """
+    k = es.k
+    if k < 3:
+        raise ValueError("baujat requires k >= 3 studies.")
+
+    yi = es.yi
+    vi = es.vi
+
+    # Contribution to Cochran's Q (fixed-effects weights and estimate)
+    wi_fe = 1.0 / vi
+    W = float(wi_fe.sum())
+    mu_fe = float(np.sum(wi_fe * yi) / W)
+    contrib_q = wi_fe * (yi - mu_fe) ** 2
+
+    # Influence: absolute LOO shift using original method
+    loo_res = loo(es, result)
+    influence = np.abs(result.estimate - loo_res.estimates)
+
+    default_labels = [f"Study {i + 1}" for i in range(k)]
+    labels = es.labels if es.labels is not None else default_labels
+
+    return BaujatResult(
+        contrib_q=contrib_q,
+        influence=influence,
+        labels=labels,
+        k=k,
+        method=result.method,
+        conf_level=result.conf_level,
+        original=result,
     )
