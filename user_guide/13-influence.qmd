@@ -1,0 +1,127 @@
+---
+title: Influence diagnostics
+guide-section: "Core concepts"
+---
+
+```{python}
+#| echo: false
+#| output: false
+import great_docs as gd
+
+gd.enable_tbl_preview(n_head=8, n_tail=3)
+```
+
+Influence diagnostics quantify, for each study, how much it controls the
+pooled estimate and the heterogeneity structure. Where a Baujat plot gives
+a bird's-eye view, `influence()` returns study-by-study numerical measures
+that can be thresholded or sorted.
+
+```{python}
+import pandas as pd
+import glassdelta as gd
+
+bcg = pd.DataFrame({
+    "author": [
+        "Aronson", "Ferguson & Simes", "Rosenthal et al",
+        "Hart & Sutherland", "Frimodt-Moller et al", "Stein & Aronson",
+        "Vandiviere et al", "TPT Madras", "Coetzee & Berjak",
+        "Rosenthal et al", "Comstock et al", "Comstock & Webster",
+        "Comstock et al",
+    ],
+    "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+    "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+    "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+    "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+})
+
+es = gd.effect_size(
+    bcg, measure="OR",
+    ai="tpos", bi="tneg", ci="cpos", di="cneg",
+    labels="author",
+)
+m = gd.meta(es, method="REML")
+```
+
+## Computing influence diagnostics
+
+Pass `influence()` the effect sizes and the pooled result. At least three
+studies are required.
+
+```{python}
+inf = gd.influence(es, m)
+inf
+```
+
+The repr lists any studies that exceed the conventional thresholds:
+hat > 2/k (high leverage), Cook's D > 4/k, and |rstudent| > 1.96.
+
+## The influence plot
+
+`inf.plot()` renders a four-panel chart, one panel per diagnostic:
+
+```{python}
+inf.plot()
+```
+
+Orange reference lines mark the conventional thresholds in each panel.
+Studies that stand out visually should be examined more closely.
+
+## Diagnostics explained
+
+**Leverage (hat)**
+:   $h_i = w_i^{\text{RE}} / \sum_j w_j^{\text{RE}}$ measures how much
+    weight study i receives in the pooled estimate. Values sum to 1 across
+    all studies. A study with hat > 2/k dominates the average more than its
+    proportional share.
+
+**Externally studentized residual (rstudent)**
+:   The difference between the study's observed effect and the LOO pooled
+    mean, divided by a scale factor that incorporates the LOO τ² and LOO
+    standard error. Values outside ±1.96 suggest the study is a statistical
+    outlier relative to the rest of the evidence.
+
+**Cook's D**
+:   $(\\hat\\mu - \\hat\\mu_{(-i)})^2 \\sum_j w_j^{\\text{RE}}$ — how much
+    the pooled estimate shifts when study i is removed, scaled by the
+    precision of the full fit. Threshold: 4/k.
+
+**DFFITS**
+:   $(\\hat\\mu - \\hat\\mu_{(-i)}) / \\hat{\\sigma}_{(-i)}$ — the same
+    shift expressed in standard-error units of the LOO fit. Positive DFFITS
+    means the study pulls the estimate upward; negative means it pulls it
+    downward.
+
+## Accessing the arrays
+
+All four diagnostics are plain NumPy arrays:
+
+```{python}
+import numpy as np
+
+order = np.argsort(inf.hat)[::-1]
+for i in order[:3]:
+    print(
+        f"{inf.labels[i]:<28s}  hat={inf.hat[i]:.3f}  "
+        f"rstudent={inf.rstudent[i]:+.2f}  cook_d={inf.cook_d[i]:.3f}"
+    )
+```
+
+`tau2_del` and `q_del` track how heterogeneity changes when each study is
+removed:
+
+```{python}
+for i in order[:3]:
+    print(
+        f"{inf.labels[i]:<28s}  τ²_del={inf.tau2_del[i]:.4f}  "
+        f"Q_del={inf.q_del[i]:.2f}"
+    )
+```
+
+## Method on MetaResult
+
+`influence()` is also available as a method on `MetaResult`:
+
+```{python}
+inf2 = m.influence(es)
+print(f"hat sums to 1: {inf2.hat.sum():.6f}")
+```
