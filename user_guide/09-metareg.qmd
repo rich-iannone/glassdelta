@@ -68,8 +68,8 @@ The output shows:
 - **R²**: pseudo-R², proportion of τ²_null explained by the moderators
 
 Absolute latitude has a significant negative coefficient: trials at higher
-latitudes show stronger protective effects — consistent with UV exposure
-affecting BCG efficacy.
+latitudes show stronger protective effects (consistent with UV exposure
+affecting BCG efficacy).
 
 ## The coefficient plot
 
