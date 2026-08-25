@@ -198,3 +198,38 @@ large k0 or high heterogeneity can make the adjusted estimate unreliable.
 **TrimFillResult**
 The return type of `trimfill()`. Holds k0, the side, the estimator used, the filled study arrays
 (`filled_yi`, `filled_vi`), the original `MetaResult`, and the bias-adjusted `MetaResult` (`.adjusted`).
+
+**Cook's D**
+An influence measure: $(\hat\mu - \hat\mu_{(-i)})^2 \sum_j w_j^{\text{RE}}$. Quantifies how much
+the pooled estimate shifts when study i is removed, scaled by the overall precision. Conventional
+threshold: 4/k. Reported by `influence()`.
+
+**DFFITS**
+$(\hat\mu - \hat\mu_{(-i)}) / \hat\sigma_{(-i)}$: the shift in the pooled estimate when study i
+is removed, expressed in standard-error units of the leave-one-out fit. Positive values indicate
+the study pulls the estimate upward. Reported by `influence()`.
+
+**Externally studentized residual (rstudent)**
+The difference between a study's observed effect and the leave-one-out pooled mean, divided by a
+scale factor combining the LOO τ², LOO standard error, and the study's own sampling variance.
+Values outside ±1.96 suggest the study is a statistical outlier. Reported by `influence()`.
+
+**Influence diagnostics**
+A set of per-study numerical measures that quantify each study's control over the pooled estimate
+and heterogeneity: leverage (hat), rstudent, Cook's D, DFFITS, τ²_del, and Q_del. Implemented
+by `influence()` and visualized by `InfluenceResult.plot()`.
+
+**InfluenceResult**
+The return type of `influence()`. Holds six per-study arrays (`hat`, `rstudent`, `cook_d`,
+`dffits`, `tau2_del`, `q_del`), study labels, and the original `MetaResult`. The repr flags
+studies that exceed conventional thresholds.
+
+**Leverage (hat)**
+$h_i = w_i^{\text{RE}} / \sum_j w_j^{\text{RE}}$: the proportion of total RE weight assigned to
+study i. Values sum to 1 across all studies. Hat > 2/k indicates a study that dominates the
+pooled average beyond its proportional share. Reported by `influence()`.
+
+**τ²_del / Q_del**
+Leave-one-out heterogeneity statistics: τ²_del[i] is the REML τ² estimated from the k−1 studies
+excluding study i; Q_del[i] is Cochran's Q (FE) for those same k−1 studies. A large drop in τ²
+or Q when a study is removed suggests that study is a primary driver of heterogeneity.
