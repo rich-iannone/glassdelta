@@ -1,0 +1,118 @@
+---
+title: Publication bias
+guide-section: "Core concepts"
+---
+
+```{python}
+#| echo: false
+#| output: false
+import great_docs as gd
+
+gd.enable_tbl_preview(n_head=8, n_tail=3)
+```
+
+Publication bias occurs when the probability of a study being published
+depends on the direction or significance of its results. In a meta-analysis
+this inflates the pooled estimate and distorts heterogeneity statistics.
+GlassDelta provides three complementary tools:
+
+- **Funnel plot** — visual assessment via symmetry
+- **Egger's test** — regression-based asymmetry test (weighted on precision)
+- **Begg's test** — rank-based asymmetry test (non-parametric)
+- **Trim-and-fill** — sensitivity analysis with imputed studies (see the
+  [Trim-and-fill](11-trimfill.qmd) guide)
+
+```{python}
+import pandas as pd
+import glassdelta as gd
+
+bcg = pd.DataFrame({
+    "author": [
+        "Aronson", "Ferguson & Simes", "Rosenthal et al",
+        "Hart & Sutherland", "Frimodt-Moller et al", "Stein & Aronson",
+        "Vandiviere et al", "TPT Madras", "Coetzee & Berjak",
+        "Rosenthal et al", "Comstock et al", "Comstock & Webster",
+        "Comstock et al",
+    ],
+    "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+    "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+    "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+    "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+})
+
+es = gd.effect_size(
+    bcg, measure="OR",
+    ai="tpos", bi="tneg", ci="cpos", di="cneg",
+    labels="author",
+)
+m = gd.meta(es, method="REML")
+```
+
+## Contour-enhanced funnel plot
+
+`m.funnel(es)` overlays three significance contour lines (at p = 0.10,
+0.05, and 0.01 relative to the null) alongside the usual CI funnel. Studies
+that fall outside the contours are statistically significant on their own.
+If the asymmetry clusters in the non-significant region, publication bias is
+a more likely explanation than heterogeneity.
+
+```{python}
+m.funnel(es)
+```
+
+The footer shows both Egger's and Begg's tests automatically. Pass
+`add_contours=False` to suppress the contour lines:
+
+```{python}
+m.funnel(es, add_contours=False)
+```
+
+## Egger's test
+
+`egger_test()` regresses each study's standardized effect ($y_i / \text{se}_i$)
+on its precision ($1/\text{se}_i$) with weights $w_i = 1/v_i$. A non-zero
+intercept indicates asymmetry.
+
+```{python}
+eg = gd.egger_test(es)
+eg
+```
+
+Egger's test has low power when k < 10 and inflated type-I error in the
+presence of heterogeneity. Interpret cautiously for the BCG data (k = 13,
+high heterogeneity).
+
+## Begg's test
+
+`begg_test()` uses Kendall's tau to test whether adjusted standardized
+effect sizes correlate with their standard errors. It is non-parametric and
+less sensitive to heterogeneity than Egger's test.
+
+```{python}
+bg = gd.begg_test(es)
+bg
+```
+
+Both tests agree for the BCG data: no significant asymmetry. The wide
+prediction interval and trim-and-fill analysis (see guide 11) show the
+substantial heterogeneity drives the imprecision, not missing studies.
+
+## Comparing the two tests
+
+| Property | Egger's test | Begg's test |
+|---|---|---|
+| Method | Weighted linear regression | Kendall rank correlation |
+| Statistic | t-statistic on intercept | Kendall's τ |
+| Sensitivity to heterogeneity | Higher | Lower |
+| Power | Higher | Lower |
+| Recommended when | Continuous moderators available | Heterogeneity is high |
+
+Both tests require k ≥ 3 and have low power for small k. They are
+screening tools, not definitive evidence of bias.
+
+## Accessing results numerically
+
+```{python}
+print(f"Egger p = {eg.pval:.3f}, intercept = {eg.intercept:.3f}")
+print(f"Begg  p = {bg.pvalue:.3f}, tau = {bg.tau:.4f}")
+```
