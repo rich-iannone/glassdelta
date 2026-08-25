@@ -120,6 +120,11 @@ Restricted maximum likelihood. The default τ² estimator in GlassDelta. Account
 the pooled mean by profiling it out of the likelihood before estimating τ², giving less downward
 bias than ML.
 
+**Q_between**
+Between-group heterogeneity statistic in a subgroup analysis: Q_total_FE − Σ Q_within_g_FE.
+Follows χ²(G − 1) under the null hypothesis that all group-level true effects are equal. Computed
+by `subgroup()` and reported in the subgroup plot footer.
+
 **Sampling variance**
 The within-study variance of the effect-size estimate, denoted $v_i$. Depends only on the study's
 own data (sample size, event counts, etc.) and drives the inverse-variance weight.
@@ -127,6 +132,15 @@ own data (sample size, event counts, etc.) and drives the inverse-variance weigh
 **Sidik-Jonkman (SJ)**
 An iterative τ² estimator initialized from the naive sample variance of the effects. Iterates
 $\tau^2_{t+1} = (1/k) \sum (y_i - \hat\mu)^2$ to convergence. Performs well when τ² is large.
+
+**SubgroupResult**
+The return type of `subgroup()`. Holds a per-group `results` dict of `MetaResult` objects, the
+Q_between statistic and its p-value, and the original full-data `MetaResult`.
+
+**Subgroup analysis**
+Re-pooling effect sizes within levels of a categorical moderator and testing whether the group
+estimates differ via Q_between. Implemented by `subgroup()` and visualized by
+`SubgroupResult.plot()`.
 
 **τ² (tau-squared)**
 The between-study variance parameter in a random-effects model. τ² = 0 reduces to fixed effects.
