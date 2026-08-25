@@ -254,13 +254,13 @@ def effect_size(
     measure : str
         Effect-size measure. One of:
 
-        * `"SMD"` — Hedges' g (standardized mean difference)
-        * `"MD"`  — raw (unstandardized) mean difference
-        * `"OR"`  — log odds ratio (2x2 table)
-        * `"RR"`  — log risk ratio (2x2 table)
-        * `"COR"` — Fisher's z-transformed correlation
-        * `"PLO"` — logit-transformed proportion
-        * `"IRR"` — log incidence rate ratio
+        * `"SMD"`: Hedges' g (standardized mean difference)
+        * `"MD"`: raw (unstandardized) mean difference
+        * `"OR"`: log odds ratio (2x2 table)
+        * `"RR"`: log risk ratio (2x2 table)
+        * `"COR"`: Fisher's z-transformed correlation
+        * `"PLO"`: logit-transformed proportion
+        * `"IRR"`: log incidence rate ratio
 
     labels : str, optional
         Column name containing study labels.
