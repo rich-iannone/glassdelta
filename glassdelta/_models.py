@@ -10,7 +10,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 from scipy.optimize import brentq, minimize_scalar
-from scipy.stats import chi2, norm
+from scipy.stats import chi2, norm, rankdata
 from scipy.stats import t as t_dist
 
 from glassdelta._effect_sizes import EffectSizeResult
@@ -22,12 +22,14 @@ __all__ = [
     "MetaRegResult",
     "MetaResult",
     "SubgroupResult",
+    "TrimFillResult",
     "cumulative",
     "egger_test",
     "loo",
     "meta",
     "metareg",
     "subgroup",
+    "trimfill",
 ]
 
 _F64 = np.float64
@@ -436,14 +438,38 @@ class MetaResult:
         es : EffectSizeResult
             Effect sizes and sampling variances used to fit this result.
         order : array-like of int, optional
-            Indices that define the accumulation order. Defaults to the
-            original study order (0, 1, ..., k-1).
+            Indices that define the accumulation order. Defaults to the original study order
+            (0, 1, ..., k-1).
 
         Returns
         -------
         CumulativeResult
         """
         return cumulative(es, self, order=order)
+
+    def trimfill(
+        self,
+        es: EffectSizeResult,
+        *,
+        side: str = "left",
+        estimator: str = "L0",
+    ) -> Any:
+        """Run trim-and-fill publication-bias correction.
+
+        Parameters
+        ----------
+        es : EffectSizeResult
+            Effect sizes and sampling variances used to fit this result.
+        side : str
+            Side on which studies are assumed missing. `"left"` (default) or `"right"`.
+        estimator : str
+            Estimator for k0. Currently only `"L0"` is supported.
+
+        Returns
+        -------
+        TrimFillResult
+        """
+        return trimfill(es, self, side=side, estimator=estimator)
 
     def __repr__(self) -> str:
         hk = ", HK" if self.hartung_knapp else ""
@@ -941,15 +967,15 @@ def loo(
         _width_hint=_width_hint,
     )
 
+
 # ── Subgroup analysis ─────────────────────────────────────────────────────────
 
 
 class SubgroupResult:
     """Results of a subgroup analysis.
 
-    Each subgroup is pooled independently using the same settings as the
-    original model. Between-group heterogeneity is tested with Cochran's
-    Q_between statistic.
+    Each subgroup is pooled independently using the same settings as the original model.
+    Between-group heterogeneity is tested with Cochran's Q_between statistic.
 
     Attributes
     ----------
@@ -1018,8 +1044,8 @@ class SubgroupResult:
         x_label : str, optional
             X-axis label. Inferred from the measure when omitted.
         back_transform : bool, optional
-            Exponentiate the x-axis for log-scale measures (`OR`, `RR`, `PLO`, `IRR`).
-            Defaults to `True` for those measures, `False` otherwise.
+            Exponentiate the x-axis for log-scale measures (`OR`, `RR`, `PLO`, `IRR`). Defaults to
+            `True` for those measures, `False` otherwise.
         width : int
             Chart width in pixels. Default 600.
 
@@ -1063,19 +1089,18 @@ def subgroup(
 ) -> SubgroupResult:
     """Run a subgroup analysis.
 
-    Pools effect sizes independently within each group using the same method,
-    conf_level, and hartung_knapp settings as `result`. Between-group
-    heterogeneity is tested with Q_between = Q_total_FE − Σ Q_within_g_FE,
-    which follows χ²(G − 1) under homogeneity. Requires at least 2 groups and
-    at least 2 studies per group.
+    Pools effect sizes independently within each group using the same method, conf_level, and
+    hartung_knapp settings as `result`. Between-group heterogeneity is tested with
+    Q_between = Q_total_FE − Σ Q_within_g_FE, which follows χ²(G − 1) under homogeneity. Requires at
+    least 2 groups and at least 2 studies per group.
 
     Parameters
     ----------
     es : EffectSizeResult
         Effect sizes and sampling variances from `effect_size()`.
     result : MetaResult
-        Original pooled result from `meta()`. Provides method, conf_level, and
-        hartung_knapp settings.
+        Original pooled result from `meta()`. Provides method, conf_level, and hartung_knapp
+        settings.
     groups : sequence of str, length k
         Group label for each study. Studies sharing a label are pooled together.
 
@@ -1111,9 +1136,7 @@ def subgroup(
     # Normalise groups to a list of strings
     group_list: list[str] = [str(g) for g in groups]
     if len(group_list) != k:
-        raise ValueError(
-            f"Length of `groups` ({len(group_list)}) must equal k ({k})."
-        )
+        raise ValueError(f"Length of `groups` ({len(group_list)}) must equal k ({k}).")
 
     # Unique group names preserving first-appearance order
     seen: dict[str, None] = {}
@@ -1123,9 +1146,7 @@ def subgroup(
     n_groups = len(group_names)
 
     if n_groups < 2:
-        raise ValueError(
-            f"subgroup requires at least 2 distinct groups; got {n_groups}."
-        )
+        raise ValueError(f"subgroup requires at least 2 distinct groups; got {n_groups}.")
 
     default_labels = [f"Study {i + 1}" for i in range(k)]
     all_labels = es.labels if es.labels is not None else default_labels
@@ -1138,15 +1159,12 @@ def subgroup(
         mask = np.array([gl == g for gl in group_list])
         if int(mask.sum()) < 2:
             raise ValueError(
-                f"Group {g!r} has fewer than 2 studies. "
-                "Each group must have at least 2 studies."
+                f"Group {g!r} has fewer than 2 studies. Each group must have at least 2 studies."
             )
         yi_g = yi[mask]
         vi_g = vi[mask]
         labels_g = [all_labels[i] for i in range(k) if group_list[i] == g]
-        es_g = EffectSizeResult(
-            yi=yi_g, vi=vi_g, measure=es.measure, labels=labels_g
-        )
+        es_g = EffectSizeResult(yi=yi_g, vi=vi_g, measure=es.measure, labels=labels_g)
         # FE Q within group (always, for Q_between computation)
         wi_fe_g = 1.0 / vi_g
         _, _, q_g = _pool(yi_g, wi_fe_g)
@@ -1180,14 +1198,13 @@ def subgroup(
         measure=es.measure,
     )
 
+
 # ── Meta-regression ───────────────────────────────────────────────────────────
 
 
-def _build_design_matrix(
-    moderators: Any, k: int
-) -> tuple[NDArray[_F64], list[str]]:
+def _build_design_matrix(moderators: Any, k: int) -> tuple[NDArray[_F64], list[str]]:
     """Parse moderators into a design matrix X (intercept included) and names."""
-    # Normalise to dict
+    # Normalize to dict
     mod_dict: dict[str, Any]
     try:
         import pandas as pd  # pyright: ignore[reportMissingImports]
@@ -1204,9 +1221,7 @@ def _build_design_matrix(
             if arr.ndim == 1:
                 mod_dict = {"x": arr}
             else:
-                raise ValueError(
-                    "Pass a dict[str, array] or DataFrame for multiple moderators."
-                )
+                raise ValueError("Pass a dict[str, array] or DataFrame for multiple moderators.")
         else:
             mod_dict = {"x": np.asarray(moderators)}
 
@@ -1216,10 +1231,8 @@ def _build_design_matrix(
     for name, values in mod_dict.items():
         arr = np.asarray(values)
         if arr.shape[0] != k:
-            raise ValueError(
-                f"Moderator {name!r} has length {arr.shape[0]}, expected {k}."
-            )
-        if arr.dtype.kind in ("U", "S", "O"):  # string/categorical → dummies
+            raise ValueError(f"Moderator {name!r} has length {arr.shape[0]}, expected {k}.")
+        if arr.dtype.kind in ("U", "S", "O"):  # string/categorical -> dummies
             cats = list(dict.fromkeys(str(v) for v in arr))  # first-appearance order
             for cat in cats[1:]:  # drop first as reference
                 dummy = (arr.astype(str) == cat).astype(float)
@@ -1232,9 +1245,7 @@ def _build_design_matrix(
     return np.column_stack(cols), names
 
 
-def _tau2_reml_mixed(
-    yi: NDArray[_F64], vi: NDArray[_F64], X: NDArray[_F64]
-) -> float:
+def _tau2_reml_mixed(yi: NDArray[_F64], vi: NDArray[_F64], X: NDArray[_F64]) -> float:
     """REML τ² for a mixed-effects meta-regression model with design matrix X."""
 
     def neg_reml(tau2: float) -> float:
@@ -1260,8 +1271,7 @@ class MetaRegResult:
     Attributes
     ----------
     coef : dict[str, float]
-        Regression coefficients, keyed by predictor name (including
-        ``"intercept"``).
+        Regression coefficients, keyed by predictor name (including `"intercept"`).
     se : dict[str, float]
         Standard errors of the coefficients.
     tval : dict[str, float]
@@ -1298,7 +1308,7 @@ class MetaRegResult:
     conf_level : float
         Confidence level.
     predictor_names : list[str]
-        All predictor names, including ``"intercept"``.
+        All predictor names, including `"intercept"`.
     """
 
     def __init__(
@@ -1355,7 +1365,7 @@ class MetaRegResult:
         Parameters
         ----------
         exclude_intercept : bool
-            Omit the intercept row. Default ``True``.
+            Omit the intercept row. Default `True`.
         width : int
             Chart width in pixels. Default 550.
 
@@ -1395,9 +1405,9 @@ def metareg(
 ) -> MetaRegResult:
     """Fit a mixed-effects meta-regression.
 
-    Regresses the effect sizes on one or more moderators using weighted least
-    squares with τ² re-estimated via REML (or set to 0 for fixed effects).
-    Requires k > p (more studies than parameters).
+    Regresses the effect sizes on one or more moderators using weighted least squares with τ²
+    re-estimated via REML (or set to 0 for fixed effects). Requires k > p (more studies than
+    parameters).
 
     Parameters
     ----------
@@ -1406,9 +1416,9 @@ def metareg(
     result : MetaResult
         Original pooled result; provides method and conf_level settings.
     moderators : dict[str, array-like] or DataFrame
-        Moderator variables. Dict keys or DataFrame column names become
-        predictor names. Numeric arrays are used as-is; string/categorical
-        arrays are dummy-coded with the first category as reference.
+        Moderator variables. Dict keys or DataFrame column names become predictor names. Numeric
+        arrays are used as-is; string/categorical arrays are dummy-coded with the first category as
+        reference.
 
     Returns
     -------
@@ -1442,9 +1452,7 @@ def metareg(
     p = X.shape[1]
 
     if k <= p:
-        raise ValueError(
-            f"metareg requires k > p (k={k} studies, p={p} parameters)."
-        )
+        raise ValueError(f"metareg requires k > p (k={k} studies, p={p} parameters).")
 
     # Estimate τ² for the mixed model
     if result.method in _METHODS_FE:
@@ -1533,17 +1541,16 @@ def metareg(
 class CumulativeResult:
     """Results of a cumulative meta-analysis.
 
-    Each step adds one study in the specified accumulation order and re-fits
-    the model on the growing evidence base. The first usable result has 2
-    studies (the minimum for random-effects methods).
+    Each step adds one study in the specified accumulation order and re-fits the model on the
+    growing evidence base. The first usable result has 2 studies (the minimum for random-effects
+    methods).
 
     Attributes
     ----------
     labels : list[str]
         Label of the study added at each step. Length k.
     estimates : ndarray, shape (k,)
-        Pooled estimates after adding each study (NaN for step 1 if k_step < 2
-        for RE methods).
+        Pooled estimates after adding each study (NaN for step 1 if k_step < 2 for RE methods).
     ci_lows : ndarray, shape (k,)
         Lower CI bounds.
     ci_highs : ndarray, shape (k,)
@@ -1617,8 +1624,7 @@ class CumulativeResult:
         x_label : str, optional
             X-axis label. Inferred from the measure when omitted.
         back_transform : bool, optional
-            Exponentiate the x-axis for log-scale measures. Defaults to
-            ``True`` for those measures.
+            Exponentiate the x-axis for log-scale measures. Defaults to `True` for those measures.
         width : int
             Chart width in pixels. Default 650.
 
@@ -1637,15 +1643,13 @@ class CumulativeResult:
 
     def __repr__(self) -> str:
         level_pct = int(self.conf_level * 100)
-        lines = [
-            f"CumulativeResult(method={self.method!r}, k={self.k}, {level_pct}% CI)"
-        ]
+        lines = [f"CumulativeResult(method={self.method!r}, k={self.k}, {level_pct}% CI)"]
         for i, lbl in enumerate(self.labels):
             est = self.estimates[i]
             lo = self.ci_lows[i]
             hi = self.ci_highs[i]
             if np.isnan(est):
-                lines.append(f"  +{lbl:<30s}  (k={i+1}, insufficient)")
+                lines.append(f"  +{lbl:<30s}  (k={i + 1}, insufficient)")
             else:
                 lines.append(
                     f"  +{lbl:<30s}  est={est:.4f} [{lo:.4f}, {hi:.4f}]  "
@@ -1662,21 +1666,19 @@ def cumulative(
 ) -> CumulativeResult:
     """Run a cumulative meta-analysis.
 
-    Re-fits the model on a growing evidence base, adding one study at a time
-    in the specified order. Each step shows the pooled estimate and CI for all
-    studies accumulated so far. Steps with fewer studies than required (k < 2
-    for RE methods) produce NaN entries.
+    Re-fits the model on a growing evidence base, adding one study at a time in the specified order.
+    Each step shows the pooled estimate and CI for all studies accumulated so far. Steps with fewer
+    studies than required (k < 2 for RE methods) produce NaN entries.
 
     Parameters
     ----------
     es : EffectSizeResult
         Effect sizes and sampling variances from `effect_size()`.
     result : MetaResult
-        Original pooled result; provides method, conf_level, and
-        hartung_knapp settings.
+        Original pooled result; provides method, conf_level, and hartung_knapp settings.
     order : array-like of int, optional
-        Indices defining the accumulation order. Must be a permutation of
-        range(k). Defaults to the original study order (0, 1, …, k−1).
+        Indices defining the accumulation order. Must be a permutation of range(k). Defaults to the
+        original study order (0, 1, …, k - 1).
 
     Returns
     -------
@@ -1710,9 +1712,7 @@ def cumulative(
     else:
         order_list = [int(i) for i in order]
         if sorted(order_list) != list(range(k)):
-            raise ValueError(
-                f"`order` must be a permutation of range({k})."
-            )
+            raise ValueError(f"`order` must be a permutation of range({k}).")
 
     default_labels = [f"Study {i + 1}" for i in range(k)]
     all_labels = es.labels if es.labels is not None else default_labels
@@ -1732,9 +1732,7 @@ def cumulative(
         yi_s = yi[idx]
         vi_s = vi[idx]
         labels_s = [all_labels[i] for i in idx]
-        es_s = EffectSizeResult(
-            yi=yi_s, vi=vi_s, measure=es.measure, labels=labels_s
-        )
+        es_s = EffectSizeResult(yi=yi_s, vi=vi_s, measure=es.measure, labels=labels_s)
         if step < 2 and result.method in re_methods:
             estimates_out.append(_nan)
             ci_lows_out.append(_nan)
@@ -1773,4 +1771,266 @@ def cumulative(
         conf_level=result.conf_level,
         hartung_knapp=result.hartung_knapp,
         measure=es.measure,
+    )
+
+
+# ── Trim-and-fill ─────────────────────────────────────────────────────────────
+
+
+def _tf_estimate_k0(yi: NDArray[_F64], mu: float, estimator: str) -> int:
+    """Estimate k0 (missing studies) via the L0 linear rank statistic."""
+    di = yi - mu
+    k = len(yi)
+    ranks = rankdata(np.abs(di))
+    T_n = float(np.sum(ranks[di > 0]))
+    if estimator == "L0":
+        val = (4.0 * T_n - k * (k + 1) / 2.0) / (2 * k - 1)
+        return max(0, int(np.ceil(val - 0.5)))
+    raise ValueError(f"Unknown estimator {estimator!r}. Use 'L0'.")
+
+
+class TrimFillResult:
+    """Results of a trim-and-fill publication-bias correction.
+
+    Attributes
+    ----------
+    k0 : int
+        Estimated number of missing studies.
+    side : str
+        Side on which studies are assumed missing (`"left"` or `"right"`).
+    estimator : str
+        k0 estimator used (`"L0"`).
+    adjusted : MetaResult
+        Pooled result after imputing the k0 missing studies.
+    original : MetaResult
+        Original pooled result (unchanged).
+    k : int
+        Number of original studies.
+    method : str
+        Pooling method.
+    conf_level : float
+        Confidence level.
+    hartung_knapp : bool
+        Whether the Hartung-Knapp adjustment was applied.
+    measure : str
+        Effect-size measure.
+    filled_yi : ndarray, shape (k0,)
+        Effect-size estimates of the imputed studies.
+    filled_vi : ndarray, shape (k0,)
+        Sampling variances of the imputed studies.
+    """
+
+    def __init__(
+        self,
+        *,
+        k0: int,
+        side: str,
+        estimator: str,
+        adjusted: MetaResult,
+        original: MetaResult,
+        k: int,
+        method: str,
+        conf_level: float,
+        hartung_knapp: bool,
+        measure: str,
+        filled_yi: NDArray[_F64],
+        filled_vi: NDArray[_F64],
+    ) -> None:
+        self.k0 = k0
+        self.side = side
+        self.estimator = estimator
+        self.adjusted = adjusted
+        self.original = original
+        self.k = k
+        self.method = method
+        self.conf_level = conf_level
+        self.hartung_knapp = hartung_knapp
+        self.measure = measure
+        self.filled_yi = filled_yi
+        self.filled_vi = filled_vi
+
+    def plot(
+        self,
+        es: EffectSizeResult,
+        *,
+        back_transform: bool | None = None,
+        width: int = 500,
+    ) -> Any:
+        """Render a trim-and-fill funnel plot.
+
+        Parameters
+        ----------
+        es : EffectSizeResult
+            Original effect sizes (used for standard errors on the y-axis).
+        back_transform : bool, optional
+            Exponentiate the x-axis for log-scale measures. Defaults to `True` for OR, RR, PLO, IRR.
+        width : int
+            Chart width in pixels. Default 500.
+
+        Returns
+        -------
+        altair.Chart
+        """
+        from glassdelta._render_gt import trimfill_plot
+
+        return trimfill_plot(es, self, back_transform=back_transform, width=width)
+
+    def __repr__(self) -> str:
+        level_pct = int(self.conf_level * 100)
+        orig = self.original
+        adj = self.adjusted
+        return (
+            f"TrimFillResult(method={self.method!r}, k={self.k}, "
+            f"k0={self.k0}, side={self.side!r}, {level_pct}% CI)\n"
+            f"  Original:  est={orig.estimate:.4f} "
+            f"[{orig.ci_low:.4f}, {orig.ci_high:.4f}]  "
+            f"tau2={orig.tau2:.4f}  I2={orig.i2:.1f}%\n"
+            f"  Adjusted:  est={adj.estimate:.4f} "
+            f"[{adj.ci_low:.4f}, {adj.ci_high:.4f}]  "
+            f"tau2={adj.tau2:.4f}  I2={adj.i2:.1f}%  "
+            f"(k={self.k} + {self.k0} imputed)"
+        )
+
+
+def trimfill(
+    es: EffectSizeResult,
+    result: MetaResult,
+    *,
+    side: str = "left",
+    estimator: str = "L0",
+    maxiter: int = 100,
+) -> TrimFillResult:
+    """Run the Duval-Tweedie trim-and-fill publication-bias correction.
+
+    Iteratively estimates the number of missing studies (k0) on the specified side of the funnel,
+    trims the most extreme studies from the opposite side to obtain a bias-corrected centre
+    estimate, then imputes k0 mirror-image studies around that centre. Finally pools all original
+    plus imputed studies to produce a bias-adjusted estimate.
+
+    Requires k ≥ 3.
+
+    Parameters
+    ----------
+    es : EffectSizeResult
+        Effect sizes and sampling variances from `effect_size()`.
+    result : MetaResult
+        Original pooled result; provides method, conf_level, and hartung_knapp settings.
+    side : str
+        Side on which studies are assumed missing due to publication bias. `"left"` (default)
+        assumes small studies with null or negative effects are unpublished. `"right"` reverses the
+        direction.
+    estimator : str
+        Estimator for k0. Currently only `"L0"` (the linear rank statistic of Duval & Tweedie, 2000)
+        is supported.
+    maxiter : int
+        Maximum number of iterations. Default 100.
+
+    Returns
+    -------
+    TrimFillResult
+
+    Examples
+    --------
+    Assess and correct for publication bias in the BCG vaccine meta-analysis:
+
+    ```{python}
+    import pandas as pd
+    import glassdelta as gd
+
+    bcg = pd.DataFrame({
+        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+    })
+    es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+    m = gd.meta(es, method="REML")
+    gd.trimfill(es, m)
+    ```
+    """
+    yi_orig = es.yi.copy()
+    vi_orig = es.vi.copy()
+    k = es.k
+
+    if k < 3:
+        raise ValueError("trimfill requires k >= 3 studies.")
+    if side not in ("left", "right"):
+        raise ValueError("`side` must be 'left' or 'right'.")
+    if estimator != "L0":
+        raise ValueError("Only estimator='L0' is currently supported.")
+
+    # Work on the negated problem for side="right"
+    yi = -yi_orig if side == "right" else yi_orig.copy()
+    mu = -result.estimate if side == "right" else result.estimate
+
+    k0 = 0
+    for _ in range(maxiter):
+        k0_new = _tf_estimate_k0(yi, mu, estimator)
+        if k0_new == k0:
+            break
+        k0 = k0_new
+
+        # Trim the k0 rightmost (most positive) studies, re-pool the rest
+        if k0 >= k:
+            k0 = k - 1
+        if k - k0 < 2:
+            break
+        sort_asc = np.argsort(yi)
+        keep_idx = sort_asc[: k - k0]
+        yi_trim = yi[keep_idx]
+        vi_trim = vi_orig[keep_idx]
+        es_trim = EffectSizeResult(yi=yi_trim, vi=vi_trim, measure=es.measure)
+        m_trim = meta(
+            es_trim,
+            method=result.method,
+            conf_level=result.conf_level,
+            hartung_knapp=result.hartung_knapp,
+        )
+        mu = m_trim.estimate
+
+    # Impute k0 mirror images of the rightmost studies
+    if k0 > 0:
+        sort_asc = np.argsort(yi)
+        fill_src = sort_asc[k - k0 :]
+        yi_fill_internal = 2.0 * mu - yi[fill_src]
+        vi_fill = vi_orig[fill_src]
+    else:
+        yi_fill_internal = np.empty(0, dtype=float)
+        vi_fill = np.empty(0, dtype=float)
+
+    # Undo negation: restore to original scale
+    if side == "right":
+        yi_fill = -yi_fill_internal
+    else:
+        yi_fill = yi_fill_internal
+
+    # Adjusted pooling: original + imputed
+    if k0 > 0:
+        yi_adj = np.concatenate([yi_orig, yi_fill])
+        vi_adj = np.concatenate([vi_orig, vi_fill])
+    else:
+        yi_adj = yi_orig
+        vi_adj = vi_orig
+
+    es_adj = EffectSizeResult(yi=yi_adj, vi=vi_adj, measure=es.measure)
+    m_adj = meta(
+        es_adj,
+        method=result.method,
+        conf_level=result.conf_level,
+        hartung_knapp=result.hartung_knapp,
+    )
+
+    return TrimFillResult(
+        k0=k0,
+        side=side,
+        estimator=estimator,
+        adjusted=m_adj,
+        original=result,
+        k=k,
+        method=result.method,
+        conf_level=result.conf_level,
+        hartung_knapp=result.hartung_knapp,
+        measure=es.measure,
+        filled_yi=yi_fill,
+        filled_vi=vi_fill,
     )
