@@ -28,6 +28,8 @@ nav_icons:
     "Funnel plots and publication bias": filter
     "Sensitivity analysis": flask-conical
     "Subgroup analysis": layers-2
+    "Meta-regression": trending-up
+    "Cumulative meta-analysis": list-ordered
     "Glossary": book-open
 
 authors:
@@ -82,4 +84,20 @@ reference:
     contents:
       - subgroup
       - name: SubgroupResult
+        members: true
+
+  - title: Meta-regression
+    desc: >
+      Regress effect sizes on study-level moderators to explain heterogeneity.
+    contents:
+      - metareg
+      - name: MetaRegResult
+        members: true
+
+  - title: Cumulative meta-analysis
+    desc: >
+      Re-fit the pooled model cumulatively, one study at a time.
+    contents:
+      - cumulative
+      - name: CumulativeResult
         members: true
