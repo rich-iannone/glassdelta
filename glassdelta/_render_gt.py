@@ -452,8 +452,12 @@ def forest_plot(
     else:
         pi_str = ""
 
+    i2_ci_note = ""
+    if result.i2_ci_low is not None and result.i2_ci_high is not None:
+        i2_ci_note = f" [{result.i2_ci_low:.1f}%, {result.i2_ci_high:.1f}%]"
+
     footer = (
-        f"{tau2_str};  I² = {result.i2:.1f}%;  "
+        f"{tau2_str};  I² = {result.i2:.1f}%{i2_ci_note};  "
         f"Q({result.q_df}) = {result.q:.2f}, p = {result.q_pvalue:.3f}{pi_str}"
     )
 
