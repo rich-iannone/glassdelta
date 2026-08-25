@@ -12,12 +12,14 @@ from glassdelta._models import (
     MetaRegResult,
     MetaResult,
     SubgroupResult,
+    TrimFillResult,
     cumulative,
     egger_test,
     loo,
     meta,
     metareg,
     subgroup,
+    trimfill,
 )
 
 try:
@@ -33,6 +35,7 @@ __all__ = [
     "MetaRegResult",
     "MetaResult",
     "SubgroupResult",
+    "TrimFillResult",
     "cumulative",
     "effect_size",
     "egger_test",
@@ -40,5 +43,6 @@ __all__ = [
     "meta",
     "metareg",
     "subgroup",
+    "trimfill",
     "__version__",
 ]
