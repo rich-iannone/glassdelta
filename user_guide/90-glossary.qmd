@@ -185,6 +185,21 @@ under the null of no remaining heterogeneity.
 The proportion of between-study variance (τ²) explained by moderators in a meta-regression:
 max(0, (τ²_null − τ²_model) / τ²_null). R² = 0 when the model does not reduce τ².
 
+**Prediction interval**
+$\hat\mu \pm t_{k-2} \sqrt{\hat\tau^2 + \widehat{\mathrm{Var}}(\hat\mu)}$: the interval within
+which the true effect of a new, similar study is expected to fall with the stated confidence.
+Wider than the CI because it adds between-study variance τ². Available as `MetaResult.pred_low`
+and `MetaResult.pred_high`; requires k ≥ 3 and a random-effects model. Shown visually in
+`forest()` when `add_pi=True`. Formula follows Higgins et al. (2009).
+
+**Q-profile CI (for τ²)**
+A confidence interval for the between-study variance τ² obtained by inverting the Q test:
+find τ² values at which Q(τ²) equals the lower and upper χ²_{k-1} quantiles. Because Q
+is monotone decreasing in τ², the two roots bracket τ² with the stated confidence. The
+interval is identical regardless of which τ² estimator was used for the point estimate.
+Implemented in `meta()`; available as `MetaResult.tau2_ci_low` and `MetaResult.tau2_ci_high`.
+Reference: Viechtbauer (2007).
+
 **τ² (tau-squared)**
 The between-study variance parameter in a random-effects model. τ² = 0 reduces to fixed effects.
 GlassDelta offers six estimators: DL, REML, ML, PM, EB, SJ.
