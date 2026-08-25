@@ -71,7 +71,7 @@ each step. Studies are ordered from top (added first) to bottom (last).
 
 ## Accumulating in chronological order
 
-Pass an `order` argument — a permutation of `range(k)` — to control which
+Pass an `order` argument (a permutation of `range(k)`) to control which
 study is added at each step. Accumulating by publication year shows how
 evidence accumulated historically.
 
