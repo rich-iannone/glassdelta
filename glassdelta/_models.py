@@ -11,12 +11,14 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.optimize import brentq, minimize_scalar
 from scipy.stats import chi2, norm, rankdata
+from scipy.stats import kendalltau as _kendalltau
 from scipy.stats import t as t_dist
 
 from glassdelta._effect_sizes import EffectSizeResult
 
 __all__ = [
     "BaujatResult",
+    "BeggResult",
     "CumulativeResult",
     "EggerResult",
     "InfluenceResult",
@@ -26,6 +28,7 @@ __all__ = [
     "SubgroupResult",
     "TrimFillResult",
     "baujat",
+    "begg_test",
     "cumulative",
     "egger_test",
     "influence",
@@ -349,6 +352,8 @@ class MetaResult:
         x_label: str | None = None,
         back_transform: bool | None = None,
         add_pi: bool = True,
+        sort_by: str | None = None,
+        sort_ascending: bool = False,
         width: int = 700,
     ) -> Any:
         """Render a publication-ready forest plot.
@@ -365,6 +370,10 @@ class MetaResult:
         add_pi : bool
             Overlay the prediction interval as a dashed line at the summary row.
             Only shown for random-effects models with k ≥ 3. Default `True`.
+        sort_by : {"weight", "estimate", "label"} or None
+            Sort studies before plotting. `None` keeps the original order.
+        sort_ascending : bool
+            Sort direction. Default `False` (descending).
         width : int
             Total chart width in pixels. Default 700.
 
@@ -380,6 +389,8 @@ class MetaResult:
             x_label=x_label,
             back_transform=back_transform,
             add_pi=add_pi,
+            sort_by=sort_by,
+            sort_ascending=sort_ascending,
             width=width,
         )
 
@@ -389,6 +400,7 @@ class MetaResult:
         *,
         x_label: str | None = None,
         back_transform: bool | None = None,
+        add_contours: bool = True,
         width: int = 500,
     ) -> Any:
         """Render a funnel plot for visual assessment of publication bias.
@@ -402,6 +414,9 @@ class MetaResult:
         back_transform : bool, optional
             Exponentiate the x-axis for log-scale measures (`OR`, `RR`, `PLO`, `IRR`).
             Defaults to `False` (log scale is standard for funnel plots).
+        add_contours : bool
+            Overlay significance contour lines at p = 0.10, 0.05, and 0.01.
+            Default `True`.
         width : int
             Total chart width in pixels. Default 500.
 
@@ -416,6 +431,7 @@ class MetaResult:
             self,
             x_label=x_label,
             back_transform=back_transform,
+            add_contours=add_contours,
             width=width,
         )
 
@@ -851,6 +867,110 @@ def egger_test(es: EffectSizeResult) -> EggerResult:
         df=df,
         k=k,
     )
+
+
+# ── Begg's rank correlation test ─────────────────────────────────────────────
+
+
+class BeggResult:
+    """Result of Begg & Mazumdar's rank correlation test for funnel-plot asymmetry.
+
+    Attributes
+    ----------
+    tau : float
+        Kendall's tau rank correlation between the adjusted standardized effects
+        and their adjusted standard errors.
+    z : float
+        Approximate z-statistic: `tau / sqrt(2*(2k+5) / (9*k*(k-1)))`.
+    pvalue : float
+        Two-sided p-value for H₀: tau = 0 (no asymmetry).
+    k : int
+        Number of studies used (studies with non-positive adjusted variance excluded).
+    """
+
+    def __init__(self, *, tau: float, z: float, pvalue: float, k: int) -> None:
+        self.tau = tau
+        self.z = z
+        self.pvalue = pvalue
+        self.k = k
+
+    def __repr__(self) -> str:
+        return f"BeggResult(k={self.k}, tau={self.tau:.4f}, z={self.z:.4f}, p={self.pvalue:.4f})"
+
+
+def begg_test(es: EffectSizeResult) -> BeggResult:
+    """Begg & Mazumdar's rank correlation test for funnel-plot asymmetry.
+
+    Computes Kendall's tau between the adjusted standardized effect sizes and
+    their adjusted standard errors. Under publication bias, larger studies tend
+    to appear near the true effect and small studies with unfavorable results
+    are missing, producing a non-zero correlation. Requires k ≥ 3.
+
+    Parameters
+    ----------
+    es : EffectSizeResult
+        Effect sizes and sampling variances from `effect_size()`.
+
+    Returns
+    -------
+    BeggResult
+
+    Examples
+    --------
+    Test for funnel asymmetry in BCG-trial log odds ratios:
+
+    ```{python}
+    import pandas as pd
+    import glassdelta as gd
+
+    bcg = pd.DataFrame({
+        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+    })
+    es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+    gd.begg_test(es)
+    ```
+    """
+    yi = es.yi.copy()
+    vi = es.vi.copy()
+    k = len(yi)
+    if k < 3:
+        raise ValueError("begg_test requires k >= 3")
+
+    # FE pooled estimate and variance (Begg & Mazumdar 1994)
+    wi_fe = 1.0 / vi
+    mu_fe = float(np.sum(wi_fe * yi) / wi_fe.sum())
+    v_fe = 1.0 / wi_fe.sum()
+
+    # Adjusted effects and variances; exclude studies with non-positive adjusted variance
+    vi_adj = vi - v_fe
+    mask = vi_adj > 0
+    if int(mask.sum()) < 3:
+        raise ValueError(
+            "begg_test: fewer than 3 studies have positive adjusted variance; "
+            "the test cannot be computed."
+        )
+
+    yi_adj = (yi - mu_fe)[mask]
+    vi_adj = vi_adj[mask]
+
+    # Standardize: z_i = yi_adj / sqrt(vi_adj)
+    z_std = yi_adj / np.sqrt(vi_adj)
+    se_adj = np.sqrt(vi_adj)
+
+    # Kendall's tau and p-value (scipy uses asymptotic normal for large n)
+    tau_val, pvalue = _kendalltau(z_std, se_adj, method="auto")
+    tau_val = float(tau_val)
+    pvalue = float(pvalue)
+
+    # Approximate z-statistic (Kendall SE formula)
+    k_used = int(mask.sum())
+    se_tau = float(np.sqrt(2.0 * (2 * k_used + 5) / (9.0 * k_used * (k_used - 1))))
+    z_stat = tau_val / se_tau
+
+    return BeggResult(tau=tau_val, z=z_stat, pvalue=pvalue, k=k_used)
 
 
 # ── Leave-one-out sensitivity ─────────────────────────────────────────────────
