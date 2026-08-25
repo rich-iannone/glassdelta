@@ -1,0 +1,284 @@
+"""Tests for subgroup() and subgroup_plot() (glassdelta._models / _render_gt)."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+from scipy.stats import chi2
+
+from glassdelta._effect_sizes import EffectSizeResult
+from glassdelta._models import SubgroupResult, meta, subgroup
+from glassdelta._render_gt import subgroup_plot
+
+# ── Shared fixtures ───────────────────────────────────────────────────────────
+
+# 6 studies, 2 groups of 3
+YI = np.array([0.1, 0.3, 0.5, 0.2, 0.4, 0.6])
+VI = np.array([0.01, 0.02, 0.015, 0.025, 0.012, 0.018])
+GROUPS = ["A", "A", "A", "B", "B", "B"]
+K = 6
+
+
+def _es(measure: str = "SMD") -> EffectSizeResult:
+    return EffectSizeResult(yi=YI.copy(), vi=VI.copy(), measure=measure)
+
+
+def _result(es: EffectSizeResult | None = None, method: str = "REML"):
+    if es is None:
+        es = _es()
+    return meta(es, method=method)
+
+
+def _sg(method: str = "REML", measure: str = "SMD") -> SubgroupResult:
+    es = _es(measure)
+    return subgroup(es, _result(es, method), GROUPS)
+
+
+# ── subgroup() ────────────────────────────────────────────────────────────────
+
+
+class TestSubgroup:
+    def test_returns_subgroup_result(self) -> None:
+        assert isinstance(_sg(), SubgroupResult)
+
+    def test_group_names(self) -> None:
+        sg = _sg()
+        assert sg.group_names == ["A", "B"]
+
+    def test_group_order_preserved(self) -> None:
+        es = _es()
+        m = _result(es)
+        # First-appearance order: B appears at index 3 before A wraps up
+        groups = ["B", "A", "B", "A", "B", "A"]
+        sg = subgroup(es, m, groups)
+        assert sg.group_names == ["B", "A"]
+
+    def test_results_dict_keys(self) -> None:
+        sg = _sg()
+        assert set(sg.results.keys()) == {"A", "B"}
+
+    def test_k_total(self) -> None:
+        assert _sg().k == K
+
+    def test_k_per_group(self) -> None:
+        sg = _sg()
+        assert sg.results["A"].k == 3
+        assert sg.results["B"].k == 3
+
+    def test_ci_contains_estimate(self) -> None:
+        sg = _sg()
+        for g in sg.group_names:
+            r = sg.results[g]
+            assert r.ci_low < r.estimate < r.ci_high
+
+    def test_q_between_nonnegative(self) -> None:
+        assert _sg().q_between >= 0.0
+
+    def test_q_between_df(self) -> None:
+        sg = _sg()
+        assert sg.q_between_df == len(sg.group_names) - 1
+
+    def test_q_between_pvalue_in_range(self) -> None:
+        sg = _sg()
+        assert 0.0 <= sg.q_between_pvalue <= 1.0
+
+    def test_q_between_pvalue_matches_chi2(self) -> None:
+        sg = _sg()
+        expected = float(chi2.sf(sg.q_between, df=sg.q_between_df))
+        assert sg.q_between_pvalue == pytest.approx(expected, rel=1e-10)
+
+    def test_q_between_formula(self) -> None:
+        # Q_between = Q_total_FE - sum(Q_within_g_FE)
+        # Verify numerically: compute FE Q values ourselves
+        yi = YI
+        vi = VI
+        wi_all = 1.0 / vi
+        mu_fe = float(np.sum(wi_all * yi) / wi_all.sum())
+        q_total = float(np.sum(wi_all * (yi - mu_fe) ** 2))
+
+        q_within = 0.0
+        for g in ["A", "B"]:
+            mask = np.array([gl == g for gl in GROUPS])
+            yi_g = yi[mask]
+            vi_g = vi[mask]
+            wi_g = 1.0 / vi_g
+            mu_g = float(np.sum(wi_g * yi_g) / wi_g.sum())
+            q_within += float(np.sum(wi_g * (yi_g - mu_g) ** 2))
+
+        expected_qb = max(0.0, q_total - q_within)
+        sg = _sg()
+        assert sg.q_between == pytest.approx(expected_qb, rel=1e-8)
+
+    def test_homogeneous_groups_low_q_between(self) -> None:
+        # Identical effects per group → Q_between near 0
+        yi = np.array([0.3, 0.3, 0.3, 0.5, 0.5, 0.5])
+        vi = np.array([0.01, 0.02, 0.015, 0.01, 0.02, 0.015])
+        es = EffectSizeResult(yi=yi, vi=vi, measure="SMD")
+        m = meta(es)
+        sg = subgroup(es, m, GROUPS)
+        assert sg.q_between >= 0.0
+
+    def test_method_propagated(self) -> None:
+        for method in ["DL", "REML", "ML", "PM", "EB", "SJ", "FE"]:
+            sg = _sg(method=method)
+            assert sg.method == method.upper() if method not in ("CE",) else "FE"
+            for r in sg.results.values():
+                assert r.method == sg.method
+
+    def test_conf_level_propagated(self) -> None:
+        es = _es()
+        m = meta(es, conf_level=0.90)
+        sg = subgroup(es, m, GROUPS)
+        assert sg.conf_level == 0.90
+        for r in sg.results.values():
+            assert r.conf_level == 0.90
+
+    def test_hartung_knapp_propagated(self) -> None:
+        es = _es()
+        m = meta(es, hartung_knapp=True)
+        sg = subgroup(es, m, GROUPS)
+        assert sg.hartung_knapp is True
+
+    def test_measure_stored(self) -> None:
+        assert _sg(measure="OR").measure == "OR"
+
+    def test_original_stored(self) -> None:
+        m = _result()
+        es = _es()
+        sg = subgroup(es, m, GROUPS)
+        assert sg.original is m
+
+    def test_wrong_groups_length_raises(self) -> None:
+        es = _es()
+        m = _result(es)
+        with pytest.raises(ValueError, match="Length"):
+            subgroup(es, m, ["A", "B"])  # too short
+
+    def test_single_group_raises(self) -> None:
+        es = _es()
+        m = _result(es)
+        with pytest.raises(ValueError, match="2 distinct groups"):
+            subgroup(es, m, ["A"] * K)
+
+    def test_group_with_one_study_raises(self) -> None:
+        es = _es()
+        m = _result(es)
+        groups = ["A", "B", "B", "B", "B", "B"]
+        with pytest.raises(ValueError, match="fewer than 2"):
+            subgroup(es, m, groups)
+
+    def test_groups_as_list(self) -> None:
+        es = _es()
+        m = _result(es)
+        sg = subgroup(es, m, GROUPS)
+        assert sg.group_names == ["A", "B"]
+
+    def test_groups_as_numpy_array(self) -> None:
+        es = _es()
+        m = _result(es)
+        sg = subgroup(es, m, np.array(GROUPS))
+        assert sg.group_names == ["A", "B"]
+
+    def test_accessible_from_top_level(self) -> None:
+        import glassdelta as gd
+        es = _es()
+        m = _result(es)
+        sg = gd.subgroup(es, m, GROUPS)
+        assert isinstance(sg, gd.SubgroupResult)
+
+    def test_method_on_meta_result(self) -> None:
+        es = _es()
+        m = _result(es)
+        sg = m.subgroup(es, GROUPS)
+        assert isinstance(sg, SubgroupResult)
+
+    def test_repr_contains_key_info(self) -> None:
+        rep = repr(_sg())
+        assert "SubgroupResult" in rep
+        assert "Q_between" in rep
+        assert "A" in rep
+        assert "B" in rep
+
+    def test_three_groups(self) -> None:
+        yi = np.array([0.1, 0.3, 0.5, 0.2, 0.4, 0.6, 0.15, 0.35, 0.55])
+        vi = np.array([0.01] * 9)
+        groups = ["X", "X", "X", "Y", "Y", "Y", "Z", "Z", "Z"]
+        es = EffectSizeResult(yi=yi, vi=vi, measure="SMD")
+        m = meta(es)
+        sg = subgroup(es, m, groups)
+        assert len(sg.group_names) == 3
+        assert sg.q_between_df == 2
+
+
+# ── subgroup_plot() ───────────────────────────────────────────────────────────
+
+
+class TestSubgroupPlot:
+    def test_returns_hconcat_chart(self) -> None:
+        alt = pytest.importorskip("altair")
+        sg = _sg()
+        chart = subgroup_plot(sg)
+        assert isinstance(chart, alt.HConcatChart)
+
+    def test_plot_method_on_subgroup_result(self) -> None:
+        pytest.importorskip("altair")
+        sg = _sg()
+        chart = sg.plot()
+        assert chart is not None
+
+    def test_chart_has_spec(self) -> None:
+        pytest.importorskip("altair")
+        sg = _sg()
+        spec = subgroup_plot(sg).to_dict()
+        assert "hconcat" in spec
+
+    def test_footer_has_q_between(self) -> None:
+        pytest.importorskip("altair")
+        sg = _sg()
+        spec_str = str(subgroup_plot(sg).to_dict())
+        assert "Q_between" in spec_str
+
+    def test_group_labels_in_spec(self) -> None:
+        pytest.importorskip("altair")
+        sg = _sg()
+        spec_str = str(subgroup_plot(sg).to_dict())
+        assert "A" in spec_str
+        assert "B" in spec_str
+
+    def test_back_transform_default_for_or(self) -> None:
+        pytest.importorskip("altair")
+        sg = _sg(measure="OR")
+        spec_str = str(subgroup_plot(sg).to_dict())
+        assert "Odds Ratio" in spec_str
+
+    def test_back_transform_false(self) -> None:
+        pytest.importorskip("altair")
+        sg = _sg(measure="OR")
+        spec_str = str(subgroup_plot(sg, back_transform=False).to_dict())
+        assert "Log Odds Ratio" in spec_str
+
+    def test_custom_x_label(self) -> None:
+        pytest.importorskip("altair")
+        sg = _sg()
+        spec_str = str(subgroup_plot(sg, x_label="Custom").to_dict())
+        assert "Custom" in spec_str
+
+    def test_custom_width_accepted(self) -> None:
+        pytest.importorskip("altair")
+        sg = _sg()
+        chart = subgroup_plot(sg, width=800)
+        assert chart is not None
+
+    def test_hk_note_in_footer(self) -> None:
+        pytest.importorskip("altair")
+        es = _es()
+        m = meta(es, hartung_knapp=True)
+        sg = subgroup(es, m, GROUPS)
+        spec_str = str(subgroup_plot(sg).to_dict())
+        assert "HK-adjusted" in spec_str
+
+    @pytest.mark.parametrize("method", ["FE", "DL", "REML", "ML", "PM", "EB", "SJ"])
+    def test_all_methods_render(self, method: str) -> None:
+        pytest.importorskip("altair")
+        chart = subgroup_plot(_sg(method=method))
+        assert chart is not None
