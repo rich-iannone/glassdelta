@@ -189,6 +189,52 @@ _TAU2_FN = {
 }
 
 
+def _tau2_ci_qprofile(
+    yi: NDArray[_F64],
+    vi: NDArray[_F64],
+    *,
+    conf_level: float = 0.95,
+) -> tuple[float, float]:
+    """Q-profile confidence interval for τ².
+
+    Finds τ² values where Q(τ²) = χ²_{k-1, α/2} (upper bound) and
+    Q(τ²) = χ²_{k-1, 1-α/2} (lower bound). Q is monotone decreasing in τ²,
+    so the lower CI bound corresponds to the higher Q quantile.
+
+    Viechtbauer (2007), J. Stat. Soft.
+    """
+    k = len(yi)
+    q_df = k - 1
+    alpha = 1.0 - conf_level
+    chi2_lo = float(chi2.ppf(alpha / 2.0, df=q_df))  # lower χ² quantile
+    chi2_hi = float(chi2.ppf(1.0 - alpha / 2.0, df=q_df))  # upper χ² quantile
+
+    def _q_tau2(tau2: float) -> float:
+        wi = 1.0 / (vi + tau2)
+        mu = float(np.sum(wi * yi) / wi.sum())
+        return float(np.sum(wi * (yi - mu) ** 2))
+
+    # Upper CI bound: Q(τ²) = chi2_lo  (small Q → large τ²)
+    q_at_0 = _q_tau2(0.0)
+    if q_at_0 <= chi2_lo:
+        ci_high = 0.0
+    else:
+        # Search upper bound: find τ² where Q drops to chi2_lo
+        tau2_max = float(np.var(yi, ddof=1)) + 10.0 * float(np.mean(vi))
+        while _q_tau2(tau2_max) > chi2_lo:
+            tau2_max *= 10.0
+        ci_high = float(brentq(lambda t: _q_tau2(t) - chi2_lo, 0.0, tau2_max, xtol=1e-10))
+
+    # Lower CI bound: Q(τ²) = chi2_hi  (large Q → small τ²)
+    if q_at_0 < chi2_hi:
+        ci_low = 0.0
+    else:
+        tau2_max2 = max(ci_high, 1.0)
+        ci_low = float(brentq(lambda t: _q_tau2(t) - chi2_hi, 0.0, tau2_max2, xtol=1e-10))
+
+    return max(0.0, ci_low), max(0.0, ci_high)
+
+
 # ── Result object ─────────────────────────────────────────────────────────────
 
 
@@ -233,6 +279,10 @@ class MetaResult:
         Lower bound of the prediction interval. `None` for fixed-effects models or k < 3.
     pred_high : float or None
         Upper bound of the prediction interval. `None` for fixed-effects models or k < 3.
+    tau2_ci_low : float or None
+        Lower bound of the Q-profile confidence interval for τ². `None` for fixed-effects models.
+    tau2_ci_high : float or None
+        Upper bound of the Q-profile confidence interval for τ². `None` for fixed-effects models.
     """
 
     def __init__(
@@ -256,6 +306,8 @@ class MetaResult:
         weights: NDArray[_F64],
         pred_low: float | None = None,
         pred_high: float | None = None,
+        tau2_ci_low: float | None = None,
+        tau2_ci_high: float | None = None,
     ) -> None:
         self.estimate = estimate
         self.se = se
@@ -275,6 +327,8 @@ class MetaResult:
         self.weights = weights
         self.pred_low = pred_low
         self.pred_high = pred_high
+        self.tau2_ci_low = tau2_ci_low
+        self.tau2_ci_high = tau2_ci_high
 
     @property
     def zval(self) -> float:
@@ -294,6 +348,7 @@ class MetaResult:
         *,
         x_label: str | None = None,
         back_transform: bool | None = None,
+        add_pi: bool = True,
         width: int = 700,
     ) -> Any:
         """Render a publication-ready forest plot.
@@ -307,6 +362,9 @@ class MetaResult:
         back_transform : bool, optional
             Exponentiate the axis for log-scale measures (`OR`, `RR`, `PLO`, `IRR`).
             Defaults to `True` for those measures and `False` otherwise.
+        add_pi : bool
+            Overlay the prediction interval as a dashed line at the summary row.
+            Only shown for random-effects models with k ≥ 3. Default `True`.
         width : int
             Total chart width in pixels. Default 700.
 
@@ -321,6 +379,7 @@ class MetaResult:
             self,
             x_label=x_label,
             back_transform=back_transform,
+            add_pi=add_pi,
             width=width,
         )
 
@@ -508,11 +567,14 @@ class MetaResult:
         pi_part = ""
         if self.pred_low is not None and self.pred_high is not None:
             pi_part = f", pi=[{self.pred_low:.4f}, {self.pred_high:.4f}]"
+        tau2_ci_part = ""
+        if self.tau2_ci_low is not None and self.tau2_ci_high is not None:
+            tau2_ci_part = f", tau2_ci=[{self.tau2_ci_low:.4f}, {self.tau2_ci_high:.4f}]"
         return (
             f"MetaResult(method={self.method!r}{hk}, k={self.k}, "
             f"estimate={self.estimate:.4f}, "
             f"ci=[{self.ci_low:.4f}, {self.ci_high:.4f}]{pi_part}, "
-            f"tau2={self.tau2:.4f}, I2={self.i2:.1f}%)"
+            f"tau2={self.tau2:.4f}{tau2_ci_part}, I2={self.i2:.1f}%)"
         )
 
 
@@ -625,14 +687,21 @@ def meta(
 
     weights = wi / wi.sum() * 100.0
 
-    # Prediction interval: μ ± t_{k-2} · sqrt(τ² + mean(vi)), RE only, k ≥ 3
+    # Prediction interval: μ ± t_{k-2} · sqrt(τ² + v), RE only, k ≥ 3
+    # v is the variance of the pooled mean (= se²), following Higgins et al. (2009).
     pred_low: float | None = None
     pred_high: float | None = None
     if method not in _METHODS_FE and k >= 3:
-        pi_se = float(np.sqrt(tau2 + float(vi.mean())))
+        pi_se = float(np.sqrt(tau2 + v))
         t_pi = float(t_dist.ppf(1.0 - alpha / 2.0, df=k - 2))
         pred_low = float(mu) - t_pi * pi_se
         pred_high = float(mu) + t_pi * pi_se
+
+    # Q-profile CI for τ², RE only
+    tau2_ci_low: float | None = None
+    tau2_ci_high: float | None = None
+    if method not in _METHODS_FE:
+        tau2_ci_low, tau2_ci_high = _tau2_ci_qprofile(yi, vi, conf_level=conf_level)
 
     return MetaResult(
         estimate=float(mu),
@@ -653,6 +722,8 @@ def meta(
         weights=weights,
         pred_low=pred_low,
         pred_high=pred_high,
+        tau2_ci_low=tau2_ci_low,
+        tau2_ci_high=tau2_ci_high,
     )
 
 
