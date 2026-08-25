@@ -16,13 +16,17 @@ from scipy.stats import t as t_dist
 from glassdelta._effect_sizes import EffectSizeResult
 
 __all__ = [
+    "CumulativeResult",
     "EggerResult",
     "LooResult",
+    "MetaRegResult",
     "MetaResult",
     "SubgroupResult",
+    "cumulative",
     "egger_test",
     "loo",
     "meta",
+    "metareg",
     "subgroup",
 ]
 
@@ -396,6 +400,50 @@ class MetaResult:
         SubgroupResult
         """
         return subgroup(es, self, groups)
+
+    def metareg(
+        self,
+        es: EffectSizeResult,
+        moderators: Any,
+    ) -> Any:
+        """Fit a meta-regression using this result's settings.
+
+        Parameters
+        ----------
+        es : EffectSizeResult
+            Effect sizes and sampling variances used to fit this result.
+        moderators : dict[str, array-like] or DataFrame
+            Moderator variables. Dict keys (or DataFrame column names) become
+            predictor names. Numeric arrays are included as-is; string arrays
+            are dummy-coded with the first category as reference.
+
+        Returns
+        -------
+        MetaRegResult
+        """
+        return metareg(es, self, moderators)
+
+    def cumulative(
+        self,
+        es: EffectSizeResult,
+        *,
+        order: Any = None,
+    ) -> Any:
+        """Run a cumulative meta-analysis using this result's settings.
+
+        Parameters
+        ----------
+        es : EffectSizeResult
+            Effect sizes and sampling variances used to fit this result.
+        order : array-like of int, optional
+            Indices that define the accumulation order. Defaults to the
+            original study order (0, 1, ..., k-1).
+
+        Returns
+        -------
+        CumulativeResult
+        """
+        return cumulative(es, self, order=order)
 
     def __repr__(self) -> str:
         hk = ", HK" if self.hartung_knapp else ""
@@ -1124,6 +1172,601 @@ def subgroup(
         q_between=q_between,
         q_between_df=q_between_df,
         q_between_pvalue=q_between_pvalue,
+        original=result,
+        k=k,
+        method=result.method,
+        conf_level=result.conf_level,
+        hartung_knapp=result.hartung_knapp,
+        measure=es.measure,
+    )
+
+# ── Meta-regression ───────────────────────────────────────────────────────────
+
+
+def _build_design_matrix(
+    moderators: Any, k: int
+) -> tuple[NDArray[_F64], list[str]]:
+    """Parse moderators into a design matrix X (intercept included) and names."""
+    # Normalise to dict
+    mod_dict: dict[str, Any]
+    try:
+        import pandas as pd  # pyright: ignore[reportMissingImports]
+
+        if isinstance(moderators, pd.DataFrame):
+            mod_dict = {c: moderators[c].to_numpy() for c in moderators.columns}
+        else:
+            raise TypeError
+    except (ImportError, TypeError):
+        if isinstance(moderators, dict):
+            mod_dict = moderators
+        elif hasattr(moderators, "__len__"):
+            arr = np.asarray(moderators)
+            if arr.ndim == 1:
+                mod_dict = {"x": arr}
+            else:
+                raise ValueError(
+                    "Pass a dict[str, array] or DataFrame for multiple moderators."
+                )
+        else:
+            mod_dict = {"x": np.asarray(moderators)}
+
+    cols: list[NDArray[_F64]] = [np.ones(k, dtype=float)]
+    names: list[str] = ["intercept"]
+
+    for name, values in mod_dict.items():
+        arr = np.asarray(values)
+        if arr.shape[0] != k:
+            raise ValueError(
+                f"Moderator {name!r} has length {arr.shape[0]}, expected {k}."
+            )
+        if arr.dtype.kind in ("U", "S", "O"):  # string/categorical → dummies
+            cats = list(dict.fromkeys(str(v) for v in arr))  # first-appearance order
+            for cat in cats[1:]:  # drop first as reference
+                dummy = (arr.astype(str) == cat).astype(float)
+                cols.append(dummy)
+                names.append(f"{name}[{cat}]")
+        else:
+            cols.append(arr.astype(float))
+            names.append(name)
+
+    return np.column_stack(cols), names
+
+
+def _tau2_reml_mixed(
+    yi: NDArray[_F64], vi: NDArray[_F64], X: NDArray[_F64]
+) -> float:
+    """REML τ² for a mixed-effects meta-regression model with design matrix X."""
+
+    def neg_reml(tau2: float) -> float:
+        wi = 1.0 / (vi + tau2)
+        XtWX = (X.T * wi) @ X
+        XtWy = X.T @ (wi * yi)
+        beta = np.linalg.solve(XtWX, XtWy)
+        residuals = yi - X @ beta
+        q_star = float(np.sum(wi * residuals**2))
+        sign, log_det_XtWX = np.linalg.slogdet(XtWX)
+        log_det_V = float(np.sum(np.log(vi + tau2)))
+        return 0.5 * (log_det_V + log_det_XtWX + q_star)
+
+    upper = max(100.0, float(vi.max()) * len(yi) * 10)
+    from scipy.optimize import minimize_scalar as _ms
+
+    return max(0.0, float(_ms(neg_reml, bounds=(0.0, upper), method="bounded").x))
+
+
+class MetaRegResult:
+    """Results of a meta-regression.
+
+    Attributes
+    ----------
+    coef : dict[str, float]
+        Regression coefficients, keyed by predictor name (including
+        ``"intercept"``).
+    se : dict[str, float]
+        Standard errors of the coefficients.
+    tval : dict[str, float]
+        t-statistics for each coefficient.
+    pval : dict[str, float]
+        Two-sided p-values (t-distribution with df = k − p).
+    ci_low : dict[str, float]
+        Lower confidence-interval bounds for each coefficient.
+    ci_high : dict[str, float]
+        Upper confidence-interval bounds for each coefficient.
+    tau2 : float
+        Between-study variance estimate for the mixed model (0 for FE).
+    r2 : float
+        Pseudo-R²: proportion of τ² explained by moderators
+        (max(0, (τ²_null − τ²_model) / τ²_null); 0 when τ²_null = 0).
+    q_model : float
+        Omnibus Wald test statistic for all non-intercept coefficients.
+    q_model_df : int
+        Degrees of freedom for Q_model (number of predictors, excluding intercept).
+    q_model_pvalue : float
+        p-value for Q_model under χ²(q_model_df).
+    q_residual : float
+        Residual heterogeneity Q statistic (k − p df).
+    q_residual_df : int
+        k − p.
+    q_residual_pvalue : float
+        p-value for residual heterogeneity.
+    k : int
+        Number of studies.
+    p : int
+        Number of parameters (including intercept).
+    method : str
+        Pooling method used for τ² estimation.
+    conf_level : float
+        Confidence level.
+    predictor_names : list[str]
+        All predictor names, including ``"intercept"``.
+    """
+
+    def __init__(
+        self,
+        *,
+        coef: dict[str, float],
+        se: dict[str, float],
+        tval: dict[str, float],
+        pval: dict[str, float],
+        ci_low: dict[str, float],
+        ci_high: dict[str, float],
+        tau2: float,
+        r2: float,
+        q_model: float,
+        q_model_df: int,
+        q_model_pvalue: float,
+        q_residual: float,
+        q_residual_df: int,
+        q_residual_pvalue: float,
+        k: int,
+        p: int,
+        method: str,
+        conf_level: float,
+        predictor_names: list[str],
+    ) -> None:
+        self.coef = coef
+        self.se = se
+        self.tval = tval
+        self.pval = pval
+        self.ci_low = ci_low
+        self.ci_high = ci_high
+        self.tau2 = tau2
+        self.r2 = r2
+        self.q_model = q_model
+        self.q_model_df = q_model_df
+        self.q_model_pvalue = q_model_pvalue
+        self.q_residual = q_residual
+        self.q_residual_df = q_residual_df
+        self.q_residual_pvalue = q_residual_pvalue
+        self.k = k
+        self.p = p
+        self.method = method
+        self.conf_level = conf_level
+        self.predictor_names = predictor_names
+
+    def plot(
+        self,
+        *,
+        exclude_intercept: bool = True,
+        width: int = 550,
+    ) -> Any:
+        """Render a coefficient plot.
+
+        Parameters
+        ----------
+        exclude_intercept : bool
+            Omit the intercept row. Default ``True``.
+        width : int
+            Chart width in pixels. Default 550.
+
+        Returns
+        -------
+        altair.Chart
+        """
+        from glassdelta._render_gt import metareg_plot
+
+        return metareg_plot(self, exclude_intercept=exclude_intercept, width=width)
+
+    def __repr__(self) -> str:
+        level_pct = int(self.conf_level * 100)
+        lines = [
+            f"MetaRegResult(method={self.method!r}, k={self.k}, p={self.p}, "
+            f"{level_pct}% CI,  τ²={self.tau2:.4f},  R²={self.r2:.1%})",
+        ]
+        for name in self.predictor_names:
+            lines.append(
+                f"  {name:<28s}  coef={self.coef[name]:+.4f}  "
+                f"SE={self.se[name]:.4f}  "
+                f"t={self.tval[name]:+.3f}  p={self.pval[name]:.4f}"
+            )
+        lines.append(
+            f"  Q_model({self.q_model_df}) = {self.q_model:.3f}, "
+            f"p = {self.q_model_pvalue:.4f};  "
+            f"Q_res({self.q_residual_df}) = {self.q_residual:.3f}, "
+            f"p = {self.q_residual_pvalue:.4f}"
+        )
+        return "\n".join(lines)
+
+
+def metareg(
+    es: EffectSizeResult,
+    result: MetaResult,
+    moderators: Any,
+) -> MetaRegResult:
+    """Fit a mixed-effects meta-regression.
+
+    Regresses the effect sizes on one or more moderators using weighted least
+    squares with τ² re-estimated via REML (or set to 0 for fixed effects).
+    Requires k > p (more studies than parameters).
+
+    Parameters
+    ----------
+    es : EffectSizeResult
+        Effect sizes and sampling variances from `effect_size()`.
+    result : MetaResult
+        Original pooled result; provides method and conf_level settings.
+    moderators : dict[str, array-like] or DataFrame
+        Moderator variables. Dict keys or DataFrame column names become
+        predictor names. Numeric arrays are used as-is; string/categorical
+        arrays are dummy-coded with the first category as reference.
+
+    Returns
+    -------
+    MetaRegResult
+
+    Examples
+    --------
+    Regress BCG log odds ratios on the absolute latitude of the trial site:
+
+    ```{python}
+    import pandas as pd
+    import glassdelta as gd
+
+    bcg = pd.DataFrame({
+        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+        "ablat": [44, 55, 42, 52, 13, 44, 19, 13, 27, 42, 18, 33, 33],
+    })
+    es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+    m = gd.meta(es, method="REML")
+    gd.metareg(es, m, {"ablat": bcg["ablat"]})
+    ```
+    """
+    yi = es.yi
+    vi = es.vi
+    k = es.k
+
+    X, names = _build_design_matrix(moderators, k)
+    p = X.shape[1]
+
+    if k <= p:
+        raise ValueError(
+            f"metareg requires k > p (k={k} studies, p={p} parameters)."
+        )
+
+    # Estimate τ² for the mixed model
+    if result.method in _METHODS_FE:
+        tau2 = 0.0
+    else:
+        tau2 = _tau2_reml_mixed(yi, vi, X)
+
+    # WLS fit
+    wi = 1.0 / (vi + tau2)
+    XtW = X.T * wi
+    XtWX = XtW @ X
+    XtWy = XtW @ yi
+    beta = np.linalg.solve(XtWX, XtWy)
+    cov_beta = np.linalg.inv(XtWX)
+
+    # Degrees of freedom for t-tests
+    df_t = k - p
+    alpha = 1.0 - result.conf_level
+    t_crit = float(t_dist.ppf(1.0 - alpha / 2.0, df=df_t))
+
+    coef: dict[str, float] = {}
+    se: dict[str, float] = {}
+    tval: dict[str, float] = {}
+    pval: dict[str, float] = {}
+    ci_low_d: dict[str, float] = {}
+    ci_high_d: dict[str, float] = {}
+
+    for j, name in enumerate(names):
+        b = float(beta[j])
+        s = float(np.sqrt(cov_beta[j, j]))
+        tv = b / s
+        coef[name] = b
+        se[name] = s
+        tval[name] = tv
+        pval[name] = float(2.0 * t_dist.sf(abs(tv), df=df_t))
+        ci_low_d[name] = b - t_crit * s
+        ci_high_d[name] = b + t_crit * s
+
+    # Q_model: omnibus Wald test for non-intercept coefficients
+    beta_mods = beta[1:]
+    cov_mods = cov_beta[1:, 1:]
+    q_model_df = p - 1
+    if q_model_df > 0:
+        q_model = float(beta_mods @ np.linalg.solve(cov_mods, beta_mods))
+        q_model_pvalue = float(chi2.sf(q_model, df=q_model_df))
+    else:
+        q_model = 0.0
+        q_model_pvalue = 1.0
+
+    # Q_residual: residual heterogeneity
+    residuals = yi - X @ beta
+    q_residual = float(np.sum(wi * residuals**2))
+    q_residual_df = k - p
+    q_residual_pvalue = float(chi2.sf(q_residual, df=q_residual_df))
+
+    # Pseudo-R²: proportion of τ²_null explained
+    tau2_null = result.tau2
+    r2 = max(0.0, (tau2_null - tau2) / tau2_null) if tau2_null > 0.0 else 0.0
+
+    return MetaRegResult(
+        coef=coef,
+        se=se,
+        tval=tval,
+        pval=pval,
+        ci_low=ci_low_d,
+        ci_high=ci_high_d,
+        tau2=tau2,
+        r2=r2,
+        q_model=q_model,
+        q_model_df=q_model_df,
+        q_model_pvalue=q_model_pvalue,
+        q_residual=q_residual,
+        q_residual_df=q_residual_df,
+        q_residual_pvalue=q_residual_pvalue,
+        k=k,
+        p=p,
+        method=result.method,
+        conf_level=result.conf_level,
+        predictor_names=names,
+    )
+
+
+# ── Cumulative meta-analysis ──────────────────────────────────────────────────
+
+
+class CumulativeResult:
+    """Results of a cumulative meta-analysis.
+
+    Each step adds one study in the specified accumulation order and re-fits
+    the model on the growing evidence base. The first usable result has 2
+    studies (the minimum for random-effects methods).
+
+    Attributes
+    ----------
+    labels : list[str]
+        Label of the study added at each step. Length k.
+    estimates : ndarray, shape (k,)
+        Pooled estimates after adding each study (NaN for step 1 if k_step < 2
+        for RE methods).
+    ci_lows : ndarray, shape (k,)
+        Lower CI bounds.
+    ci_highs : ndarray, shape (k,)
+        Upper CI bounds.
+    ses : ndarray, shape (k,)
+        Standard errors.
+    tau2s : ndarray, shape (k,)
+        τ² estimates at each step.
+    i2s : ndarray, shape (k,)
+        I² values at each step.
+    order : list[int]
+        Study indices in accumulation order.
+    original : MetaResult
+        Full-data pooled result.
+    k : int
+        Total number of studies.
+    method : str
+        Pooling method.
+    conf_level : float
+        Confidence level.
+    hartung_knapp : bool
+        Whether the Hartung-Knapp adjustment was applied.
+    measure : str
+        Effect-size measure.
+    """
+
+    def __init__(
+        self,
+        *,
+        labels: list[str],
+        estimates: NDArray[_F64],
+        ci_lows: NDArray[_F64],
+        ci_highs: NDArray[_F64],
+        ses: NDArray[_F64],
+        tau2s: NDArray[_F64],
+        i2s: NDArray[_F64],
+        order: list[int],
+        original: MetaResult,
+        k: int,
+        method: str,
+        conf_level: float,
+        hartung_knapp: bool,
+        measure: str,
+    ) -> None:
+        self.labels = labels
+        self.estimates = estimates
+        self.ci_lows = ci_lows
+        self.ci_highs = ci_highs
+        self.ses = ses
+        self.tau2s = tau2s
+        self.i2s = i2s
+        self.order = order
+        self.original = original
+        self.k = k
+        self.method = method
+        self.conf_level = conf_level
+        self.hartung_knapp = hartung_knapp
+        self.measure = measure
+
+    def plot(
+        self,
+        *,
+        x_label: str | None = None,
+        back_transform: bool | None = None,
+        width: int = 650,
+    ) -> Any:
+        """Render a cumulative meta-analysis plot.
+
+        Parameters
+        ----------
+        x_label : str, optional
+            X-axis label. Inferred from the measure when omitted.
+        back_transform : bool, optional
+            Exponentiate the x-axis for log-scale measures. Defaults to
+            ``True`` for those measures.
+        width : int
+            Chart width in pixels. Default 650.
+
+        Returns
+        -------
+        altair.Chart
+        """
+        from glassdelta._render_gt import cumulative_plot
+
+        return cumulative_plot(
+            self,
+            x_label=x_label,
+            back_transform=back_transform,
+            width=width,
+        )
+
+    def __repr__(self) -> str:
+        level_pct = int(self.conf_level * 100)
+        lines = [
+            f"CumulativeResult(method={self.method!r}, k={self.k}, {level_pct}% CI)"
+        ]
+        for i, lbl in enumerate(self.labels):
+            est = self.estimates[i]
+            lo = self.ci_lows[i]
+            hi = self.ci_highs[i]
+            if np.isnan(est):
+                lines.append(f"  +{lbl:<30s}  (k={i+1}, insufficient)")
+            else:
+                lines.append(
+                    f"  +{lbl:<30s}  est={est:.4f} [{lo:.4f}, {hi:.4f}]  "
+                    f"tau2={self.tau2s[i]:.4f}  I2={self.i2s[i]:.1f}%"
+                )
+        return "\n".join(lines)
+
+
+def cumulative(
+    es: EffectSizeResult,
+    result: MetaResult,
+    *,
+    order: Any = None,
+) -> CumulativeResult:
+    """Run a cumulative meta-analysis.
+
+    Re-fits the model on a growing evidence base, adding one study at a time
+    in the specified order. Each step shows the pooled estimate and CI for all
+    studies accumulated so far. Steps with fewer studies than required (k < 2
+    for RE methods) produce NaN entries.
+
+    Parameters
+    ----------
+    es : EffectSizeResult
+        Effect sizes and sampling variances from `effect_size()`.
+    result : MetaResult
+        Original pooled result; provides method, conf_level, and
+        hartung_knapp settings.
+    order : array-like of int, optional
+        Indices defining the accumulation order. Must be a permutation of
+        range(k). Defaults to the original study order (0, 1, …, k−1).
+
+    Returns
+    -------
+    CumulativeResult
+
+    Examples
+    --------
+    Accumulate BCG vaccine trials in their original order:
+
+    ```{python}
+    import pandas as pd
+    import glassdelta as gd
+
+    bcg = pd.DataFrame({
+        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+    })
+    es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+    m = gd.meta(es, method="REML")
+    gd.cumulative(es, m)
+    ```
+    """
+    k = es.k
+    yi = es.yi
+    vi = es.vi
+
+    if order is None:
+        order_list: list[int] = list(range(k))
+    else:
+        order_list = [int(i) for i in order]
+        if sorted(order_list) != list(range(k)):
+            raise ValueError(
+                f"`order` must be a permutation of range({k})."
+            )
+
+    default_labels = [f"Study {i + 1}" for i in range(k)]
+    all_labels = es.labels if es.labels is not None else default_labels
+
+    estimates_out: list[float] = []
+    ci_lows_out: list[float] = []
+    ci_highs_out: list[float] = []
+    ses_out: list[float] = []
+    tau2s_out: list[float] = []
+    i2s_out: list[float] = []
+
+    _nan = float("nan")
+    re_methods = _METHODS_RE
+
+    for step in range(1, k + 1):
+        idx = order_list[:step]
+        yi_s = yi[idx]
+        vi_s = vi[idx]
+        labels_s = [all_labels[i] for i in idx]
+        es_s = EffectSizeResult(
+            yi=yi_s, vi=vi_s, measure=es.measure, labels=labels_s
+        )
+        if step < 2 and result.method in re_methods:
+            estimates_out.append(_nan)
+            ci_lows_out.append(_nan)
+            ci_highs_out.append(_nan)
+            ses_out.append(_nan)
+            tau2s_out.append(_nan)
+            i2s_out.append(_nan)
+        else:
+            m_s = meta(
+                es_s,
+                method=result.method,
+                conf_level=result.conf_level,
+                hartung_knapp=result.hartung_knapp,
+            )
+            estimates_out.append(m_s.estimate)
+            ci_lows_out.append(m_s.ci_low)
+            ci_highs_out.append(m_s.ci_high)
+            ses_out.append(m_s.se)
+            tau2s_out.append(m_s.tau2)
+            i2s_out.append(m_s.i2)
+
+    step_labels = [all_labels[i] for i in order_list]
+
+    return CumulativeResult(
+        labels=step_labels,
+        estimates=np.array(estimates_out),
+        ci_lows=np.array(ci_lows_out),
+        ci_highs=np.array(ci_highs_out),
+        ses=np.array(ses_out),
+        tau2s=np.array(tau2s_out),
+        i2s=np.array(i2s_out),
+        order=order_list,
         original=result,
         k=k,
         method=result.method,
