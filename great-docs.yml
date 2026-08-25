@@ -32,6 +32,7 @@ nav_icons:
     "Cumulative meta-analysis": list-ordered
     "Trim-and-fill": scissors
     "Baujat plot": scatter-chart
+    "Influence diagnostics": activity
     "Glossary": book-open
 
 authors:
@@ -118,4 +119,13 @@ reference:
     contents:
       - baujat
       - name: BaujatResult
+        members: true
+
+  - title: Influence diagnostics
+    desc: >
+      Per-study leverage, externally studentized residuals, Cook's D, DFFITS,
+      and LOO heterogeneity statistics.
+    contents:
+      - influence
+      - name: InfluenceResult
         members: true
