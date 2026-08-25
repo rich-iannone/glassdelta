@@ -101,7 +101,7 @@ class TestLoo:
             loo(es2, meta(es2))
 
     def test_estimates_vary(self) -> None:
-        # Each LOO estimate should differ — not all identical
+        # Each LOO estimate should differ (not all identical)
         r = loo(_es(), _result())
         assert not np.allclose(r.estimates, r.estimates[0])
 
@@ -117,6 +117,7 @@ class TestLoo:
 
     def test_accessible_from_top_level(self) -> None:
         import glassdelta as gd
+
         r = gd.loo(_es(), _result())
         assert isinstance(r, gd.LooResult)
 
