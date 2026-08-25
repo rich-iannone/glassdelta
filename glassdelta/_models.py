@@ -15,7 +15,7 @@ from scipy.stats import t as t_dist
 
 from glassdelta._effect_sizes import EffectSizeResult
 
-__all__ = ["MetaResult", "meta"]
+__all__ = ["EggerResult", "MetaResult", "egger_test", "meta"]
 
 _F64 = np.float64
 _METHODS_FE: frozenset[str] = frozenset({"FE", "CE"})
@@ -305,6 +305,42 @@ class MetaResult:
             width=width,
         )
 
+    def funnel(
+        self,
+        es: EffectSizeResult,
+        *,
+        x_label: str | None = None,
+        back_transform: bool | None = None,
+        width: int = 500,
+    ) -> Any:
+        """Render a funnel plot for visual assessment of publication bias.
+
+        Parameters
+        ----------
+        es : EffectSizeResult
+            Effect sizes and sampling variances used to fit this result.
+        x_label : str, optional
+            X-axis label. Inferred from `es.measure` when omitted.
+        back_transform : bool, optional
+            Exponentiate the x-axis for log-scale measures (`OR`, `RR`, `PLO`, `IRR`).
+            Defaults to `False` (log scale is standard for funnel plots).
+        width : int
+            Total chart width in pixels. Default 500.
+
+        Returns
+        -------
+        altair.Chart
+        """
+        from glassdelta._render_gt import funnel_plot
+
+        return funnel_plot(
+            es,
+            self,
+            x_label=x_label,
+            back_transform=back_transform,
+            width=width,
+        )
+
     def __repr__(self) -> str:
         hk = ", HK" if self.hartung_knapp else ""
         pi_part = ""
@@ -455,4 +491,130 @@ def meta(
         weights=weights,
         pred_low=pred_low,
         pred_high=pred_high,
+    )
+
+
+# ── Egger's test ──────────────────────────────────────────────────────────────
+
+
+class EggerResult:
+    """Result of Egger's weighted regression test for funnel-plot asymmetry.
+
+    Attributes
+    ----------
+    intercept : float
+        Regression intercept (the bias term). Non-zero under asymmetry.
+    slope : float
+        Regression slope (precision coefficient).
+    se : float
+        Standard error of the intercept.
+    tval : float
+        t-statistic for H₀: intercept = 0.
+    pval : float
+        Two-sided p-value for the asymmetry test.
+    df : int
+        Degrees of freedom (k - 2).
+    k : int
+        Number of studies.
+    """
+
+    def __init__(
+        self,
+        *,
+        intercept: float,
+        slope: float,
+        se: float,
+        tval: float,
+        pval: float,
+        df: int,
+        k: int,
+    ) -> None:
+        self.intercept = intercept
+        self.slope = slope
+        self.se = se
+        self.tval = tval
+        self.pval = pval
+        self.df = df
+        self.k = k
+
+    def __repr__(self) -> str:
+        return (
+            f"EggerResult(k={self.k}, intercept={self.intercept:.4f}, "
+            f"se={self.se:.4f}, t({self.df})={self.tval:.4f}, p={self.pval:.4f})"
+        )
+
+
+def egger_test(es: EffectSizeResult) -> EggerResult:
+    """Egger's weighted regression test for funnel-plot asymmetry.
+
+    Fits the weighted linear regression
+
+    .. math::
+
+        y_i = b_0 + b_1 \\cdot se_i + \\varepsilon_i, \\quad w_i = 1/v_i
+
+    and tests H₀: b₀ = 0 (no asymmetry). A significant intercept suggests
+    that the funnel plot is asymmetric, which may indicate publication bias.
+    Requires k ≥ 3.
+
+    Parameters
+    ----------
+    es : EffectSizeResult
+        Effect sizes and sampling variances from `effect_size()`.
+
+    Returns
+    -------
+    EggerResult
+
+    Examples
+    --------
+    Test for funnel asymmetry in BCG-trial log odds ratios:
+
+    ```{python}
+    import pandas as pd
+    import glassdelta as gd
+
+    bcg = pd.DataFrame({
+        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+    })
+    es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+    gd.egger_test(es)
+    ```
+    """
+    k = es.k
+    if k < 3:
+        raise ValueError(f"egger_test requires k ≥ 3 studies; got k={k}.")
+
+    yi = es.yi
+    sei = es.sei
+    vi = es.vi
+    wi = 1.0 / vi
+
+    # WLS: yi = b0 + b1*sei, weights = wi
+    # X = [1 | sei]
+    X = np.column_stack([np.ones(k), sei])
+    XtW = X.T * wi  # (2, k) — each column scaled by wi
+    XtWX = XtW @ X  # (2, 2)
+    XtWy = XtW @ yi  # (2,)
+    beta = np.linalg.solve(XtWX, XtWy)
+    cov = np.linalg.inv(XtWX)
+
+    intercept = float(beta[0])
+    slope = float(beta[1])
+    se_int = float(np.sqrt(cov[0, 0]))
+    tval = intercept / se_int
+    df = k - 2
+    pval = float(2.0 * t_dist.sf(abs(tval), df=df))
+
+    return EggerResult(
+        intercept=intercept,
+        slope=slope,
+        se=se_int,
+        tval=tval,
+        pval=pval,
+        df=df,
+        k=k,
     )

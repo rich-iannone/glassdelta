@@ -29,6 +29,16 @@ Applied row-wise. Only rows with at least one zero cell are corrected.
 A moment estimator of τ²: $\max(0,\,(Q - (k-1)) / c)$, where $c = \sum w_i - \sum w_i^2 / \sum w_i$.
 Fast and closed-form but can be biased downward when k is small.
 
+**Egger's test**
+A weighted linear regression of each study's effect size on its standard error ($w_i = 1/v_i$),
+testing whether the intercept is zero. A non-zero intercept indicates funnel-plot asymmetry.
+Low power when k < 10; inflated Type I error in the presence of heterogeneity. Implemented by
+`egger_test()`.
+
+**EggerResult**
+The return type of `egger_test()`. Holds the intercept, slope, standard error, t-statistic,
+p-value, degrees of freedom, and study count.
+
 **Empirical Bayes (EB)**
 A τ² estimator that finds the fixed point of the DL-like shrinkage function $g(\tau^2)$. GlassDelta
 solves the root $g(\tau^2) - \tau^2 = 0$ via `brentq` to avoid oscillation in the naive iteration.
@@ -44,6 +54,11 @@ Use `method="FE"` in `meta()`. Appropriate only when between-study heterogeneity
 **Forest plot**
 The canonical meta-analysis visualization. Each study is shown as a weighted square with a
 horizontal CI bar and the summary estimate is a diamond. Rendered by `MetaResult.forest()`.
+
+**Funnel plot**
+A scatter of study effect sizes (x-axis) against standard errors (y-axis, inverted). Symmetric
+funnels indicate no publication bias; asymmetric funnels suggest that small studies with
+unfavorable results may be missing. Rendered by `MetaResult.funnel()`.
 
 **H²**
 $H^2 = \max(1,\, Q/(k-1))$. H² = 1 means no excess heterogeneity. H² = 4 means four times more
@@ -80,6 +95,11 @@ flag. Also provides `zval`, `pval`, and the `forest()` method.
 **Paule-Mandel (PM)**
 A τ² estimator that finds the value of τ² for which the weighted Q statistic equals its expectation
 k−1. Solved by root-finding (`brentq`). Generally comparable to REML.
+
+**Publication bias**
+The tendency for studies with statistically significant or positive results to be more likely to be
+published. In a meta-analysis, this can inflate the pooled estimate and produce funnel asymmetry.
+Assessed visually with a funnel plot and formally with Egger's test.
 
 **Random effects**
 A pooling model that accounts for genuine between-study heterogeneity. Each study estimates a

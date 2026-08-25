@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from glassdelta._effect_sizes import EffectSizeResult
     from glassdelta._models import MetaResult
 
-__all__ = ["forest_plot"]
+__all__ = ["forest_plot", "funnel_plot"]
 
 _LOG_MEASURES: frozenset[str] = frozenset({"OR", "RR", "PLO", "IRR"})
 
@@ -371,6 +371,214 @@ def forest_plot(
                 fontSize=10,
                 color="#666",
             )
+        )
+        .configure_view(strokeWidth=0)
+        .configure_axis(grid=False)
+    )
+
+    return chart
+
+
+def funnel_plot(
+    es: EffectSizeResult,
+    result: MetaResult,
+    *,
+    x_label: str | None = None,
+    back_transform: bool | None = None,
+    width: int = 500,
+) -> Any:
+    """Render a funnel plot for visual assessment of publication bias.
+
+    Parameters
+    ----------
+    es : EffectSizeResult
+        Effect sizes and sampling variances from `effect_size()`.
+    result : MetaResult
+        Pooled estimate from `meta()`.
+    x_label : str, optional
+        X-axis label. Defaults to the measure-appropriate label.
+    back_transform : bool, optional
+        Exponentiate the x-axis for log-scale measures (`OR`, `RR`, `PLO`, `IRR`).
+        Defaults to `False` (log scale is conventional for funnel plots).
+    width : int
+        Chart width in pixels. Default 500.
+
+    Returns
+    -------
+    altair.Chart
+
+    Examples
+    --------
+    Draw a funnel plot for BCG-trial log odds ratios:
+
+    ```{python}
+    import pandas as pd
+    import glassdelta as gd
+
+    bcg = pd.DataFrame({
+        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+    })
+    es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+    m = gd.meta(es, method="REML")
+    m.funnel(es)
+    ```
+    """
+    try:
+        import altair as alt  # pyright: ignore[reportMissingImports]
+    except ImportError as exc:  # pragma: no cover
+        raise ImportError(  # pragma: no cover
+            "Altair is required for funnel_plot. Install it with `pip install altair`."
+        ) from exc
+
+    try:
+        import pandas as pd  # pyright: ignore[reportMissingImports]
+    except ImportError as exc:  # pragma: no cover
+        raise ImportError(  # pragma: no cover
+            "pandas is required for funnel_plot. Install it with `pip install pandas`."
+        ) from exc
+
+    # ── Back-transform and axis label ─────────────────────────────────────────
+
+    if back_transform is None:
+        back_transform = False  # log scale is conventional for funnel plots
+
+    if x_label is None:
+        _, raw_label = _MEASURE_LABELS.get(es.measure, ("Effect Size", "Effect Size"))
+        bt_label = _MEASURE_LABELS.get(es.measure, ("Effect Size", "Effect Size"))[0]
+        x_label = bt_label if back_transform else raw_label
+
+    yi = es.yi.copy()
+    sei = es.sei.copy()
+    conf_z = float(norm.ppf(1.0 - (1.0 - result.conf_level) / 2.0))
+    estimate = result.estimate
+
+    if back_transform:
+        yi_show = np.exp(yi)
+        est_show = float(np.exp(estimate))
+    else:
+        yi_show = yi.copy()
+        est_show = estimate
+
+    # ── Funnel boundary lines ─────────────────────────────────────────────────
+    # Draw the ±z*SE funnel as a filled region from SE=0 down to max_se.
+
+    max_se = float(sei.max()) * 1.05
+    n_pts = 60
+    se_vals = np.linspace(0.0, max_se, n_pts)
+
+    if back_transform:
+        funnel_lo = np.exp(estimate - conf_z * se_vals)
+        funnel_hi = np.exp(estimate + conf_z * se_vals)
+    else:
+        funnel_lo = estimate - conf_z * se_vals
+        funnel_hi = estimate + conf_z * se_vals
+
+    funnel_df = pd.DataFrame({
+        "se": np.concatenate([se_vals, se_vals[::-1]]),
+        "x": np.concatenate([funnel_hi, funnel_lo[::-1]]),
+    })
+
+    # ── Study points ─────────────────────────────────────────────────────────
+
+    study_df = pd.DataFrame({"yi": yi_show, "sei": sei})
+
+    # ── Reference line (pooled estimate) ──────────────────────────────────────
+
+    ref_df = pd.DataFrame({"x": [est_show]})
+
+    # ── X / Y scale ──────────────────────────────────────────────────────────
+
+    all_x = np.concatenate([yi_show, funnel_lo, funnel_hi])
+    x_range = float(all_x.max()) - float(all_x.min())
+    x_pad = max(x_range * 0.06, 1e-6)
+    x_min = float(all_x.min()) - x_pad
+    x_max = float(all_x.max()) + x_pad
+    x_scale = alt.Scale(domain=[x_min, x_max])
+
+    # Y-axis: 0 at top, max_se at bottom (inverted)
+    y_scale = alt.Scale(domain=[max_se, 0.0])
+
+    x_ax = alt.Axis(title=x_label, titleFontSize=11, labelFontSize=10)
+    y_ax = alt.Axis(title="Standard error", titleFontSize=11, labelFontSize=10)
+
+    height = min(400, max(280, width - 80))
+
+    # ── Layers ────────────────────────────────────────────────────────────────
+
+    funnel_area = (
+        alt.Chart(funnel_df)
+        .mark_area(opacity=0.12, color="#1f77b4")
+        .encode(
+            x=alt.X("x:Q", scale=x_scale, axis=x_ax),
+            y=alt.Y("se:Q", scale=y_scale, axis=y_ax),
+        )
+    )
+
+    funnel_border_lo = (
+        alt.Chart(
+            pd.DataFrame({"se": se_vals, "x": funnel_lo})
+        )
+        .mark_line(strokeDash=[4, 3], color="#1f77b4", strokeWidth=1, opacity=0.6)
+        .encode(
+            x=alt.X("x:Q", scale=x_scale),
+            y=alt.Y("se:Q", scale=y_scale),
+        )
+    )
+
+    funnel_border_hi = (
+        alt.Chart(
+            pd.DataFrame({"se": se_vals, "x": funnel_hi})
+        )
+        .mark_line(strokeDash=[4, 3], color="#1f77b4", strokeWidth=1, opacity=0.6)
+        .encode(
+            x=alt.X("x:Q", scale=x_scale),
+            y=alt.Y("se:Q", scale=y_scale),
+        )
+    )
+
+    points = (
+        alt.Chart(study_df)
+        .mark_point(filled=True, color="#1f77b4", size=60, opacity=0.85)
+        .encode(
+            x=alt.X("yi:Q", scale=x_scale),
+            y=alt.Y("sei:Q", scale=y_scale),
+        )
+    )
+
+    ref_line = (
+        alt.Chart(ref_df)
+        .mark_rule(color="#333", strokeWidth=1, strokeDash=[2, 2])
+        .encode(x=alt.X("x:Q", scale=x_scale))
+    )
+
+    # ── Egger footer ──────────────────────────────────────────────────────────
+
+    k = es.k
+    if k >= 3:
+        from glassdelta._models import egger_test
+
+        eg = egger_test(es)
+        footer = (
+            f"Egger's test: intercept = {eg.intercept:.4f} (SE {eg.se:.4f}), "
+            f"t({eg.df}) = {eg.tval:.3f}, p = {eg.pval:.3f}"
+        )
+    else:
+        footer = f"k = {k} (Egger's test requires k ≥ 3)"
+
+    chart = (
+        alt.layer(funnel_area, funnel_border_lo, funnel_border_hi, ref_line, points)
+        .properties(
+            width=width,
+            height=height,
+            title=alt.TitleParams(
+                text=footer,
+                anchor="start",
+                fontSize=10,
+                color="#666",
+            ),
         )
         .configure_view(strokeWidth=0)
         .configure_axis(grid=False)

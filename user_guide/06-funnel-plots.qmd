@@ -1,0 +1,137 @@
+---
+title: Funnel plots and publication bias
+guide-section: "Core concepts"
+---
+
+```{python}
+#| echo: false
+#| output: false
+import great_docs as gd
+
+gd.enable_tbl_preview(n_head=8, n_tail=3)
+```
+
+A funnel plot is a scatter of individual study estimates against their standard
+errors. When there is no publication bias and no heterogeneity, the studies
+should form a symmetric inverted funnel around the pooled estimate. Asymmetry
+suggests that small studies with unfavorable results may be missing.
+
+GlassDelta renders funnel plots through `MetaResult.funnel()` and provides
+Egger's weighted regression test for a formal asymmetry check via `egger_test()`.
+
+```{python}
+import pandas as pd
+import glassdelta as gd
+
+bcg = pd.DataFrame({
+    "author": [
+        "Aronson", "Ferguson & Simes", "Rosenthal et al",
+        "Hart & Sutherland", "Frimodt-Moller et al", "Stein & Aronson",
+        "Vandiviere et al", "TPT Madras", "Coetzee & Berjak",
+        "Rosenthal et al", "Comstock et al", "Comstock & Webster",
+        "Comstock et al",
+    ],
+    "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+    "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+    "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+    "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+})
+
+es = gd.effect_size(
+    bcg, measure="OR",
+    ai="tpos", bi="tneg", ci="cpos", di="cneg",
+    labels="author",
+)
+m = gd.meta(es, method="REML")
+```
+
+## Basic funnel plot
+
+Call `m.funnel(es)` to draw the plot. Each study appears as a dot. The shaded
+region is the expected funnel (±1.96 SE around the pooled estimate) under the
+assumption of no publication bias. The dashed vertical line is the pooled
+estimate.
+
+```{python}
+m.funnel(es)
+```
+
+The footer reports Egger's test automatically. Funnel plots default to the log
+scale for log-ratio measures (`OR`, `RR`, `PLO`, `IRR`) because asymmetry is
+easier to judge on the additive scale used by the regression test.
+
+## Reading the plot
+
+- **Y-axis (standard error)**: 0 at the top; large, imprecise studies plot near
+  the bottom. Precise large studies cluster near the apex.
+- **X-axis (effect)**: centered on the pooled estimate line. Studies to the left
+  of the line favor the comparison group; studies to the right favor the
+  treatment group.
+- **Shaded funnel**: the ±z·SE region at the confidence level used in `meta()`
+  (default 95%). Studies outside the funnel may be outliers or influential.
+
+## Back-transformation
+
+Funnel plots default to the log scale even for measures like `OR` and `RR`.
+Pass `back_transform=True` to display on the natural scale:
+
+```{python}
+m.funnel(es, back_transform=True)
+```
+
+On the OR scale the funnel is asymmetric in shape by construction (log-normal
+vs normal spread), so the log scale is generally preferred for judging
+asymmetry.
+
+## Custom x-axis label
+
+```{python}
+m.funnel(es, x_label="Log Odds Ratio (BCG vaccine)")
+```
+
+## Chart width
+
+The default width is 500 pixels. Adjust with `width`:
+
+```{python}
+m.funnel(es, width=400)
+```
+
+## Egger's test
+
+`egger_test()` fits the weighted linear regression
+
+$$y_i = b_0 + b_1 \cdot se_i + \varepsilon_i, \quad w_i = 1/v_i$$
+
+and tests H₀: b₀ = 0. A non-zero intercept indicates asymmetry. The test
+requires k ≥ 3 studies.
+
+```{python}
+eg = gd.egger_test(es)
+eg
+```
+
+The result object exposes:
+
+```{python}
+print(f"Intercept:  {eg.intercept:.4f}  (SE {eg.se:.4f})")
+print(f"t({eg.df})  =  {eg.tval:.3f}")
+print(f"p-value:    {eg.pval:.3f}")
+```
+
+A significant p-value (typically < 0.1, given the low power with few studies)
+suggests asymmetry. The BCG data have substantial heterogeneity rather than
+publication bias, so the asymmetry here reflects geographic latitude effects.
+
+## Interpretation caveats
+
+Funnel-plot asymmetry has multiple causes beyond publication bias:
+
+- True heterogeneity correlated with study size (e.g. larger trials in lower-
+  risk populations)
+- Different effect measures in small vs large studies
+- Chance, especially when k is small
+
+Egger's test has low power when k < 10 and inflated Type I error in the
+presence of heterogeneity. Use it as a screening tool, not a definitive
+publication-bias test.
