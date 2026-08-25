@@ -55,6 +55,7 @@ def forest_plot(
     *,
     x_label: str | None = None,
     back_transform: bool | None = None,
+    add_pi: bool = True,
     width: int = 700,
 ) -> Any:
     """Render a publication-ready forest plot for a meta-analytic result.
@@ -70,6 +71,9 @@ def forest_plot(
     back_transform : bool, optional
         Exponentiate the x-axis and statistics (for `OR`, `RR`, `PLO`, `IRR`).
         Defaults to `True` when the measure is on the log scale.
+    add_pi : bool
+        Overlay the prediction interval as a dashed line at the summary row.
+        Shown only for random-effects models with k ≥ 3. Default `True`.
     width : int
         Total chart width in pixels. Default 700.
 
@@ -214,12 +218,32 @@ def forest_plot(
     regular_df = pd.DataFrame(all_df[all_df["is_summary"] == 0])
     bold_df = pd.DataFrame(all_df[all_df["is_summary"] != 0])
 
+    # ── Prediction interval display values ───────────────────────────────────
+
+    show_pi = add_pi and result.pred_low is not None and result.pred_high is not None
+    if show_pi:
+        pi_lo_show = (
+            float(np.exp(result.pred_low))  # type: ignore[arg-type]
+            if back_transform
+            else float(result.pred_low)  # type: ignore[arg-type]
+        )
+        pi_hi_show = (
+            float(np.exp(result.pred_high))  # type: ignore[arg-type]
+            if back_transform
+            else float(result.pred_high)  # type: ignore[arg-type]
+        )
+    else:
+        pi_lo_show = pi_hi_show = None
+
     # ── X scale ───────────────────────────────────────────────────────────────
 
-    all_x = np.array(
-        [float(v) for v in list(study_df["ci_low"]) + list(study_df["ci_high"])]
-        + [sum_ci_low, sum_ci_high]
-    )
+    all_x_vals = [float(v) for v in list(study_df["ci_low"]) + list(study_df["ci_high"])] + [
+        sum_ci_low,
+        sum_ci_high,
+    ]
+    if show_pi:
+        all_x_vals += [pi_lo_show, pi_hi_show]  # type: ignore[list-item]
+    all_x = np.array(all_x_vals)
     x_range = float(all_x.max()) - float(all_x.min())
     x_pad = max(x_range * 0.08, 1e-6)
     x_min = float(all_x.min()) - x_pad
@@ -322,9 +346,30 @@ def forest_plot(
         .encode(y=alt.Y("y:Q", scale=y_scale))
     )
 
-    forest_panel = alt.layer(ref_line, ci_bars, pts, sum_ci_bar, diamond, sep_line).properties(
-        width=PLOT_W, height=height
-    )
+    # PI dashed line at summary row (shown when add_pi and RE model with k ≥ 3)
+    pi_layers: list[Any] = []
+    if show_pi:
+        pi_df = pd.DataFrame({"pi_lo": [pi_lo_show], "pi_hi": [pi_hi_show], "row": [sum_row]})
+        pi_rule = (
+            alt.Chart(pi_df)
+            .mark_rule(strokeDash=[5, 3], strokeWidth=1.5, color="#1f77b4", opacity=0.65)
+            .encode(x=alt.X("pi_lo:Q", scale=x_scale), x2="pi_hi:Q", y=_y(_y_hidden))
+        )
+        pi_tick_lo = (
+            alt.Chart(pi_df)
+            .mark_tick(thickness=1.5, size=9, color="#1f77b4", opacity=0.65)
+            .encode(x=alt.X("pi_lo:Q", scale=x_scale), y=_y(_y_hidden))
+        )
+        pi_tick_hi = (
+            alt.Chart(pi_df)
+            .mark_tick(thickness=1.5, size=9, color="#1f77b4", opacity=0.65)
+            .encode(x=alt.X("pi_hi:Q", scale=x_scale), y=_y(_y_hidden))
+        )
+        pi_layers = [pi_rule, pi_tick_lo, pi_tick_hi]
+
+    forest_panel = alt.layer(
+        ref_line, ci_bars, pts, *pi_layers, sum_ci_bar, diamond, sep_line
+    ).properties(width=PLOT_W, height=height)
 
     # ── Statistics text panel ─────────────────────────────────────────────────
 
@@ -360,7 +405,10 @@ def forest_plot(
     if result.method in {"FE", "CE"}:
         tau2_str = "τ² = 0 (fixed effects)"
     else:
-        tau2_str = f"τ² = {result.tau2:.4f}  (method: {result.method}{hk_note})"
+        tau2_ci_note = ""
+        if result.tau2_ci_low is not None and result.tau2_ci_high is not None:
+            tau2_ci_note = f" [{result.tau2_ci_low:.4f}, {result.tau2_ci_high:.4f}]"
+        tau2_str = f"τ² = {result.tau2:.4f}{tau2_ci_note}  (method: {result.method}{hk_note})"
 
     if result.pred_low is not None and result.pred_high is not None:
         if back_transform:
