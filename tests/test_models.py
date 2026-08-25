@@ -454,11 +454,14 @@ class TestPredictionInterval:
         assert half_lo == pytest.approx(half_hi, rel=1e-10)
 
     def test_pi_values_match_formula(self) -> None:
-        # Reference: μ ± t_{k-2} * sqrt(τ² + mean(vi))
+        # Reference: Higgins et al. (2009) — μ ± t_{k-2} * sqrt(τ² + se²)
+        # where se² = 1/sum(wi) is the variance of the pooled mean.
         m = meta(_make_es(), method="DL")
         assert m.pred_low is not None and m.pred_high is not None
 
-        pi_se = float(np.sqrt(m.tau2 + float(VI.mean())))
+        wi = 1.0 / (VI + m.tau2)
+        v_mu = 1.0 / wi.sum()
+        pi_se = float(np.sqrt(m.tau2 + v_mu))
         t_crit = float(t_dist.ppf(0.975, df=K - 2))
         expected_lo = m.estimate - t_crit * pi_se
         expected_hi = m.estimate + t_crit * pi_se
@@ -484,3 +487,97 @@ class TestPredictionInterval:
         r = repr(m)
 
         assert "pi=[" not in r
+
+
+# ── τ² confidence intervals (Q-profile) ──────────────────────────────────────
+
+
+class TestTau2CI:
+    def test_re_tau2_ci_low_not_none(self) -> None:
+        m = meta(_make_es(), method="DL")
+
+        assert m.tau2_ci_low is not None
+
+    def test_re_tau2_ci_high_not_none(self) -> None:
+        m = meta(_make_es(), method="DL")
+
+        assert m.tau2_ci_high is not None
+
+    def test_fe_tau2_ci_low_is_none(self) -> None:
+        m = meta(_make_es(), method="FE")
+
+        assert m.tau2_ci_low is None
+
+    def test_fe_tau2_ci_high_is_none(self) -> None:
+        m = meta(_make_es(), method="FE")
+
+        assert m.tau2_ci_high is None
+
+    def test_tau2_ci_low_nonnegative(self) -> None:
+        m = meta(_make_es(), method="DL")
+        assert m.tau2_ci_low is not None
+
+        assert m.tau2_ci_low >= 0.0
+
+    def test_tau2_ci_contains_point_estimate(self) -> None:
+        m = meta(_make_es(), method="DL")
+        assert m.tau2_ci_low is not None and m.tau2_ci_high is not None
+
+        assert m.tau2_ci_low <= m.tau2 <= m.tau2_ci_high
+
+    def test_tau2_ci_low_lt_high(self) -> None:
+        m = meta(_make_es(), method="DL")
+        assert m.tau2_ci_low is not None and m.tau2_ci_high is not None
+
+        assert m.tau2_ci_low < m.tau2_ci_high
+
+    def test_95pct_ci_wider_than_80pct_ci(self) -> None:
+        m95 = meta(_make_es(), method="DL", conf_level=0.95)
+        m80 = meta(_make_es(), method="DL", conf_level=0.80)
+        assert m95.tau2_ci_low is not None and m95.tau2_ci_high is not None
+        assert m80.tau2_ci_low is not None and m80.tau2_ci_high is not None
+
+        assert m95.tau2_ci_high > m80.tau2_ci_high
+        assert m95.tau2_ci_low < m80.tau2_ci_low
+
+    @pytest.mark.parametrize("method", ["DL", "REML", "ML", "PM", "EB", "SJ"])
+    def test_all_re_methods_tau2_ci_not_none(self, method: str) -> None:
+        m = meta(_make_es(), method=method)
+
+        assert m.tau2_ci_low is not None
+        assert m.tau2_ci_high is not None
+
+    @pytest.mark.parametrize("method", ["DL", "REML", "ML", "PM", "EB", "SJ"])
+    def test_tau2_ci_ordered_all_methods(self, method: str) -> None:
+        m = meta(_make_es(), method=method)
+        assert m.tau2_ci_low is not None and m.tau2_ci_high is not None
+
+        assert m.tau2_ci_low <= m.tau2_ci_high
+
+    def test_homogeneous_tau2_ci_low_is_zero(self) -> None:
+        yi = np.full(5, 0.3)
+        m = meta(_make_es(yi), method="DL")
+        assert m.tau2_ci_low is not None
+
+        assert m.tau2_ci_low == pytest.approx(0.0, abs=1e-10)
+
+    def test_repr_contains_tau2_ci(self) -> None:
+        m = meta(_make_es(), method="DL")
+        r = repr(m)
+
+        assert "tau2_ci=" in r
+
+    def test_repr_no_tau2_ci_for_fe(self) -> None:
+        m = meta(_make_es(), method="FE")
+        r = repr(m)
+
+        assert "tau2_ci=" not in r
+
+    def test_forest_footer_shows_tau2_ci(self) -> None:
+        pytest.importorskip("altair")
+        m = meta(_make_es(), method="DL")
+        assert m.tau2_ci_low is not None and m.tau2_ci_high is not None
+
+        spec = m.forest(_make_es()).to_json()
+        assert f"{m.tau2_ci_low:.4f}" in spec
+        assert f"{m.tau2_ci_high:.4f}" in spec
