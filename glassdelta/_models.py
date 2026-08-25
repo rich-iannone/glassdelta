@@ -19,6 +19,7 @@ __all__ = [
     "BaujatResult",
     "CumulativeResult",
     "EggerResult",
+    "InfluenceResult",
     "LooResult",
     "MetaRegResult",
     "MetaResult",
@@ -27,6 +28,7 @@ __all__ = [
     "baujat",
     "cumulative",
     "egger_test",
+    "influence",
     "loo",
     "meta",
     "metareg",
@@ -486,6 +488,20 @@ class MetaResult:
         BaujatResult
         """
         return baujat(es, self)
+
+    def influence(self, es: EffectSizeResult) -> Any:
+        """Compute per-study influence diagnostics.
+
+        Parameters
+        ----------
+        es : EffectSizeResult
+            Effect sizes and sampling variances used to fit this result.
+
+        Returns
+        -------
+        InfluenceResult
+        """
+        return influence(es, self)
 
     def __repr__(self) -> str:
         hk = ", HK" if self.hartung_knapp else ""
@@ -2201,6 +2217,201 @@ def baujat(
     return BaujatResult(
         contrib_q=contrib_q,
         influence=influence,
+        labels=labels,
+        k=k,
+        method=result.method,
+        conf_level=result.conf_level,
+        original=result,
+    )
+
+
+# ── Influence diagnostics ─────────────────────────────────────────────────────
+
+
+class InfluenceResult:
+    """Per-study influence diagnostics for a meta-analysis.
+
+    Attributes
+    ----------
+    hat : ndarray, shape (k,)
+        Leverage values: w_i^RE / Σw_j^RE. High leverage (> 2/k) means the study has an outsized
+        effect on the pooled mean.
+    rstudent : ndarray, shape (k,)
+        Externally studentized residuals. Study i is excluded, a new model is fitted, and the
+        residual y_i − μ̂_{(−i)} is scaled by the prediction standard error
+        sqrt(v_i + τ²_{(−i)} + Var(μ̂_{(−i)})). Values with |rstudent| > 1.96 suggest potential
+        outliers.
+    cook_d : ndarray, shape (k,)
+        Cook's D: (μ̂ − μ̂_{(−i)})² × Σw_j^RE. Measures the total shift in the weighted fit when study
+        i is removed. Values > 4/k are often flagged.
+    dffits : ndarray, shape (k,)
+        DFFITS: (μ̂ − μ̂_{(−i)}) / sqrt(Var(μ̂_{(−i)})). The signed and scaled shift in the pooled
+        estimate. |dffits| > 1 is a common cutoff.
+    tau2_del : ndarray, shape (k,)
+        τ² estimated after deleting each study.
+    q_del : ndarray, shape (k,)
+        Cochran's Q after deleting each study.
+    labels : list[str]
+        Study labels.
+    k : int
+        Number of studies.
+    method : str
+        Pooling method.
+    conf_level : float
+        Confidence level.
+    original : MetaResult
+        Full-data pooled result.
+    """
+
+    def __init__(
+        self,
+        *,
+        hat: NDArray[_F64],
+        rstudent: NDArray[_F64],
+        cook_d: NDArray[_F64],
+        dffits: NDArray[_F64],
+        tau2_del: NDArray[_F64],
+        q_del: NDArray[_F64],
+        labels: list[str],
+        k: int,
+        method: str,
+        conf_level: float,
+        original: MetaResult,
+    ) -> None:
+        self.hat = hat
+        self.rstudent = rstudent
+        self.cook_d = cook_d
+        self.dffits = dffits
+        self.tau2_del = tau2_del
+        self.q_del = q_del
+        self.labels = labels
+        self.k = k
+        self.method = method
+        self.conf_level = conf_level
+        self.original = original
+
+    def plot(self, *, width: int = 650) -> Any:
+        """Render a multi-panel influence diagnostic plot.
+
+        Parameters
+        ----------
+        width : int
+            Total chart width in pixels. Default 650.
+
+        Returns
+        -------
+        altair.HConcatChart
+        """
+        from glassdelta._render_gt import influence_plot
+
+        return influence_plot(self, width=width)
+
+    def __repr__(self) -> str:
+        lines = [f"InfluenceResult(method={self.method!r}, k={self.k})"]
+        hat_thresh = 2.0 / self.k
+        cook_thresh = 4.0 / self.k
+        flagged_hat = [self.labels[i] for i in range(self.k) if self.hat[i] > hat_thresh]
+        flagged_cook = [self.labels[i] for i in range(self.k) if self.cook_d[i] > cook_thresh]
+        flagged_rs = [self.labels[i] for i in range(self.k) if abs(self.rstudent[i]) > 1.96]
+        lines.append(f"  High leverage  (hat > {hat_thresh:.3f}):  {flagged_hat or 'none'}")
+        lines.append(f"  High Cook's D  (D > {cook_thresh:.3f}):    {flagged_cook or 'none'}")
+        lines.append(f"  |rstudent| > 1.96:               {flagged_rs or 'none'}")
+        return "\n".join(lines)
+
+
+def influence(
+    es: EffectSizeResult,
+    result: MetaResult,
+) -> InfluenceResult:
+    """Compute per-study influence diagnostics.
+
+    For each study, computes leverage, externally studentized residuals, Cook's D, DFFITS, and the
+    τ² and Q values after that study is deleted. Requires k ≥ 3.
+
+    Parameters
+    ----------
+    es : EffectSizeResult
+        Effect sizes and sampling variances from `effect_size()`.
+    result : MetaResult
+        Original pooled result; provides method, conf_level, and hartung_knapp settings.
+
+    Returns
+    -------
+    InfluenceResult
+
+    Examples
+    --------
+    ```{python}
+    import pandas as pd
+    import glassdelta as gd
+
+    bcg = pd.DataFrame({
+        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+    })
+    es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+    m = gd.meta(es, method="REML")
+    gd.influence(es, m)
+    ```
+    """
+    k = es.k
+    if k < 3:
+        raise ValueError("influence requires k >= 3 studies.")
+
+    yi = es.yi
+    vi = es.vi
+
+    # RE weights from the full model
+    tau2 = result.tau2
+    wi_re = 1.0 / (vi + tau2)
+    W = float(wi_re.sum())
+    mu = result.estimate
+
+    # Leverage
+    hat = wi_re / W
+
+    # Run LOO to get per-fold μ̂, SE, τ², Q
+    loo_res = loo(es, result)
+    mu_del = loo_res.estimates  # shape (k,)
+    se_del = loo_res.ses  # shape (k,) (SE of LOO pooled estimate)
+    tau2_del = loo_res.tau2s  # shape (k,)
+    q_del = np.array([loo_res.original.q] * k, dtype=float)  # placeholder
+
+    # Compute Q_del properly (FE Q for the k-1 studies)
+    q_del_arr = np.empty(k, dtype=float)
+    for i in range(k):
+        idx = [j for j in range(k) if j != i]
+        yi_i = yi[idx]
+        vi_i = vi[idx]
+        wi_i = 1.0 / vi_i
+        mu_fe_i = float(np.sum(wi_i * yi_i) / wi_i.sum())
+        q_del_arr[i] = float(np.sum(wi_i * (yi_i - mu_fe_i) ** 2))
+
+    # Externally studentized residuals
+    # Prediction SE: sqrt(v_i + τ²_{(-i)} + Var(μ̂_{(-i)}))
+    # se_del[i] is already sqrt(Var(μ̂_{(-i)})), so Var(μ̂_{(-i)}) = se_del[i]²
+    se_pred = np.sqrt(vi + tau2_del + se_del**2)
+    rstudent = (yi - mu_del) / se_pred
+
+    # Cook's D: (μ̂ - μ̂_{(-i)})² × W (total RE weight as scaling)
+    cook_d = (mu - mu_del) ** 2 * W
+
+    # DFFITS: signed scaled shift in pooled estimate
+    # (μ̂ - μ̂_{(-i)}) / SE(μ̂_{(-i)})
+    dffits = (mu - mu_del) / se_del
+
+    default_labels = [f"Study {i + 1}" for i in range(k)]
+    labels = es.labels if es.labels is not None else default_labels
+
+    return InfluenceResult(
+        hat=hat,
+        rstudent=rstudent,
+        cook_d=cook_d,
+        dffits=dffits,
+        tau2_del=tau2_del,
+        q_del=q_del_arr,
         labels=labels,
         k=k,
         method=result.method,
