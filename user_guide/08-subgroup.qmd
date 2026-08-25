@@ -48,7 +48,7 @@ m = gd.meta(es, method="REML")
 ## Running a subgroup analysis
 
 Pass `subgroup()` the effect sizes, the pooled result, and a sequence of group
-labels — one per study, in the same order.
+labels (one per study, in the same order).
 
 ```{python}
 sg = gd.subgroup(es, m, bcg["latitude"])
@@ -82,7 +82,7 @@ print(f"Q_between({sg.q_between_df}) = {sg.q_between:.3f},  p = {sg.q_between_pv
 ```
 
 For the BCG data, trials at high latitude show stronger protective effects than
-those at low latitude — consistent with prior findings on UV exposure and the
+those at low latitude. This is consistent with prior findings on UV exposure and the
 BCG vaccine.
 
 ## Accessing per-group results
@@ -123,8 +123,8 @@ sg_hk.plot()
 
 ## Groups as any sequence
 
-The `groups` argument accepts any sequence — a list, NumPy array, or pandas
-Series — as long as its length equals k.
+The `groups` argument accepts any sequence (a list, NumPy array, or pandas
+Series) as long as its length equals k.
 
 ```{python}
 # Using a plain list is fine
