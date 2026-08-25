@@ -3,6 +3,17 @@ title: Glossary
 guide-section: "Reference"
 ---
 
+**Begg's test**
+Begg & Mazumdar's (1994) rank correlation test for funnel-plot asymmetry. Computes Kendall's τ
+between adjusted standardized effect sizes and their adjusted standard errors; a non-zero τ
+suggests that larger studies cluster near the mean while smaller studies are selectively missing.
+Less sensitive to heterogeneity than Egger's test but also lower power. Implemented by
+`begg_test()`.
+
+**BeggResult**
+The return type of `begg_test()`. Holds Kendall's `tau`, the approximate `z` statistic, the
+two-sided `pvalue`, and the study count `k`.
+
 **Baujat plot**
 A diagnostic scatter that shows each study's contribution to Cochran's Q (x-axis) against its
 influence on the pooled estimate (y-axis, computed via leave-one-out). Studies in the top-right
@@ -68,6 +79,13 @@ horizontal CI bar and the summary estimate is a diamond. Rendered by `MetaResult
 A sensitivity analysis that re-fits the pooled model k times, each time omitting one study. Used to
 identify studies that disproportionately influence the pooled estimate or heterogeneity statistics.
 Implemented by `loo()` and visualized by `LooResult.plot()`.
+
+**Contour-enhanced funnel plot**
+A funnel plot augmented with significance contour lines at p = 0.10, 0.05, and 0.01 relative to
+the null value. Studies outside the contours are individually statistically significant. Asymmetry
+in the non-significant region is more consistent with publication bias; asymmetry in the
+significant region suggests heterogeneity. Rendered automatically by `MetaResult.funnel()` when
+`add_contours=True` (the default).
 
 **Funnel plot**
 A scatter of study effect sizes (x-axis) against standard errors (y-axis, inverted). Symmetric
