@@ -581,3 +581,113 @@ class TestTau2CI:
         spec = m.forest(_make_es()).to_json()
         assert f"{m.tau2_ci_low:.4f}" in spec
         assert f"{m.tau2_ci_high:.4f}" in spec
+
+
+# ── I² CI tests ───────────────────────────────────────────────────────────────
+
+
+class TestI2CI:
+    def test_re_i2_ci_low_not_none(self) -> None:
+        m = meta(_make_es(), method="DL")
+
+        assert m.i2_ci_low is not None
+
+    def test_re_i2_ci_high_not_none(self) -> None:
+        m = meta(_make_es(), method="DL")
+
+        assert m.i2_ci_high is not None
+
+    def test_fe_i2_ci_low_is_none(self) -> None:
+        m = meta(_make_es(), method="FE")
+
+        assert m.i2_ci_low is None
+
+    def test_fe_i2_ci_high_is_none(self) -> None:
+        m = meta(_make_es(), method="FE")
+
+        assert m.i2_ci_high is None
+
+    def test_i2_ci_bounds_in_0_100(self) -> None:
+        m = meta(_make_es(), method="DL")
+        assert m.i2_ci_low is not None and m.i2_ci_high is not None
+
+        assert 0.0 <= m.i2_ci_low <= 100.0
+        assert 0.0 <= m.i2_ci_high <= 100.0
+
+    def test_i2_ci_low_lte_high(self) -> None:
+        m = meta(_make_es(), method="DL")
+        assert m.i2_ci_low is not None and m.i2_ci_high is not None
+
+        assert m.i2_ci_low <= m.i2_ci_high
+
+    def test_i2_ci_contains_point_estimate(self) -> None:
+        m = meta(_make_es(), method="DL")
+        assert m.i2_ci_low is not None and m.i2_ci_high is not None
+
+        assert m.i2_ci_low <= m.i2 <= m.i2_ci_high
+
+    def test_95pct_ci_wider_than_80pct_ci(self) -> None:
+        m95 = meta(_make_es(), method="DL", conf_level=0.95)
+        m80 = meta(_make_es(), method="DL", conf_level=0.80)
+        assert m95.i2_ci_low is not None and m95.i2_ci_high is not None
+        assert m80.i2_ci_low is not None and m80.i2_ci_high is not None
+
+        assert m95.i2_ci_high >= m80.i2_ci_high
+        assert m95.i2_ci_low <= m80.i2_ci_low
+
+    @pytest.mark.parametrize("method", ["DL", "REML", "ML", "PM", "EB", "SJ"])
+    def test_all_re_methods_i2_ci_not_none(self, method: str) -> None:
+        m = meta(_make_es(), method=method)
+
+        assert m.i2_ci_low is not None
+        assert m.i2_ci_high is not None
+
+    def test_homogeneous_i2_ci_low_is_zero(self) -> None:
+        yi = np.full(5, 0.3)
+        m = meta(_make_es(yi), method="DL")
+        assert m.i2_ci_low is not None
+
+        assert m.i2_ci_low == pytest.approx(0.0, abs=1e-10)
+
+    def test_i2_ci_consistent_with_tau2_ci(self) -> None:
+        m = meta(_make_es(), method="DL")
+        assert m.tau2_ci_low is not None and m.tau2_ci_high is not None
+        assert m.i2_ci_low is not None and m.i2_ci_high is not None
+
+        wi_fe = 1.0 / VI
+        s2wi = float((5 - 1) * wi_fe.sum() / (wi_fe.sum() ** 2 - (wi_fe**2).sum()))
+        expected_low = max(0.0, 100.0 * m.tau2_ci_low / (m.tau2_ci_low + s2wi))
+        expected_high = min(100.0, 100.0 * m.tau2_ci_high / (m.tau2_ci_high + s2wi))
+
+        assert m.i2_ci_low == pytest.approx(expected_low, abs=1e-8)
+        assert m.i2_ci_high == pytest.approx(expected_high, abs=1e-8)
+
+    def test_repr_contains_i2_ci_for_re(self) -> None:
+        m = meta(_make_es(), method="DL")
+        r = repr(m)
+
+        assert "%" in r
+        assert "[" in r
+
+    def test_repr_no_i2_ci_for_fe(self) -> None:
+        m = meta(_make_es(), method="FE")
+        r = repr(m)
+
+        assert "i2_ci" not in r.lower()
+
+    def test_forest_footer_shows_i2_ci(self) -> None:
+        pytest.importorskip("altair")
+        m = meta(_make_es(), method="DL")
+        assert m.i2_ci_low is not None and m.i2_ci_high is not None
+
+        spec = m.forest(_make_es()).to_json()
+        assert f"{m.i2_ci_low:.1f}%" in spec
+        assert f"{m.i2_ci_high:.1f}%" in spec
+
+    def test_forest_footer_no_i2_ci_for_fe(self) -> None:
+        pytest.importorskip("altair")
+        m = meta(_make_es(), method="FE")
+
+        spec = m.forest(_make_es()).to_json()
+        assert m.i2_ci_low is None
+        assert "i2_ci" not in spec.lower()
