@@ -31,6 +31,7 @@ nav_icons:
     "Meta-regression": trending-up
     "Cumulative meta-analysis": list-ordered
     "Trim-and-fill": scissors
+    "Baujat plot": scatter-chart
     "Glossary": book-open
 
 authors:
@@ -109,4 +110,12 @@ reference:
     contents:
       - trimfill
       - name: TrimFillResult
+        members: true
+
+  - title: Baujat plot
+    desc: >
+      Diagnostic scatter of Q contribution vs. influence on the pooled estimate.
+    contents:
+      - baujat
+      - name: BaujatResult
         members: true
