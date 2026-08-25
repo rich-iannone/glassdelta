@@ -1,0 +1,136 @@
+---
+title: Trim-and-fill
+guide-section: "Core concepts"
+---
+
+```{python}
+#| echo: false
+#| output: false
+import great_docs as gd
+
+gd.enable_tbl_preview(n_head=8, n_tail=3)
+```
+
+Trim-and-fill is a publication-bias correction that estimates how many studies
+may be missing from one side of the funnel, then imputes mirror-image "filled"
+studies on that side and re-pools to obtain a bias-adjusted estimate. It
+complements the funnel plot and Egger's test by producing an adjusted pooled
+effect rather than just a test statistic.
+
+```{python}
+import pandas as pd
+import glassdelta as gd
+
+bcg = pd.DataFrame({
+    "author": [
+        "Aronson", "Ferguson & Simes", "Rosenthal et al",
+        "Hart & Sutherland", "Frimodt-Moller et al", "Stein & Aronson",
+        "Vandiviere et al", "TPT Madras", "Coetzee & Berjak",
+        "Rosenthal et al", "Comstock et al", "Comstock & Webster",
+        "Comstock et al",
+    ],
+    "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+    "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+    "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+    "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+})
+
+es = gd.effect_size(
+    bcg, measure="OR",
+    ai="tpos", bi="tneg", ci="cpos", di="cneg",
+    labels="author",
+)
+m = gd.meta(es, method="REML")
+```
+
+## Running trim-and-fill
+
+Pass `trimfill()` the effect sizes and the pooled result. The `side` argument
+tells the algorithm where to look for missing studies. For the BCG data, the
+protective effects cluster on the left side of the null; studies near the null
+(on the right) may be under-published, so `side="right"` is appropriate here.
+
+```{python}
+tf = gd.trimfill(es, m, side="right")
+tf
+```
+
+`k0` is the estimated number of missing studies. The adjusted estimate comes
+from pooling the original studies plus the k0 imputed ones.
+
+## The trim-and-fill plot
+
+`tf.plot(es)` renders a funnel plot overlaying observed studies (filled circles)
+and imputed studies (red triangles). The solid vertical line is the original
+estimate; the dashed orange line is the adjusted estimate.
+
+```{python}
+tf.plot(es)
+```
+
+The imputed studies appear on the right side, pulling the adjusted estimate
+slightly toward the null.
+
+## Choosing the side
+
+The `side` argument specifies where studies are assumed to be *missing*. For
+most meta-analyses of beneficial interventions, `side="left"` (the default)
+assumes that small studies with null or negative results are unpublished.
+For the BCG data, where all effects are protective (negative log OR), missing
+studies would more likely have weak effects closer to the null — use
+`side="right"`.
+
+Egger's test can inform this choice: a positive intercept suggests the funnel
+leans right (use `side="left"`), a negative intercept suggests it leans left
+(use `side="right"`).
+
+```{python}
+eg = gd.egger_test(es)
+print(f"Egger's intercept = {eg.intercept:.3f}  (p = {eg.pval:.3f})")
+```
+
+## Accessing results numerically
+
+```{python}
+import numpy as np
+
+print(f"k0 = {tf.k0} imputed studies")
+print(f"Original OR  = {np.exp(tf.original.estimate):.3f} "
+      f"[{np.exp(tf.original.ci_low):.3f}, {np.exp(tf.original.ci_high):.3f}]")
+print(f"Adjusted OR  = {np.exp(tf.adjusted.estimate):.3f} "
+      f"[{np.exp(tf.adjusted.ci_low):.3f}, {np.exp(tf.adjusted.ci_high):.3f}]")
+```
+
+## Settings inheritance
+
+`trimfill()` uses the method, confidence level, and Hartung-Knapp setting from
+the `MetaResult`. The adjusted pool is re-fitted with the same settings.
+
+```{python}
+m_dl = gd.meta(es, method="DL")
+tf_dl = m_dl.trimfill(es, side="right")
+print(f"DL: k0={tf_dl.k0}, adjusted OR={np.exp(tf_dl.adjusted.estimate):.3f}")
+```
+
+## Method on MetaResult
+
+`trimfill()` is also available as a method on `MetaResult`:
+
+```{python}
+tf2 = m.trimfill(es, side="right")
+print(f"k0 = {tf2.k0}")
+```
+
+## Caveats
+
+Trim-and-fill assumes that funnel asymmetry is caused entirely by publication
+bias. In practice, heterogeneity, true moderator effects, and chance all
+produce asymmetric funnels. The method can over-correct when heterogeneity is
+large. The adjusted estimate should be treated as a sensitivity analysis rather
+than a definitive bias-corrected value.
+
+- Low power when k < 10
+- Sensitive to the choice of `side`
+- k0 can be unstable in highly heterogeneous data; a large k0 relative to k
+  is a red flag that something other than publication bias is driving the
+  asymmetry
