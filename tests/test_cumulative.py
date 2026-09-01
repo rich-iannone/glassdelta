@@ -7,7 +7,7 @@ import pytest
 
 from glassdelta._effect_sizes import EffectSizeResult
 from glassdelta._models import CumulativeResult, cumulative, meta
-from glassdelta._render_gt import cumulative_plot
+from glassdelta._render_gt import cumulative_forest_plot, cumulative_plot
 
 # ── Shared fixture data ───────────────────────────────────────────────────────
 
@@ -154,6 +154,7 @@ class TestCumulative:
 
     def test_accessible_from_top_level(self) -> None:
         import glassdelta as gd
+
         r = gd.cumulative(_es(), _result())
         assert isinstance(r, gd.CumulativeResult)
 
@@ -250,3 +251,77 @@ class TestCumulativeRepr:
         rep = repr(r)
         # Step 2 (index 1) should be valid and contain "est="
         assert "est=" in rep
+
+
+# ── CumulativeResult.forest() ─────────────────────────────────────────────────
+
+
+class TestCumulativeForestPlot:
+    def test_returns_hconcat_chart(self) -> None:
+        alt = pytest.importorskip("altair")
+        r = cumulative(_es(), _result())
+        chart = cumulative_forest_plot(r)
+        assert isinstance(chart, alt.HConcatChart)
+
+    def test_method_on_cumulative_result(self) -> None:
+        pytest.importorskip("altair")
+        r = cumulative(_es(), _result())
+        chart = r.forest()
+        assert chart is not None
+
+    def test_spec_has_hconcat(self) -> None:
+        pytest.importorskip("altair")
+        r = cumulative(_es(), _result())
+        spec_str = str(cumulative_forest_plot(r).to_dict())
+        assert "hconcat" in spec_str
+
+    def test_study_labels_appear(self) -> None:
+        pytest.importorskip("altair")
+        r = cumulative(_es(), _result())
+        spec_str = str(cumulative_forest_plot(r).to_dict())
+        assert "Study" in spec_str
+
+    def test_footer_contains_method(self) -> None:
+        pytest.importorskip("altair")
+        r = cumulative(_es(), _result(method="DL"))
+        spec_str = str(cumulative_forest_plot(r).to_dict())
+        assert "DL" in spec_str
+
+    def test_back_transform_or(self) -> None:
+        pytest.importorskip("altair")
+        es_or = EffectSizeResult(yi=YI.copy(), vi=VI.copy(), measure="OR")
+        r = cumulative(es_or, meta(es_or))
+        spec_str = str(cumulative_forest_plot(r, back_transform=True).to_dict())
+        assert "Odds Ratio" in spec_str
+
+    def test_no_back_transform(self) -> None:
+        pytest.importorskip("altair")
+        es_or = EffectSizeResult(yi=YI.copy(), vi=VI.copy(), measure="OR")
+        r = cumulative(es_or, meta(es_or))
+        spec_str = str(cumulative_forest_plot(r, back_transform=False).to_dict())
+        assert "Log" in spec_str
+
+    def test_custom_width(self) -> None:
+        pytest.importorskip("altair")
+        r = cumulative(_es(), _result())
+        chart = cumulative_forest_plot(r, width=900)
+        assert chart is not None
+
+    def test_custom_x_label(self) -> None:
+        pytest.importorskip("altair")
+        r = cumulative(_es(), _result())
+        spec_str = str(cumulative_forest_plot(r, x_label="My Label").to_dict())
+        assert "My Label" in spec_str
+
+    @pytest.mark.parametrize("method", ["DL", "REML", "ML", "PM", "EB", "SJ", "FE"])
+    def test_all_methods_render(self, method: str) -> None:
+        pytest.importorskip("altair")
+        r = cumulative(_es(), _result(method=method))
+        chart = cumulative_forest_plot(r)
+        assert chart is not None
+
+    def test_cumulative_forest_exported(self) -> None:
+        import glassdelta as gd
+
+        assert hasattr(gd, "cumulative_forest_plot")
+        assert callable(gd.cumulative_forest_plot)
