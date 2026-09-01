@@ -31,7 +31,9 @@ nav_icons:
     "Subgroup analysis": layers-2
     "Meta-regression": trending-up
     "Cumulative meta-analysis": list-ordered
+    "Cumulative forest plot": list-checks
     "Trim-and-fill": scissors
+    "Trim-and-fill funnel": triangle-alert
     "Baujat plot": scatter-chart
     "Influence diagnostics": activity
     "Prediction intervals": expand
@@ -109,6 +111,7 @@ reference:
       Re-fit the pooled model cumulatively, one study at a time.
     contents:
       - cumulative
+      - cumulative_forest_plot
       - name: CumulativeResult
         members: true
 
