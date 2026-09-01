@@ -11,16 +11,15 @@ import great_docs as gd
 gd.enable_tbl_preview(n_head=8, n_tail=3)
 ```
 
-A Baujat plot is a diagnostic scatter that shows, for each study, two
-complementary measures of its impact on the meta-analysis:
+A Baujat plot is a diagnostic scatter that shows, for each study, two complementary measures of its
+impact on the meta-analysis:
 
-- **x-axis**: contribution to Cochran's Q (how much it inflates the
-  heterogeneity statistic)
-- **y-axis**: influence on the pooled estimate (how much the estimate shifts
-  when that study is left out)
+- **x-axis**: contribution to Cochran's Q (how much it inflates the heterogeneity statistic)
+- **y-axis**: influence on the pooled estimate (how much the estimate shifts when that study is left
+  out)
 
-Together they reveal whether a study matters because it is unusual (high Q
-contribution), because it is large (high influence), or both.
+Together they reveal whether a study matters because it is unusual (high Q contribution), because it
+is large (high influence), or both.
 
 ```{python}
 import pandas as pd
@@ -57,13 +56,13 @@ b = gd.baujat(es, m)
 b
 ```
 
-The repr highlights the study with the highest Q contribution and the study
-with the highest influence, giving a quick read of which studies to examine.
+The output highlights the study with the highest Q contribution and the study with the highest
+influence, giving a quick read of which studies to examine.
 
 ## The Baujat plot
 
-`b.plot()` renders the scatter with study labels and dashed mean reference
-lines dividing the chart into four quadrants.
+`b.plot()` renders the scatter with study labels and dashed mean reference lines dividing the chart
+into four quadrants.
 
 ```{python}
 b.plot()
@@ -101,8 +100,8 @@ print(f"Q              = {m.q:.4f}")
 
 ## Connection to leave-one-out
 
-The influence measure is the absolute shift in the pooled estimate under
-leave-one-out. Compare the top influence study against the LOO plot:
+The influence measure is the absolute shift in the pooled estimate under leave-one-out. Compare the
+top influence study against the LOO plot:
 
 ```{python}
 top_idx = int(np.argmax(b.influence))
