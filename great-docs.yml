@@ -25,6 +25,7 @@ nav_icons:
     "Effect sizes": sigma
     "Pooling models": layers
     "Forest plots": chart-gantt
+    "Grouped forest plot": layout-list
     "Funnel plots and publication bias": filter
     "Sensitivity analysis": flask-conical
     "Subgroup analysis": layers-2
@@ -88,8 +89,10 @@ reference:
   - title: Subgroup analysis
     desc: >
       Pool within categorical subgroups and test between-group heterogeneity.
+      Includes a grouped forest plot that organizes all studies into subgroup blocks.
     contents:
       - subgroup
+      - grouped_forest_plot
       - name: SubgroupResult
         members: true
 

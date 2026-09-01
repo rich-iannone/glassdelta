@@ -13,8 +13,8 @@ gd.enable_tbl_preview(n_head=8, n_tail=3)
 
 This tour goes from raw study data to a pooled estimate and a forest plot in a few lines. The BCG
 vaccination dataset (`dat.bcg` in the R package metafor) is a classic meta-analysis benchmark: 13
-randomized trials from 1933–1980, each recording the number of TB cases and non-cases in a vaccinated
-group and a control group.
+randomized trials from 1933–1980, each recording the number of TB cases and non-cases in a
+vaccinated group and a control group.
 
 ## Load the data
 

@@ -12,8 +12,8 @@ gd.enable_tbl_preview(n_head=8, n_tail=3)
 ```
 
 The `effect_size()` function is GlassDelta's entry point. It converts raw study-level summary
-statistics into a standardized effect estimate `yi` and a sampling variance `vi` for each study.
-The resulting `EffectSizeResult` can then be passed to `meta()` for pooling.
+statistics into a standardized effect estimate `yi` and a sampling variance `vi` for each study. The
+resulting `EffectSizeResult` can then be passed to `meta()` for pooling.
 
 ```{python}
 import pandas as pd
@@ -39,9 +39,9 @@ without renaming.
 
 ## Standardized mean difference (Hedges' g)
 
-`"SMD"` computes Hedges' g, the bias-corrected standardized mean difference. It requires group
-means (`m1`, `m2`), standard deviations (`sd1`, `sd2`), and sample sizes (`n1`, `n2`). The pooled
-SD uses the within-group (equal-variance) formula, and the small-sample correction
+`"SMD"` computes Hedges' g, the bias-corrected standardized mean difference. It requires group means
+(`m1`, `m2`), standard deviations (`sd1`, `sd2`), and sample sizes (`n1`, `n2`). The pooled SD uses
+the within-group (equal-variance) formula, and the small-sample correction
 $J(m) = 1 - 3/(4m-1)$ is applied to the Cohen's d to get Hedges' g.
 
 ```{python}
@@ -126,8 +126,8 @@ to a copy of the data. The original DataFrame is never modified.
 
 ## Risk ratio (2×2 table)
 
-`"RR"` uses the same column convention as `"OR"` but computes the log risk ratio, which is the
-ratio of event probabilities (risks) rather than odds.
+`"RR"` uses the same column convention as `"OR"` but computes the log risk ratio, which is the ratio
+of event probabilities (risks) rather than odds.
 
 ```{python}
 es_rr = gd.effect_size(
@@ -162,8 +162,8 @@ es_cor = gd.effect_size(
 es_cor
 ```
 
-The pooled estimate is on the Fisher's z scale. To convert back, apply `np.tanh()` to `result.estimate`,
-`result.ci_low`, and `result.ci_high`.
+The pooled estimate is on the Fisher's z scale. To convert back, apply `np.tanh()` to
+`result.estimate`, `result.ci_low`, and `result.ci_high`.
 
 ## Logit proportion
 
@@ -223,8 +223,7 @@ The arrays can be passed directly to NumPy operations or used as inputs to custo
 
 ## Backend-agnostic input
 
-`effect_size()` uses narwhals internally, so any Narwhals-compatible frame works without
-conversion:
+`effect_size()` uses narwhals internally, so any Narwhals-compatible frame works without conversion:
 
 ```{python}
 import polars as pl

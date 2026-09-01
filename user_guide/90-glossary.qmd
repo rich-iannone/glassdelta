@@ -75,6 +75,12 @@ Use `method="FE"` in `meta()`. Appropriate only when between-study heterogeneity
 The canonical meta-analysis visualization. Each study is shown as a weighted square with a
 horizontal CI bar and the summary estimate is a diamond. Rendered by `MetaResult.forest()`.
 
+**Grouped forest plot**
+A forest plot that organizes studies into labeled subgroup blocks, each with its own bold header,
+study rows, and a "Subtotal" diamond. An optional "Overall" row at the bottom shows the pooled
+estimate across all studies. Rendered by `SubgroupResult.forest(es, groups)` or the standalone
+`grouped_forest_plot()` function. Weights shown are within-subgroup RE percentage weights.
+
 **Leave-one-out (LOO)**
 A sensitivity analysis that re-fits the pooled model k times, each time omitting one study. Used to
 identify studies that disproportionately influence the pooled estimate or heterogeneity statistics.
