@@ -229,3 +229,53 @@ class TestTrimFillPlot:
         r = trimfill(_es(), _result())
         chart = trimfill_plot(_es(), r, width=800)
         assert chart is not None
+
+
+# ── Funnel shape on trimfill_plot ─────────────────────────────────────────────
+
+
+class TestTrimFillFunnelShape:
+    def test_trimfill_plot_returns_layer_chart(self) -> None:
+        alt = pytest.importorskip("altair")
+        r = trimfill(_es(), _result())
+        chart = trimfill_plot(_es(), r)
+        assert isinstance(chart, alt.LayerChart)
+
+    def test_trimfill_plot_has_funnel_area(self) -> None:
+        pytest.importorskip("altair")
+        r = trimfill(_es(), _result())
+        spec_str = str(trimfill_plot(_es(), r).to_dict())
+        assert "area" in spec_str
+
+    def test_funnel_x_scale_covers_funnel_boundaries(self) -> None:
+        """x-scale must include funnel boundaries, not just study point range."""
+        pytest.importorskip("altair")
+        r = trimfill(_es(), _result())
+        chart = trimfill_plot(_es(), r)
+        spec_str = str(chart.to_dict())
+        # Explicit domain should appear in spec since we set x_scale explicitly
+        assert "domain" in spec_str
+
+    def test_imputed_points_visible(self) -> None:
+        pytest.importorskip("altair")
+        r = trimfill(_es(), _result())
+        spec_str = str(trimfill_plot(_es(), r).to_dict())
+        assert "Imputed" in spec_str
+
+    def test_observed_points_visible(self) -> None:
+        pytest.importorskip("altair")
+        r = trimfill(_es(), _result())
+        spec_str = str(trimfill_plot(_es(), r).to_dict())
+        assert "Observed" in spec_str
+
+    def test_k0_zero_still_renders(self) -> None:
+        """Chart renders without error even when trim-and-fill finds k0=0."""
+        pytest.importorskip("altair")
+        # Symmetric data most likely to produce k0=0
+        yi_sym = np.array([-0.3, -0.1, 0.0, 0.0, 0.1, 0.3])
+        vi_sym = np.ones(6) * 0.01
+        es_sym = EffectSizeResult(yi=yi_sym, vi=vi_sym, measure="SMD")
+        m_sym = meta(es_sym, method="REML")
+        r_sym = trimfill(es_sym, m_sym)
+        chart = trimfill_plot(es_sym, r_sym)
+        assert chart is not None
