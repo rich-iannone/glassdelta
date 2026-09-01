@@ -1,0 +1,66 @@
+---
+title: Trim-and-fill funnel plot
+guide-section: "Visualization"
+---
+
+```{python}
+#| echo: false
+#| output: false
+import great_docs as gd
+
+gd.enable_tbl_preview(n_head=8, n_tail=3)
+```
+
+The trim-and-fill funnel plot visualizes both the observed studies and the imputed (filled) studies
+estimated by the trim-and-fill publication-bias correction. A shaded funnel region represents the
+expected 95% confidence band around the original pooled estimate, helping to assess how far the
+observed studies deviate from ideal funnel symmetry.
+
+## Basic usage
+
+```{python}
+import pandas as pd
+import glassdelta as gd
+
+bcg = pd.DataFrame({
+    "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+    "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+    "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+    "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+})
+es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+m = gd.meta(es, method="REML")
+tf = gd.trimfill(es, m)
+tf.plot(es)
+```
+
+## Reading the plot
+
+**Funnel region**: The light blue shaded area and dashed boundary lines form the 95% confidence
+funnel centered on the *original* (unadjusted) pooled estimate. In a perfectly symmetric funnel,
+studies scatter evenly inside this region on both sides.
+
+**Blue circles**: Observed studies from the original dataset. Studies that fall outside the funnel
+or cluster on one side suggest asymmetry.
+
+**Red triangles**: Imputed studies added by the trim-and-fill algorithm to restore symmetry. The
+number of imputed studies is `k0`, shown in the footer.
+
+**Solid vertical line**: The original (pre-adjustment) pooled estimate.
+
+**Dashed orange line**: The adjusted pooled estimate after imputing the `k0` missing studies. When
+`k0 = 0` (no imputation needed), the two lines coincide.
+
+## How many studies were imputed?
+
+The number of imputed studies (`k0`) is shown in the footer. You can also access it directly:
+
+```{python}
+print(f"Imputed studies: k0 = {tf.k0}")
+print(f"Original estimate: {tf.original.estimate:.4f}")
+print(f"Adjusted estimate: {tf.adjusted.estimate:.4f}")
+```
+
+A large `k0` combined with a meaningful shift between the original and adjusted estimates suggests
+potential publication bias, though other explanations (such as between-study heterogeneity) should
+also be considered.
