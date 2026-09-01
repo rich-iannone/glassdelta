@@ -1276,6 +1276,50 @@ class SubgroupResult:
         self.hartung_knapp = hartung_knapp
         self.measure = measure
 
+    def forest(
+        self,
+        es: Any,
+        groups: Any,
+        *,
+        x_label: str | None = None,
+        back_transform: bool | None = None,
+        add_overall: bool = True,
+        width: int = 700,
+    ) -> Any:
+        """Render a grouped forest plot with one study block per subgroup.
+
+        Parameters
+        ----------
+        es : EffectSizeResult
+            Effect sizes from `effect_size()`.
+        groups : sequence of str, length k
+            Group label for each study — the same array passed to `subgroup()`.
+        x_label : str, optional
+            X-axis label. Inferred from the measure when omitted.
+        back_transform : bool, optional
+            Exponentiate x-axis for log-scale measures. Defaults to `True` for
+            `OR`, `RR`, `PLO`, `IRR`.
+        add_overall : bool
+            Append an overall pooled summary row. Default `True`.
+        width : int
+            Total chart width in pixels. Default 700.
+
+        Returns
+        -------
+        altair.Chart
+        """
+        from glassdelta._render_gt import grouped_forest_plot
+
+        return grouped_forest_plot(
+            es,
+            self,
+            groups,
+            x_label=x_label,
+            back_transform=back_transform,
+            add_overall=add_overall,
+            width=width,
+        )
+
     def plot(
         self,
         *,
