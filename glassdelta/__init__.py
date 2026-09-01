@@ -5,6 +5,7 @@ from __future__ import annotations
 from importlib.metadata import PackageNotFoundError, version
 
 from glassdelta._effect_sizes import EffectSizeResult, effect_size
+from glassdelta._render_gt import grouped_forest_plot
 from glassdelta._models import (
     BaujatResult,
     BeggResult,
@@ -50,6 +51,7 @@ __all__ = [
     "cumulative",
     "effect_size",
     "egger_test",
+    "grouped_forest_plot",
     "influence",
     "loo",
     "meta",
