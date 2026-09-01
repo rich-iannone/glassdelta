@@ -29,6 +29,7 @@ __all__ = [
     "cumulative_plot",
     "forest_plot",
     "funnel_plot",
+    "grouped_forest_plot",
     "influence_plot",
     "loo_plot",
     "metareg_plot",
@@ -1127,6 +1128,386 @@ def subgroup_plot(
                 fontSize=10,
                 color="#666",
             )
+        )
+        .configure_view(strokeWidth=0)
+        .configure_axis(grid=False)
+    )
+
+
+# ── Grouped forest plot ───────────────────────────────────────────────────────
+
+
+def grouped_forest_plot(
+    es: EffectSizeResult,
+    sg_result: SubgroupResult,
+    groups: Any,
+    *,
+    x_label: str | None = None,
+    back_transform: bool | None = None,
+    add_overall: bool = True,
+    width: int = 700,
+) -> Any:
+    """Render a grouped forest plot with one study block per subgroup.
+
+    Parameters
+    ----------
+    es : EffectSizeResult
+        Effect sizes and sampling variances from `effect_size()`.
+    sg_result : SubgroupResult
+        Output of `subgroup()`.
+    groups : sequence of str, length k
+        Group label for each study — the same array passed to `subgroup()`.
+    x_label : str, optional
+        X-axis label. Inferred from the measure when omitted.
+    back_transform : bool, optional
+        Exponentiate the x-axis for log-scale measures (`OR`, `RR`, `PLO`, `IRR`).
+        Defaults to `True` for those measures, `False` otherwise.
+    add_overall : bool
+        Append an overall pooled summary row below all subgroup blocks. Default `True`.
+    width : int
+        Total chart width in pixels. Default 700.
+
+    Returns
+    -------
+    altair.Chart
+        An `hconcat` Altair chart suitable for notebook display or `.save()`.
+
+    Examples
+    --------
+    ```{python}
+    import pandas as pd
+    import glassdelta as gd
+
+    bcg = pd.DataFrame({
+        "author": [
+            "Aronson", "Ferguson & Simes", "Rosenthal et al",
+            "Hart & Sutherland", "Frimodt-Moller et al", "Stein & Aronson",
+            "Vandiviere et al", "TPT Madras", "Coetzee & Berjak",
+            "Rosenthal et al", "Comstock et al", "Comstock & Webster",
+            "Comstock et al",
+        ],
+        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+        "latitude": ["High", "High", "High", "High", "Low", "Low",
+                     "Low", "Low", "Low", "High", "Low", "High", "Low"],
+    })
+    es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg",
+                        labels="author")
+    m = gd.meta(es, method="REML")
+    sg = gd.subgroup(es, m, bcg["latitude"])
+    sg.forest(es, bcg["latitude"])
+    ```
+    """
+    try:
+        import altair as alt  # pyright: ignore[reportMissingImports]
+    except ImportError as exc:  # pragma: no cover
+        raise ImportError(  # pragma: no cover
+            "Altair is required for grouped_forest_plot. Install it with `pip install altair`."
+        ) from exc
+    try:
+        import pandas as pd  # pyright: ignore[reportMissingImports]
+    except ImportError as exc:  # pragma: no cover
+        raise ImportError(  # pragma: no cover
+            "pandas is required for grouped_forest_plot. Install it with `pip install pandas`."
+        ) from exc
+
+    # ── Back-transform and axis label ─────────────────────────────────────────
+
+    if back_transform is None:
+        back_transform = es.measure in _LOG_MEASURES
+    if x_label is None:
+        bt_label, raw_label = _MEASURE_LABELS.get(es.measure, ("Effect Size", "Effect Size"))
+        x_label = bt_label if back_transform else raw_label
+
+    def _bt(v: float) -> float:
+        return float(np.exp(v)) if back_transform else float(v)
+
+    k = es.k
+    group_list = [str(g) for g in groups]
+    if len(group_list) != k:
+        raise ValueError(
+            f"Length of `groups` ({len(group_list)}) must equal k ({k})."
+        )
+
+    all_labels = list(
+        es.labels if es.labels is not None else [f"Study {i + 1}" for i in range(k)]
+    )
+    conf_z = float(norm.ppf(1.0 - (1.0 - sg_result.conf_level) / 2.0))
+    level_pct = int(sg_result.conf_level * 100)
+    ref_x = 1.0 if back_transform else 0.0
+
+    group_names = sg_result.group_names
+    G = len(group_names)
+
+    # Per-group study indices, preserving original order
+    group_indices = {g: [i for i, gl in enumerate(group_list) if gl == g] for g in group_names}
+
+    def _fmt(v: float, lo: float, hi: float) -> str:
+        return f"{v:.3f} [{lo:.3f}, {hi:.3f}]"
+
+    # ── Row assignment ────────────────────────────────────────────────────────
+    # Row 0: column headers
+    # For each group: header row, study rows, subtotal row, gap row
+    # Overall summary at end (optional)
+
+    current_row = 1
+    ghdr_data: list[dict] = []
+    study_data: list[dict] = []
+    gsum_data: list[dict] = []
+    sep_y_vals: list[float] = []
+
+    for gi, g in enumerate(group_names):
+        g_result = sg_result.results[g]
+        g_indices = group_indices[g]
+        k_g = len(g_indices)
+
+        # Bold group header row (no CI or weight)
+        ghdr_data.append({"row": float(current_row), "label": g, "stat_str": "", "weight_str": ""})
+        current_row += 1
+
+        # Individual studies within the group
+        for local_i, global_i in enumerate(g_indices):
+            yi_r = float(es.yi[global_i])
+            sei_r = float(es.sei[global_i])
+            ci_lo_r = yi_r - conf_z * sei_r
+            ci_hi_r = yi_r + conf_z * sei_r
+            yi_s = _bt(yi_r)
+            ci_lo_s = _bt(ci_lo_r)
+            ci_hi_s = _bt(ci_hi_r)
+            w = float(g_result.weights[local_i])
+            study_data.append({
+                "row": float(current_row),
+                "label": all_labels[global_i],
+                "yi": yi_s,
+                "ci_low": ci_lo_s,
+                "ci_high": ci_hi_s,
+                "weight": w,
+                "stat_str": _fmt(yi_s, ci_lo_s, ci_hi_s),
+                "weight_str": f"{w:.1f}%",
+            })
+            current_row += 1
+
+        # Subtotal row (bold diamond) for this group
+        est_s = _bt(g_result.estimate)
+        ci_lo_s = _bt(g_result.ci_low)
+        ci_hi_s = _bt(g_result.ci_high)
+        gsum_data.append({
+            "row": float(current_row),
+            "label": f"Subtotal  (k = {k_g})",
+            "est": est_s,
+            "ci_low": ci_lo_s,
+            "ci_high": ci_hi_s,
+            "stat_str": _fmt(est_s, ci_lo_s, ci_hi_s),
+            "weight_str": "",
+        })
+        current_row += 1
+
+        # Gap row with separator line before next section
+        has_next = gi < G - 1 or add_overall
+        if has_next:
+            sep_y_vals.append(float(current_row))
+            current_row += 1
+
+    # Overall summary row
+    overall_data: list[dict] = []
+    if add_overall:
+        orig = sg_result.original
+        est_s = _bt(orig.estimate)
+        ci_lo_s = _bt(orig.ci_low)
+        ci_hi_s = _bt(orig.ci_high)
+        overall_data.append({
+            "row": float(current_row),
+            "label": "Overall",
+            "est": est_s,
+            "ci_low": ci_lo_s,
+            "ci_high": ci_hi_s,
+            "stat_str": _fmt(est_s, ci_lo_s, ci_hi_s),
+            "weight_str": "",
+        })
+        current_row += 1
+
+    total_rows = current_row
+
+    # ── DataFrames ────────────────────────────────────────────────────────────
+
+    ghdr_df = pd.DataFrame(ghdr_data)
+    study_df = pd.DataFrame(study_data)
+    gsum_df = pd.DataFrame(gsum_data)
+    all_sum_df = pd.concat(
+        [gsum_df] + ([pd.DataFrame(overall_data)] if overall_data else []),
+        ignore_index=True,
+    )
+
+    hdr_df = pd.DataFrame(
+        [{"row": 0.0, "label": "Study",
+          "stat_str": f"Estimate [{level_pct}% CI]", "weight_str": "Weight†"}]
+    )
+
+    # Text DataFrames: bold (header + group headers + subtotals + overall) vs regular (studies)
+    bold_text_df = pd.concat(
+        [
+            hdr_df,
+            ghdr_df,
+            all_sum_df[["row", "label", "stat_str", "weight_str"]],
+        ],
+        ignore_index=True,
+    )
+    regular_text_df = study_df[["row", "label", "stat_str", "weight_str"]].copy()
+
+    # ── X scale ───────────────────────────────────────────────────────────────
+
+    all_x_vals: list[float] = []
+    for d in study_data:
+        all_x_vals += [d["ci_low"], d["ci_high"]]
+    for d in gsum_data + overall_data:
+        all_x_vals += [d["ci_low"], d["ci_high"]]
+    all_x = np.array(all_x_vals)
+    x_range = float(all_x.max()) - float(all_x.min())
+    x_pad = max(x_range * 0.08, 1e-6)
+    x_min = float(all_x.min()) - x_pad
+    x_max = float(all_x.max()) + x_pad
+    x_scale = alt.Scale(domain=[x_min, x_max])
+
+    # ── Y scale (reversed: row 0 at top) ─────────────────────────────────────
+
+    y_top = -0.7
+    y_bot = float(total_rows) + 0.3
+    y_scale = alt.Scale(domain=[y_bot, y_top])
+
+    row_px = 22
+    height = int(total_rows * row_px)
+
+    # ── Panel widths ──────────────────────────────────────────────────────────
+
+    LABEL_W = 200
+    STATS_W = 160
+    WEIGHT_W = 65
+    PLOT_W = max(180, width - LABEL_W - STATS_W - WEIGHT_W)
+
+    # ── Helpers ───────────────────────────────────────────────────────────────
+
+    def _y(axis: Any = None) -> alt.Y:
+        return alt.Y("row:Q", scale=y_scale, axis=axis)
+
+    _y_hidden = alt.Axis(labels=False, ticks=False, domain=False, grid=False, title=None)
+    x_ax = alt.Axis(title=x_label, titleFontSize=11, labelFontSize=10, tickCount=5)
+
+    def _x(field: str) -> alt.X:
+        return alt.X(f"{field}:Q", scale=x_scale, axis=x_ax)
+
+    # ── Label panel ───────────────────────────────────────────────────────────
+    # Study labels are indented (14px to the left of bold rows) for visual hierarchy
+
+    label_regular = (
+        alt.Chart(regular_text_df)
+        .mark_text(align="right", baseline="middle", fontSize=11, color="#444")
+        .encode(x=alt.value(LABEL_W - 20), y=_y(_y_hidden), text="label:N")
+    )
+    label_bold = (
+        alt.Chart(bold_text_df)
+        .mark_text(align="right", baseline="middle", fontSize=11, fontWeight="bold", color="#222")
+        .encode(x=alt.value(LABEL_W - 6), y=_y(_y_hidden), text="label:N")
+    )
+    label_panel = alt.layer(label_regular, label_bold).properties(width=LABEL_W, height=height)
+
+    # ── Forest panel ──────────────────────────────────────────────────────────
+
+    # Individual study CI bars and weighted squares
+    ci_bars = (
+        alt.Chart(study_df)
+        .mark_rule(strokeWidth=1.5, color="#1f77b4")
+        .encode(x=_x("ci_low"), x2="ci_high:Q", y=_y(_y_hidden))
+    )
+    pts = (
+        alt.Chart(study_df)
+        .mark_point(filled=True, shape="square", color="#1f77b4")
+        .encode(
+            x=_x("yi"),
+            y=_y(_y_hidden),
+            size=alt.Size("weight:Q", scale=alt.Scale(range=[20, 200]), legend=None),
+        )
+    )
+
+    # Subtotal + overall CI bars (thicker) and diamonds
+    sum_ci_bars = (
+        alt.Chart(all_sum_df)
+        .mark_rule(strokeWidth=2, color="#1f77b4")
+        .encode(x=_x("ci_low"), x2="ci_high:Q", y=_y(_y_hidden))
+    )
+    sum_diamonds = (
+        alt.Chart(all_sum_df)
+        .mark_point(filled=True, shape="diamond", color="#1f77b4", size=140)
+        .encode(x=_x("est"), y=_y(_y_hidden))
+    )
+
+    # Null reference line
+    ref_df_g = pd.DataFrame({"x": [ref_x]})
+    ref_line = (
+        alt.Chart(ref_df_g)
+        .mark_rule(strokeDash=[4, 3], color="#999", strokeWidth=1)
+        .encode(x=alt.X("x:Q", scale=x_scale))
+    )
+
+    # Horizontal separators between subgroup blocks
+    sep_layers: list[Any] = []
+    if sep_y_vals:
+        sep_df_g = pd.DataFrame({"y": sep_y_vals})
+        sep_lines = (
+            alt.Chart(sep_df_g)
+            .mark_rule(color="#ccc", strokeWidth=0.8)
+            .encode(y=alt.Y("y:Q", scale=y_scale))
+        )
+        sep_layers = [sep_lines]
+
+    forest_panel = alt.layer(
+        ref_line, ci_bars, pts, *sep_layers, sum_ci_bars, sum_diamonds
+    ).properties(width=PLOT_W, height=height)
+
+    # ── Statistics text panel ─────────────────────────────────────────────────
+
+    stats_regular = (
+        alt.Chart(regular_text_df)
+        .mark_text(align="left", baseline="middle", fontSize=11, color="#222")
+        .encode(x=alt.value(6), y=_y(_y_hidden), text="stat_str:N")
+    )
+    stats_bold = (
+        alt.Chart(bold_text_df)
+        .mark_text(align="left", baseline="middle", fontSize=11, fontWeight="bold", color="#222")
+        .encode(x=alt.value(6), y=_y(_y_hidden), text="stat_str:N")
+    )
+    stats_panel = alt.layer(stats_regular, stats_bold).properties(width=STATS_W, height=height)
+
+    # ── Weight text panel ─────────────────────────────────────────────────────
+
+    weight_regular = (
+        alt.Chart(regular_text_df)
+        .mark_text(align="right", baseline="middle", fontSize=11, color="#555")
+        .encode(x=alt.value(WEIGHT_W - 4), y=_y(_y_hidden), text="weight_str:N")
+    )
+    weight_bold = (
+        alt.Chart(bold_text_df)
+        .mark_text(align="right", baseline="middle", fontSize=11, fontWeight="bold", color="#555")
+        .encode(x=alt.value(WEIGHT_W - 4), y=_y(_y_hidden), text="weight_str:N")
+    )
+    weight_panel = alt.layer(weight_regular, weight_bold).properties(width=WEIGHT_W, height=height)
+
+    # ── Footer ────────────────────────────────────────────────────────────────
+
+    hk_note = ", HK-adjusted" if sg_result.hartung_knapp else ""
+    footer = (
+        f"Q_between({sg_result.q_between_df}) = {sg_result.q_between:.3f}, "
+        f"p = {sg_result.q_between_pvalue:.3f}  "
+        f"(method: {sg_result.method}{hk_note})  |  "
+        f"† weight within subgroup"
+    )
+
+    return (
+        alt.hconcat(label_panel, forest_panel, stats_panel, weight_panel, spacing=0)
+        .resolve_scale(y="shared")
+        .properties(
+            title=alt.TitleParams(text=footer, anchor="start", fontSize=10, color="#666")
         )
         .configure_view(strokeWidth=0)
         .configure_axis(grid=False)
