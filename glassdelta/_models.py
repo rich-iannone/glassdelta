@@ -1909,6 +1909,10 @@ class CumulativeResult:
     ) -> Any:
         """Render a cumulative meta-analysis plot.
 
+        The 3-panel view shows the pooled estimate trend, τ², and I² as studies
+        are added. For a forest-plot-style view with per-step CI bars, use
+        `forest()` instead.
+
         Parameters
         ----------
         x_label : str, optional
@@ -1925,6 +1929,43 @@ class CumulativeResult:
         from glassdelta._render_gt import cumulative_plot
 
         return cumulative_plot(
+            self,
+            x_label=x_label,
+            back_transform=back_transform,
+            width=width,
+        )
+
+    def forest(
+        self,
+        *,
+        x_label: str | None = None,
+        back_transform: bool | None = None,
+        width: int = 700,
+    ) -> Any:
+        """Render a forest-style cumulative meta-analysis plot.
+
+        Each row shows the pooled estimate after adding the study named in that
+        row, with CI bars and diamonds in a 4-panel layout (label | forest |
+        statistics | k). For the 3-panel trend view (CI trend + τ² + I²), use
+        `plot()` instead.
+
+        Parameters
+        ----------
+        x_label : str, optional
+            X-axis label. Inferred from the measure when omitted.
+        back_transform : bool, optional
+            Exponentiate the axis for log-scale measures (`OR`, `RR`, `PLO`, `IRR`).
+            Defaults to `True` for those measures, `False` otherwise.
+        width : int
+            Total chart width in pixels. Default 700.
+
+        Returns
+        -------
+        altair.HConcatChart
+        """
+        from glassdelta._render_gt import cumulative_forest_plot
+
+        return cumulative_forest_plot(
             self,
             x_label=x_label,
             back_transform=back_transform,

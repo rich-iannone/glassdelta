@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "baujat_plot",
+    "cumulative_forest_plot",
     "cumulative_plot",
     "forest_plot",
     "funnel_plot",
@@ -1227,13 +1228,9 @@ def grouped_forest_plot(
     k = es.k
     group_list = [str(g) for g in groups]
     if len(group_list) != k:
-        raise ValueError(
-            f"Length of `groups` ({len(group_list)}) must equal k ({k})."
-        )
+        raise ValueError(f"Length of `groups` ({len(group_list)}) must equal k ({k}).")
 
-    all_labels = list(
-        es.labels if es.labels is not None else [f"Study {i + 1}" for i in range(k)]
-    )
+    all_labels = list(es.labels if es.labels is not None else [f"Study {i + 1}" for i in range(k)])
     conf_z = float(norm.ppf(1.0 - (1.0 - sg_result.conf_level) / 2.0))
     level_pct = int(sg_result.conf_level * 100)
     ref_x = 1.0 if back_transform else 0.0
@@ -1277,31 +1274,35 @@ def grouped_forest_plot(
             ci_lo_s = _bt(ci_lo_r)
             ci_hi_s = _bt(ci_hi_r)
             w = float(g_result.weights[local_i])
-            study_data.append({
-                "row": float(current_row),
-                "label": all_labels[global_i],
-                "yi": yi_s,
-                "ci_low": ci_lo_s,
-                "ci_high": ci_hi_s,
-                "weight": w,
-                "stat_str": _fmt(yi_s, ci_lo_s, ci_hi_s),
-                "weight_str": f"{w:.1f}%",
-            })
+            study_data.append(
+                {
+                    "row": float(current_row),
+                    "label": all_labels[global_i],
+                    "yi": yi_s,
+                    "ci_low": ci_lo_s,
+                    "ci_high": ci_hi_s,
+                    "weight": w,
+                    "stat_str": _fmt(yi_s, ci_lo_s, ci_hi_s),
+                    "weight_str": f"{w:.1f}%",
+                }
+            )
             current_row += 1
 
         # Subtotal row (bold diamond) for this group
         est_s = _bt(g_result.estimate)
         ci_lo_s = _bt(g_result.ci_low)
         ci_hi_s = _bt(g_result.ci_high)
-        gsum_data.append({
-            "row": float(current_row),
-            "label": f"Subtotal  (k = {k_g})",
-            "est": est_s,
-            "ci_low": ci_lo_s,
-            "ci_high": ci_hi_s,
-            "stat_str": _fmt(est_s, ci_lo_s, ci_hi_s),
-            "weight_str": "",
-        })
+        gsum_data.append(
+            {
+                "row": float(current_row),
+                "label": f"Subtotal  (k = {k_g})",
+                "est": est_s,
+                "ci_low": ci_lo_s,
+                "ci_high": ci_hi_s,
+                "stat_str": _fmt(est_s, ci_lo_s, ci_hi_s),
+                "weight_str": "",
+            }
+        )
         current_row += 1
 
         # Gap row with separator line before next section
@@ -1317,15 +1318,17 @@ def grouped_forest_plot(
         est_s = _bt(orig.estimate)
         ci_lo_s = _bt(orig.ci_low)
         ci_hi_s = _bt(orig.ci_high)
-        overall_data.append({
-            "row": float(current_row),
-            "label": "Overall",
-            "est": est_s,
-            "ci_low": ci_lo_s,
-            "ci_high": ci_hi_s,
-            "stat_str": _fmt(est_s, ci_lo_s, ci_hi_s),
-            "weight_str": "",
-        })
+        overall_data.append(
+            {
+                "row": float(current_row),
+                "label": "Overall",
+                "est": est_s,
+                "ci_low": ci_lo_s,
+                "ci_high": ci_hi_s,
+                "stat_str": _fmt(est_s, ci_lo_s, ci_hi_s),
+                "weight_str": "",
+            }
+        )
         current_row += 1
 
     total_rows = current_row
@@ -1341,8 +1344,14 @@ def grouped_forest_plot(
     )
 
     hdr_df = pd.DataFrame(
-        [{"row": 0.0, "label": "Study",
-          "stat_str": f"Estimate [{level_pct}% CI]", "weight_str": "Weight†"}]
+        [
+            {
+                "row": 0.0,
+                "label": "Study",
+                "stat_str": f"Estimate [{level_pct}% CI]",
+                "weight_str": "Weight†",
+            }
+        ]
     )
 
     # Text DataFrames: bold (header + group headers + subtotals + overall) vs regular (studies)
@@ -1506,9 +1515,7 @@ def grouped_forest_plot(
     return (
         alt.hconcat(label_panel, forest_panel, stats_panel, weight_panel, spacing=0)
         .resolve_scale(y="shared")
-        .properties(
-            title=alt.TitleParams(text=footer, anchor="start", fontSize=10, color="#666")
-        )
+        .properties(title=alt.TitleParams(text=footer, anchor="start", fontSize=10, color="#666"))
         .configure_view(strokeWidth=0)
         .configure_axis(grid=False)
     )
@@ -1763,6 +1770,282 @@ def cumulative_plot(
     return chart
 
 
+# ── Cumulative forest plot ────────────────────────────────────────────────────
+
+
+def cumulative_forest_plot(
+    result: CumulativeResult,
+    *,
+    x_label: str | None = None,
+    back_transform: bool | None = None,
+    width: int = 700,
+) -> Any:
+    """Render a forest-style cumulative meta-analysis plot.
+
+    Each row shows the pooled estimate after adding the study named in that row,
+    in the same 4-panel layout as `forest_plot` (label | forest | statistics | k).
+    The final row corresponds to the full-data estimate. An orange dashed vertical
+    line marks the full-data reference estimate.
+
+    Parameters
+    ----------
+    result : CumulativeResult
+        Output of `cumulative()`.
+    x_label : str, optional
+        X-axis label. Inferred from measure when omitted.
+    back_transform : bool, optional
+        Exponentiate the axis for log-scale measures (`OR`, `RR`, `PLO`, `IRR`).
+        Defaults to `True` for those measures, `False` otherwise.
+    width : int
+        Total chart width in pixels. Default 700.
+
+    Returns
+    -------
+    altair.HConcatChart
+
+    Examples
+    --------
+    Draw a cumulative forest plot for BCG-trial log odds ratios:
+
+    ```{python}
+    import pandas as pd
+    import glassdelta as gd
+
+    bcg = pd.DataFrame({
+        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+    })
+    es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+    m = gd.meta(es, method="REML")
+    m_cum = gd.cumulative(es, m)
+    m_cum.forest()
+    ```
+    """
+    try:
+        import altair as alt  # pyright: ignore[reportMissingImports]
+    except ImportError as exc:  # pragma: no cover
+        raise ImportError(  # pragma: no cover
+            "Altair is required for cumulative_forest_plot. Install it with `pip install altair`."
+        ) from exc
+
+    try:
+        import pandas as pd  # pyright: ignore[reportMissingImports]
+    except ImportError as exc:  # pragma: no cover
+        raise ImportError(  # pragma: no cover
+            "pandas is required for cumulative_forest_plot. Install it with `pip install pandas`."
+        ) from exc
+
+    # ── Back-transform and axis label ─────────────────────────────────────────
+
+    measure = result.measure
+    do_bt = (measure in _LOG_MEASURES) if back_transform is None else back_transform
+
+    if x_label is None:
+        bt_label, raw_label = _MEASURE_LABELS.get(measure, ("Effect Size", "Effect Size"))
+        x_label = bt_label if do_bt else raw_label
+
+    level_pct = int(result.conf_level * 100)
+    k = result.k
+
+    def _fmt(v: float, lo: float, hi: float) -> str:
+        return f"{v:.3f} [{lo:.3f}, {hi:.3f}]"
+
+    # ── Build data rows ───────────────────────────────────────────────────────
+
+    all_data_rows: list[dict] = []
+    valid_rows: list[dict] = []
+    nan_rows: list[dict] = []
+
+    for i in range(k):
+        row_num = float(i + 1)
+        est_raw = result.estimates[i]
+        lo_raw = result.ci_lows[i]
+        hi_raw = result.ci_highs[i]
+        lbl = result.labels[i]
+        k_step = i + 1
+
+        if np.isnan(est_raw):
+            r: dict = {
+                "row": row_num,
+                "label": lbl,
+                "k_str": f"k = {k_step}",
+                "stat_str": "—",  # em dash
+            }
+            nan_rows.append(r)
+            all_data_rows.append(r)
+        else:
+            est_plot = float(np.exp(est_raw)) if do_bt else float(est_raw)
+            lo_plot = float(np.exp(lo_raw)) if do_bt else float(lo_raw)
+            hi_plot = float(np.exp(hi_raw)) if do_bt else float(hi_raw)
+            r = {
+                "row": row_num,
+                "label": lbl,
+                "k_str": f"k = {k_step}",
+                "stat_str": _fmt(est_plot, lo_plot, hi_plot),
+                "est": est_plot,
+                "ci_low": lo_plot,
+                "ci_high": hi_plot,
+            }
+            valid_rows.append(r)
+            all_data_rows.append(r)
+
+    # Header row (row 0)
+    hdr_row = {
+        "row": 0.0,
+        "label": "Study added",
+        "k_str": "k",
+        "stat_str": f"Cumulative estimate [{level_pct}% CI]",
+    }
+
+    # DataFrames for text panels
+    hdr_df = pd.DataFrame([hdr_row])
+    all_data_df = pd.DataFrame(all_data_rows)
+
+    # Valid-only DataFrame for forest marks
+    valid_df = (
+        pd.DataFrame(valid_rows)
+        if valid_rows
+        else pd.DataFrame(columns=["row", "label", "est", "ci_low", "ci_high", "stat_str", "k_str"])
+    )
+
+    # ── Reference line (full-data estimate) ───────────────────────────────────
+
+    orig_est_raw = result.original.estimate
+    ref_val = float(np.exp(orig_est_raw)) if do_bt else float(orig_est_raw)
+    ref_df = pd.DataFrame({"x": [ref_val]})
+
+    # ── X scale ───────────────────────────────────────────────────────────────
+
+    if valid_rows:
+        all_x_vals = [r["ci_low"] for r in valid_rows] + [r["ci_high"] for r in valid_rows]
+        all_x = np.array(all_x_vals, dtype=float)
+        x_range = float(all_x.max()) - float(all_x.min())
+        x_pad = max(x_range * 0.08, 1e-6)
+        x_min = float(all_x.min()) - x_pad
+        x_max = float(all_x.max()) + x_pad
+    else:
+        x_min, x_max = ref_val - 1.0, ref_val + 1.0
+    x_scale = alt.Scale(domain=[x_min, x_max])
+
+    # ── Y scale (reversed: row 0 at top) ─────────────────────────────────────
+
+    y_top = -0.7
+    y_bot = float(k) + 0.7
+    y_scale = alt.Scale(domain=[y_bot, y_top])
+
+    row_px = 22
+    height = int((k + 1.5) * row_px)
+
+    # ── Panel widths ──────────────────────────────────────────────────────────
+
+    LABEL_W = 200
+    STATS_W = 175
+    K_W = 55
+    PLOT_W = max(180, width - LABEL_W - STATS_W - K_W)
+
+    # ── Helpers ───────────────────────────────────────────────────────────────
+
+    def _y(axis: Any = None) -> alt.Y:
+        return alt.Y("row:Q", scale=y_scale, axis=axis)
+
+    _y_hidden = alt.Axis(labels=False, ticks=False, domain=False, grid=False, title=None)
+    x_ax = alt.Axis(title=x_label, titleFontSize=11, labelFontSize=10, tickCount=5)
+
+    def _x(field: str) -> alt.X:
+        return alt.X(f"{field}:Q", scale=x_scale, axis=x_ax)
+
+    # ── Label panel ───────────────────────────────────────────────────────────
+
+    label_regular = (
+        alt.Chart(all_data_df)
+        .mark_text(align="right", baseline="middle", fontSize=11, color="#222")
+        .encode(x=alt.value(LABEL_W - 6), y=_y(_y_hidden), text="label:N")
+    )
+    label_bold = (
+        alt.Chart(hdr_df)
+        .mark_text(align="right", baseline="middle", fontSize=11, fontWeight="bold", color="#222")
+        .encode(x=alt.value(LABEL_W - 6), y=_y(), text="label:N")
+    )
+    label_panel = alt.layer(label_regular, label_bold).properties(width=LABEL_W, height=height)
+
+    # ── Forest panel ──────────────────────────────────────────────────────────
+
+    ref_line = (
+        alt.Chart(ref_df)
+        .mark_rule(strokeDash=[4, 3], color="#e07020", strokeWidth=1.5)
+        .encode(x=alt.X("x:Q", scale=x_scale))
+    )
+
+    forest_layers: list[Any] = [ref_line]
+
+    if valid_rows:
+        ci_bars = (
+            alt.Chart(valid_df)
+            .mark_rule(strokeWidth=1.5, color="#1f77b4")
+            .encode(x=_x("ci_low"), x2="ci_high:Q", y=_y(_y_hidden))
+        )
+        pts = (
+            alt.Chart(valid_df)
+            .mark_point(filled=True, shape="diamond", color="#1f77b4", size=60)
+            .encode(x=_x("est"), y=_y(_y_hidden))
+        )
+        forest_layers += [ci_bars, pts]
+
+    forest_panel = alt.layer(*forest_layers).properties(width=PLOT_W, height=height)
+
+    # ── Statistics text panel ─────────────────────────────────────────────────
+
+    stats_regular = (
+        alt.Chart(all_data_df)
+        .mark_text(align="left", baseline="middle", fontSize=11, color="#222")
+        .encode(x=alt.value(6), y=_y(_y_hidden), text="stat_str:N")
+    )
+    stats_bold = (
+        alt.Chart(hdr_df)
+        .mark_text(align="left", baseline="middle", fontSize=11, fontWeight="bold", color="#222")
+        .encode(x=alt.value(6), y=_y(), text="stat_str:N")
+    )
+    stats_panel = alt.layer(stats_regular, stats_bold).properties(width=STATS_W, height=height)
+
+    # ── k column panel ────────────────────────────────────────────────────────
+
+    k_regular = (
+        alt.Chart(all_data_df)
+        .mark_text(align="right", baseline="middle", fontSize=11, color="#555")
+        .encode(x=alt.value(K_W - 4), y=_y(_y_hidden), text="k_str:N")
+    )
+    k_bold = (
+        alt.Chart(hdr_df)
+        .mark_text(align="right", baseline="middle", fontSize=11, fontWeight="bold", color="#555")
+        .encode(x=alt.value(K_W - 4), y=_y(), text="k_str:N")
+    )
+    k_panel = alt.layer(k_regular, k_bold).properties(width=K_W, height=height)
+
+    # ── Footer ────────────────────────────────────────────────────────────────
+
+    hk_note = ", HK-adjusted" if result.hartung_knapp else ""
+    footer = f"Cumulative meta-analysis: {result.method}, k = {result.k}, {level_pct}% CI{hk_note}"
+
+    chart = (
+        alt.hconcat(label_panel, forest_panel, stats_panel, k_panel, spacing=0)
+        .resolve_scale(y="shared")
+        .properties(
+            title=alt.TitleParams(
+                text=footer,
+                anchor="start",
+                fontSize=10,
+                color="#666",
+            )
+        )
+        .configure_view(strokeWidth=0)
+        .configure_axis(grid=False)
+    )
+
+    return chart
+
+
 # ── Trim-and-fill funnel plot ─────────────────────────────────────────────────
 
 
@@ -1793,6 +2076,13 @@ def trimfill_plot(
     -------
     altair.Chart
     """
+    try:
+        import pandas as pd  # pyright: ignore[reportMissingImports]
+    except ImportError as exc:  # pragma: no cover
+        raise ImportError(  # pragma: no cover
+            "pandas is required for trimfill_plot. Install it with `pip install pandas`."
+        ) from exc
+
     import altair as alt
 
     measure = result.measure
@@ -1831,20 +2121,94 @@ def trimfill_plot(
     all_rows = obs_rows + fill_rows
 
     # Reference values
-    orig_est = result.original.estimate
+    orig_est_raw = result.original.estimate
     adj_est = result.adjusted.estimate
-    x_orig = float(np.exp(orig_est) if do_bt else orig_est)
+    x_orig = float(np.exp(orig_est_raw) if do_bt else orig_est_raw)
     x_adj = float(np.exp(adj_est) if do_bt else adj_est)
+
+    # ── Funnel boundary lines centered on the original estimate ───────────────
+
+    max_se = float(sei_obs.max()) * 1.05
+    n_pts = 60
+    se_vals = np.linspace(0.0, max_se, n_pts)
+
+    if do_bt:
+        funnel_lo = np.exp(orig_est_raw - 1.96 * se_vals)
+        funnel_hi = np.exp(orig_est_raw + 1.96 * se_vals)
+    else:
+        funnel_lo = orig_est_raw - 1.96 * se_vals
+        funnel_hi = orig_est_raw + 1.96 * se_vals
+
+    funnel_df = pd.DataFrame(
+        {
+            "se": np.concatenate([se_vals, se_vals[::-1]]),
+            "x": np.concatenate([funnel_hi, funnel_lo[::-1]]),
+        }
+    )
+    funnel_lo_df = pd.DataFrame({"se": se_vals, "x": funnel_lo})
+    funnel_hi_df = pd.DataFrame({"se": se_vals, "x": funnel_hi})
+
+    # ── Scales ────────────────────────────────────────────────────────────────
+
+    all_x_vals = [r["x"] for r in all_rows] + [float(funnel_lo.min()), float(funnel_hi.max())]
+    all_x = np.array(all_x_vals, dtype=float)
+    x_range = float(all_x.max()) - float(all_x.min())
+    x_pad = max(x_range * 0.06, 1e-6)
+    x_min = float(all_x.min()) - x_pad
+    x_max = float(all_x.max()) + x_pad
+    x_scale = alt.Scale(domain=[x_min, x_max])
+    y_scale = alt.Scale(reverse=True, zero=True, domain=[0, max_se])
+
+    x_ax = alt.Axis(title=x_label, titleFontSize=11, labelFontSize=10)
+    y_ax = alt.Axis(title="Standard Error", titleFontSize=11, labelFontSize=10)
+
+    # ── Funnel layers ─────────────────────────────────────────────────────────
+
+    funnel_area = (
+        alt.Chart(funnel_df)
+        .mark_area(opacity=0.08, color="#1f77b4")
+        .encode(
+            x=alt.X("x:Q", scale=x_scale, axis=x_ax),
+            y=alt.Y("se:Q", scale=y_scale, axis=y_ax),
+        )
+    )
+    funnel_border_lo = (
+        alt.Chart(funnel_lo_df)
+        .mark_line(strokeDash=[4, 3], color="#1f77b4", strokeWidth=1, opacity=0.5)
+        .encode(
+            x=alt.X("x:Q", scale=x_scale),
+            y=alt.Y("se:Q", scale=y_scale),
+        )
+    )
+    funnel_border_hi = (
+        alt.Chart(funnel_hi_df)
+        .mark_line(strokeDash=[4, 3], color="#1f77b4", strokeWidth=1, opacity=0.5)
+        .encode(
+            x=alt.X("x:Q", scale=x_scale),
+            y=alt.Y("se:Q", scale=y_scale),
+        )
+    )
+
+    # ── Reference lines ───────────────────────────────────────────────────────
+
+    orig_line = (
+        alt.Chart(alt.Data(values=[{"x": x_orig}]))
+        .mark_rule(color="#333", strokeWidth=1.5)
+        .encode(x=alt.X("x:Q", scale=x_scale))
+    )
+    adj_line = (
+        alt.Chart(alt.Data(values=[{"x": x_adj}]))
+        .mark_rule(color="orange", strokeWidth=1.5, strokeDash=[4, 3])
+        .encode(x=alt.X("x:Q", scale=x_scale))
+    )
+
+    # ── Study points ──────────────────────────────────────────────────────────
 
     base = alt.Chart(alt.Data(values=all_rows))
 
     points = base.mark_point(filled=True, size=60).encode(
-        x=alt.X("x:Q", title=x_label, scale=alt.Scale(zero=False)),
-        y=alt.Y(
-            "sei:Q",
-            title="Standard Error",
-            scale=alt.Scale(reverse=True, zero=True),
-        ),
+        x=alt.X("x:Q", title=x_label, scale=x_scale),
+        y=alt.Y("sei:Q", title="Standard Error", scale=y_scale),
         color=alt.Color(
             "type:N",
             scale=alt.Scale(domain=["Observed", "Imputed"], range=["#1e6091", "#c0392b"]),
@@ -1861,17 +2225,6 @@ def trimfill_plot(
         ],
     )
 
-    orig_line = (
-        alt.Chart(alt.Data(values=[{"x": x_orig}]))
-        .mark_rule(color="#333", strokeWidth=1.5)
-        .encode(x=alt.X("x:Q"))
-    )
-    adj_line = (
-        alt.Chart(alt.Data(values=[{"x": x_adj}]))
-        .mark_rule(color="orange", strokeWidth=1.5, strokeDash=[4, 3])
-        .encode(x=alt.X("x:Q"))
-    )
-
     level_pct = int(result.conf_level * 100)
     footer_parts = [
         f"Trim-and-fill ({result.estimator}, side={result.side!r}): k0={result.k0} imputed studies",
@@ -1883,7 +2236,7 @@ def trimfill_plot(
     footer = "  |  ".join(footer_parts)
 
     chart = (
-        (orig_line + adj_line + points)
+        (funnel_area + funnel_border_lo + funnel_border_hi + orig_line + adj_line + points)
         .properties(
             width=width,
             title=alt.TitleParams(
