@@ -1100,6 +1100,41 @@ class LooResult:
             width=width if width is not None else self._width_hint,
         )
 
+    def forest(
+        self,
+        *,
+        x_label: str | None = None,
+        back_transform: bool | None = None,
+        width: int | None = None,
+    ) -> Any:
+        """Render a leave-one-out sensitivity analysis as a forest plot.
+
+        Like `plot()` but adds a header row and a Δ column showing the signed
+        change in each LOO estimate relative to the full-data pooled estimate.
+
+        Parameters
+        ----------
+        x_label : str, optional
+            X-axis label. Inferred from the measure when omitted.
+        back_transform : bool, optional
+            Exponentiate the x-axis for log-scale measures (`OR`, `RR`,
+            `PLO`, `IRR`). Defaults to `True` for those measures.
+        width : int, optional
+            Total chart width in pixels. Defaults to 700.
+
+        Returns
+        -------
+        altair.Chart
+        """
+        from glassdelta._render_gt import loo_forest_plot
+
+        return loo_forest_plot(
+            self,
+            x_label=x_label,
+            back_transform=back_transform,
+            width=width if width is not None else 700,
+        )
+
     def __repr__(self) -> str:
         level_pct = int(self.conf_level * 100)
         header = f"LooResult(method={self.method!r}, k={self.k}, {level_pct}% CI)\n"
