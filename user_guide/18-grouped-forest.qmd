@@ -99,11 +99,7 @@ vi = rng.uniform(0.01, 0.04, size=k)
 groups_3 = ["Drug A"] * 4 + ["Drug B"] * 4 + ["Placebo"] * 4
 labels_3 = [f"{g[:1]}{i+1}" for i, g in enumerate(groups_3)]
 
-es3 = gd.effect_size(
-    pd.DataFrame({"yi": yi, "vi": vi}),
-    measure="SMD", yi="yi", vi="vi",
-    labels=labels_3,
-)
+es3 = gd.EffectSizeResult(yi=yi, vi=vi, measure="SMD", labels=labels_3)
 m3 = gd.meta(es3, method="REML")
 sg3 = gd.subgroup(es3, m3, groups_3)
 sg3.forest(es3, groups_3)
