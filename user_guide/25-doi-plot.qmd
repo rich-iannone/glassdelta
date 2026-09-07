@@ -1,0 +1,100 @@
+---
+title: Doi plot
+guide-section: "Visualization"
+---
+
+```{python}
+#| echo: false
+#| output: false
+import great_docs as gd
+
+gd.enable_tbl_preview(n_head=8, n_tail=3)
+```
+
+The Doi plot is a publication-bias diagnostic that places each study on a
+scatter using the effect size on the x-axis and the absolute normal quantile
+of its rank (|Φ⁻¹(rank / (k + 1))|) on the y-axis. Under no publication
+bias the cloud of points is roughly symmetric around the pooled estimate
+(shown as an orange dashed line). Asymmetry is quantified by the LFK index,
+which compares the precision-weighted mean of the quantiles for studies below
+and above the pooled estimate.
+
+```{python}
+import pandas as pd
+import glassdelta as gd
+
+bcg = pd.DataFrame({
+    "author": [
+        "Aronson", "Ferguson & Simes", "Rosenthal et al",
+        "Hart & Sutherland", "Frimodt-Moller et al", "Stein & Aronson",
+        "Vandiviere et al", "TPT Madras", "Coetzee & Berjak",
+        "Rosenthal et al", "Comstock et al", "Comstock & Webster",
+        "Comstock et al",
+    ],
+    "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+    "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+    "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+    "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+})
+
+es = gd.effect_size(
+    bcg, measure="OR",
+    ai="tpos", bi="tneg", ci="cpos", di="cneg",
+    labels="author",
+)
+m = gd.meta(es, method="REML")
+```
+
+## Computing Doi statistics
+
+Pass the effect-size result and the pooled model to `gd.doi()`:
+
+```{python}
+d = gd.doi(es, m)
+d
+```
+
+The returned `DoiResult` records each study's sorted effect size, its |normal
+quantile|, and the LFK index with a verbal interpretation.
+
+## Drawing the plot
+
+Call `d.plot()`:
+
+```{python}
+d.plot()
+```
+
+Point area is proportional to precision (inverse sampling variance), so
+larger, more precise studies appear as bigger circles.
+
+## Interpreting the LFK index
+
+| |LFK| value | Interpretation |
+|-------------|----------------|
+| < 1 | No asymmetry |
+| 1 – 2 | Minor asymmetry |
+| ≥ 2 | Major asymmetry |
+
+The LFK index is printed in the chart footer and accessible as `d.lfk`; the
+verbal label is `d.lfk_interpretation`.
+
+## Reading the plot
+
+- **x-axis** — effect size (back-transformed to the OR scale for log-scale
+  measures by default).
+- **y-axis** — |normal quantile| of the rank. Studies with the median rank
+  plot at the top (highest quantile); the most extreme ranks approach zero.
+- **Orange dashed line** — pooled estimate. A symmetric cloud on both sides
+  indicates no meaningful publication bias.
+- **Point size** — proportional to precision; larger studies dominate the LFK
+  calculation.
+
+## Standalone function
+
+`d.plot()` delegates to `gd.doi_plot(d)`, which accepts the same keyword
+arguments:
+
+```{python}
+gd.doi_plot(d, width=550, height=420)
+```
