@@ -1,4 +1,4 @@
-"""Tests for loo() and loo_plot() (glassdelta._models / glassdelta._render_gt)."""
+"""Tests for loo(), loo_plot(), and loo_forest_plot() (glassdelta._models / glassdelta._render_gt)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import pytest
 
 from glassdelta._effect_sizes import EffectSizeResult
 from glassdelta._models import LooResult, loo, meta
-from glassdelta._render_gt import loo_plot
+from glassdelta._render_gt import loo_forest_plot, loo_plot
 
 # ── Shared fixture ────────────────────────────────────────────────────────────
 
@@ -204,3 +204,132 @@ class TestLooPlot:
         spec_str = str(loo_plot(r).to_dict())
         for lbl in lbls:
             assert lbl in spec_str
+
+
+# ── loo_forest_plot() ─────────────────────────────────────────────────────────
+
+
+class TestLooForestPlot:
+    def test_returns_hconcat_chart(self) -> None:
+        alt = pytest.importorskip("altair")
+        r = loo(_es(), _result())
+        chart = loo_forest_plot(r)
+        assert isinstance(chart, alt.HConcatChart)
+
+    def test_forest_method_on_loo_result(self) -> None:
+        pytest.importorskip("altair")
+        r = loo(_es(), _result())
+        chart = r.forest()
+        assert chart is not None
+
+    def test_chart_has_four_panels(self) -> None:
+        pytest.importorskip("altair")
+        r = loo(_es(), _result())
+        spec = loo_forest_plot(r).to_dict()
+        assert len(spec["hconcat"]) == 4
+
+    def test_header_row_excluded_study(self) -> None:
+        pytest.importorskip("altair")
+        r = loo(_es(), _result())
+        spec_str = str(loo_forest_plot(r).to_dict())
+        assert "Excluded study" in spec_str
+
+    def test_header_row_estimate_ci(self) -> None:
+        pytest.importorskip("altair")
+        r = loo(_es(), _result())
+        spec_str = str(loo_forest_plot(r).to_dict())
+        assert "Estimate [95% CI]" in spec_str
+
+    def test_delta_column_header(self) -> None:
+        pytest.importorskip("altair")
+        r = loo(_es(), _result())
+        spec_str = str(loo_forest_plot(r).to_dict())
+        assert "Δ" in spec_str  # Δ
+
+    def test_delta_values_signed(self) -> None:
+        pytest.importorskip("altair")
+        r = loo(_es(), _result())
+        spec_str = str(loo_forest_plot(r).to_dict())
+        assert "+" in spec_str or "−" in spec_str
+
+    def test_footer_has_orange_line_note(self) -> None:
+        pytest.importorskip("altair")
+        r = loo(_es(), _result())
+        spec_str = str(loo_forest_plot(r).to_dict())
+        assert "orange line" in spec_str
+
+    def test_footer_has_delta_note(self) -> None:
+        pytest.importorskip("altair")
+        r = loo(_es(), _result())
+        spec_str = str(loo_forest_plot(r).to_dict())
+        assert "change in estimate" in spec_str
+
+    def test_back_transform_default_or(self) -> None:
+        pytest.importorskip("altair")
+        es_or = EffectSizeResult(yi=YI.copy(), vi=VI.copy(), measure="OR")
+        r = loo(es_or, meta(es_or))
+        spec_str = str(loo_forest_plot(r).to_dict())
+        assert "Odds Ratio" in spec_str
+
+    def test_back_transform_false_or(self) -> None:
+        pytest.importorskip("altair")
+        es_or = EffectSizeResult(yi=YI.copy(), vi=VI.copy(), measure="OR")
+        r = loo(es_or, meta(es_or))
+        spec_str = str(loo_forest_plot(r, back_transform=False).to_dict())
+        assert "Log Odds Ratio" in spec_str
+
+    def test_log_scale_note_in_footer_when_back_transform(self) -> None:
+        pytest.importorskip("altair")
+        es_or = EffectSizeResult(yi=YI.copy(), vi=VI.copy(), measure="OR")
+        r = loo(es_or, meta(es_or))
+        spec_str = str(loo_forest_plot(r).to_dict())
+        assert "log scale" in spec_str
+
+    def test_no_log_scale_note_for_smd(self) -> None:
+        pytest.importorskip("altair")
+        r = loo(_es(), _result())
+        spec_str = str(loo_forest_plot(r).to_dict())
+        assert "log scale" not in spec_str
+
+    def test_custom_x_label(self) -> None:
+        pytest.importorskip("altair")
+        r = loo(_es(), _result())
+        spec_str = str(loo_forest_plot(r, x_label="Custom label").to_dict())
+        assert "Custom label" in spec_str
+
+    def test_custom_width_accepted(self) -> None:
+        pytest.importorskip("altair")
+        r = loo(_es(), _result())
+        chart = loo_forest_plot(r, width=900)
+        assert chart is not None
+
+    def test_hk_note_in_footer(self) -> None:
+        pytest.importorskip("altair")
+        m = meta(_es(), hartung_knapp=True)
+        r = loo(_es(), m)
+        spec_str = str(loo_forest_plot(r).to_dict())
+        assert "HK-adjusted" in spec_str
+
+    def test_study_labels_appear(self) -> None:
+        pytest.importorskip("altair")
+        lbls = ["Alpha", "Beta", "Gamma", "Delta", "Epsilon"]
+        es = EffectSizeResult(yi=YI.copy(), vi=VI.copy(), measure="SMD", labels=lbls)
+        r = loo(es, meta(es))
+        spec_str = str(loo_forest_plot(r).to_dict())
+        for lbl in lbls:
+            assert lbl in spec_str
+
+    def test_accessible_from_top_level(self) -> None:
+        pytest.importorskip("altair")
+        import glassdelta as gd
+
+        r = loo(_es(), _result())
+        chart = gd.loo_forest_plot(r)
+        assert chart is not None
+
+    def test_80_pct_ci_level_in_header(self) -> None:
+        pytest.importorskip("altair")
+        m = meta(_es(), conf_level=0.80)
+        r = loo(_es(), m)
+        spec_str = str(loo_forest_plot(r).to_dict())
+        assert "80% CI" in spec_str
