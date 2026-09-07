@@ -27,7 +27,7 @@ from glassdelta._models import (
     subgroup,
     trimfill,
 )
-from glassdelta._render_gt import cumulative_forest_plot, grouped_forest_plot
+from glassdelta._render_gt import cumulative_forest_plot, grouped_forest_plot, loo_forest_plot
 
 try:
     __version__ = version("glassdelta")
@@ -53,6 +53,7 @@ __all__ = [
     "effect_size",
     "egger_test",
     "grouped_forest_plot",
+    "loo_forest_plot",
     "influence",
     "loo",
     "meta",
