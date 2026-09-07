@@ -23,6 +23,7 @@ nav_icons:
     "Installation": download
     "Quick start": rocket
     "Effect sizes": sigma
+    "Risk difference, raw proportion, and incidence rate": percent
     "Pooling models": layers
     "Forest plots": chart-gantt
     "Grouped forest plot": layout-list
@@ -39,6 +40,7 @@ nav_icons:
     "Prediction intervals": expand
     "Confidence interval for τ²": sigma
     "Confidence interval for I²": percent
+    "LOO forest plot": git-compare
     "Publication bias": search
     "Glossary": book-open
 
@@ -85,6 +87,7 @@ reference:
       Leave-one-out re-fitting to identify influential studies.
     contents:
       - loo
+      - loo_forest_plot
       - name: LooResult
         members: true
 
