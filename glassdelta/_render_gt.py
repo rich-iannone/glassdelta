@@ -16,6 +16,8 @@ if TYPE_CHECKING:
     from glassdelta._models import (
         BaujatResult,
         CumulativeResult,
+        DoiResult,
+        GoshResult,
         InfluenceResult,
         LooResult,
         MetaRegResult,
@@ -28,8 +30,10 @@ __all__ = [
     "baujat_plot",
     "cumulative_forest_plot",
     "cumulative_plot",
+    "doi_plot",
     "forest_plot",
     "funnel_plot",
+    "gosh_plot",
     "grouped_forest_plot",
     "influence_plot",
     "labbe_plot",
@@ -3111,6 +3115,274 @@ def labbe_plot(
                 fontSize=10,
                 color="#666",
             ),
+        )
+        .configure_view(strokeWidth=0)
+        .configure_axis(grid=False)
+    )
+
+
+def doi_plot(
+    doi_result: DoiResult,
+    *,
+    x_label: str | None = None,
+    back_transform: bool | None = None,
+    width: int = 500,
+    height: int = 400,
+) -> Any:
+    """Render a Doi plot for publication-bias assessment.
+
+    Studies are plotted at (effect size, |normal quantile of rank|). The
+    vertical orange dashed line marks the pooled estimate. Under no
+    publication bias the plot is symmetric; asymmetry is quantified by the
+    LFK index shown in the footer.
+
+    Parameters
+    ----------
+    doi_result : DoiResult
+        Output of `doi()`.
+    x_label : str, optional
+        X-axis label. Inferred from the measure when omitted.
+    back_transform : bool, optional
+        Exponentiate the x-axis for log-scale measures.
+    width : int
+        Chart width in pixels. Default 500.
+    height : int
+        Chart height in pixels. Default 400.
+
+    Returns
+    -------
+    altair.Chart
+
+    Examples
+    --------
+    ```{python}
+    import pandas as pd
+    import glassdelta as gd
+
+    bcg = pd.DataFrame({
+        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+    })
+    es = gd.effect_size(
+        bcg, measure="OR",
+        ai="tpos", bi="tneg", ci="cpos", di="cneg",
+        labels="author",
+    )
+    m = gd.meta(es)
+    d = gd.doi(es, m)
+    d.plot()
+    ```
+    """
+    try:
+        import altair as alt
+    except ImportError as exc:
+        raise ImportError("Altair is required for doi_plot.") from exc
+    try:
+        import pandas as pd
+    except ImportError as exc:
+        raise ImportError("pandas is required for doi_plot.") from exc
+
+    if back_transform is None:
+        back_transform = doi_result.measure in _LOG_MEASURES
+
+    if x_label is None:
+        bt_label, raw_label = _MEASURE_LABELS.get(
+            doi_result.measure, ("Effect Size", "Effect Size")
+        )
+        x_label = bt_label if back_transform else raw_label
+
+    yi = doi_result.yi.copy()
+    orig_est = float(doi_result.original.estimate)
+    if back_transform:
+        yi = np.exp(yi)
+        orig_est = float(np.exp(orig_est))
+
+    wi_fe = 1.0 / doi_result.vi
+    size_norm = np.sqrt(wi_fe / wi_fe.max()) * 200 + 20
+
+    df = pd.DataFrame({
+        "x": yi,
+        "y": doi_result.z_vals,
+        "label": doi_result.labels,
+        "size": size_norm,
+    })
+
+    x_pad = max((float(yi.max()) - float(yi.min())) * 0.08, 1e-6)
+    x_scale = alt.Scale(domain=[float(yi.min()) - x_pad, float(yi.max()) + x_pad])
+    y_scale = alt.Scale(domain=[0.0, float(doi_result.z_vals.max()) * 1.1], zero=True)
+
+    x_enc = alt.X("x:Q", scale=x_scale,
+                  axis=alt.Axis(title=x_label, titleFontSize=11, labelFontSize=10))
+    y_enc = alt.Y("y:Q", scale=y_scale,
+                  axis=alt.Axis(title="|Normal Quantile|", titleFontSize=11, labelFontSize=10))
+
+    pts = (
+        alt.Chart(df)
+        .mark_point(filled=True, color="#1f77b4", opacity=0.8)
+        .encode(
+            x=x_enc,
+            y=y_enc,
+            size=alt.Size("size:Q", legend=None, scale=alt.Scale(range=[20, 220])),
+            tooltip=[
+                alt.Tooltip("label:N", title="Study"),
+                alt.Tooltip("x:Q", title=x_label, format=".3f"),
+                alt.Tooltip("y:Q", title="|z|", format=".3f"),
+            ],
+        )
+    )
+    txt = (
+        alt.Chart(df)
+        .mark_text(align="left", dx=6, dy=-4, fontSize=10, color="#444")
+        .encode(x=alt.X("x:Q", scale=x_scale), y=alt.Y("y:Q", scale=y_scale), text="label:N")
+    )
+
+    ref_df = pd.DataFrame({"x": [orig_est]})
+    ref_line = (
+        alt.Chart(ref_df)
+        .mark_rule(strokeDash=[4, 3], color="#e07020", strokeWidth=1.5)
+        .encode(x=alt.X("x:Q", scale=x_scale))
+    )
+
+    interp = doi_result.lfk_interpretation
+    footer = (
+        f"Doi plot — method: {doi_result.original.method};  "
+        f"LFK = {doi_result.lfk:.3f} [{interp}];  "
+        f"orange line = pooled estimate;  point area ∝ precision"
+    )
+
+    return (
+        alt.layer(ref_line, pts, txt)
+        .properties(
+            width=width,
+            height=height,
+            title=alt.TitleParams(text=footer, anchor="start", fontSize=10, color="#666"),
+        )
+        .configure_view(strokeWidth=0)
+        .configure_axis(grid=False)
+    )
+
+
+def gosh_plot(
+    gosh_result: GoshResult,
+    *,
+    back_transform: bool | None = None,
+    width: int = 500,
+    height: int = 400,
+) -> Any:
+    """Render a GOSH (Generating Optimal Subsets Homogeneity) scatter plot.
+
+    Each point is a subset of studies; x is the pooled estimate for that
+    subset, y is the I² (%). Points are coloured by subset size (light = few
+    studies, dark = many). The orange dashed line marks the full-data pooled
+    estimate.
+
+    Parameters
+    ----------
+    gosh_result : GoshResult
+        Output of `gosh()`.
+    back_transform : bool, optional
+        Exponentiate the x-axis for log-scale measures.
+    width : int
+        Chart width in pixels. Default 500.
+    height : int
+        Chart height in pixels. Default 400.
+
+    Returns
+    -------
+    altair.Chart
+
+    Examples
+    --------
+    ```{python}
+    import pandas as pd
+    import glassdelta as gd
+
+    bcg = pd.DataFrame({
+        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+    })
+    es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+    m = gd.meta(es, method="DL")
+    gr = gd.gosh(es, m)
+    gr.plot()
+    ```
+    """
+    try:
+        import altair as alt
+    except ImportError as exc:
+        raise ImportError("Altair is required for gosh_plot.") from exc
+    try:
+        import pandas as pd
+    except ImportError as exc:
+        raise ImportError("pandas is required for gosh_plot.") from exc
+
+    if back_transform is None:
+        back_transform = gosh_result.measure in _LOG_MEASURES
+
+    bt_label, raw_label = _MEASURE_LABELS.get(gosh_result.measure, ("Effect Size", "Effect Size"))
+    x_label = bt_label if back_transform else raw_label
+
+    estimates = gosh_result.estimates.copy()
+    orig_est = float(gosh_result.original.estimate)
+    if back_transform:
+        estimates = np.exp(estimates)
+        orig_est = float(np.exp(orig_est))
+
+    df = pd.DataFrame({
+        "x": estimates,
+        "y": gosh_result.i2s,
+        "size": gosh_result.subset_sizes,
+    })
+
+    x_pad = max((float(estimates.max()) - float(estimates.min())) * 0.05, 1e-6)
+    x_scale = alt.Scale(domain=[float(estimates.min()) - x_pad, float(estimates.max()) + x_pad])
+    y_scale = alt.Scale(domain=[0.0, 100.0], zero=True)
+
+    pts = (
+        alt.Chart(df)
+        .mark_point(filled=True, size=8, opacity=0.3)
+        .encode(
+            x=alt.X("x:Q", scale=x_scale,
+                    axis=alt.Axis(title=x_label, titleFontSize=11, labelFontSize=10)),
+            y=alt.Y("y:Q", scale=y_scale,
+                    axis=alt.Axis(title="I² (%)", titleFontSize=11, labelFontSize=10)),
+            color=alt.Color(
+                "size:Q",
+                legend=None,
+                scale=alt.Scale(scheme="blues", domain=[1, int(gosh_result.k)]),
+            ),
+            tooltip=[
+                alt.Tooltip("x:Q", title=x_label, format=".4f"),
+                alt.Tooltip("y:Q", title="I²", format=".1f"),
+                alt.Tooltip("size:Q", title="Studies in subset", format=".0f"),
+            ],
+        )
+    )
+
+    ref_df = pd.DataFrame({"x": [orig_est]})
+    ref_line = (
+        alt.Chart(ref_df)
+        .mark_rule(strokeDash=[4, 3], color="#e07020", strokeWidth=1.5)
+        .encode(x=alt.X("x:Q", scale=x_scale))
+    )
+
+    subset_note = "all subsets" if not gosh_result.sampled else f"{gosh_result.n_subsets:,} random subsets"
+    footer = (
+        f"GOSH plot — method: {gosh_result.method};  "
+        f"k={gosh_result.k};  {subset_note};  "
+        f"color: light = few studies, dark = many;  orange line = full-data estimate"
+    )
+
+    return (
+        alt.layer(ref_line, pts)
+        .properties(
+            width=width,
+            height=height,
+            title=alt.TitleParams(text=footer, anchor="start", fontSize=10, color="#666"),
         )
         .configure_view(strokeWidth=0)
         .configure_axis(grid=False)
