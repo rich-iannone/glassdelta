@@ -20,7 +20,9 @@ __all__ = [
     "BaujatResult",
     "BeggResult",
     "CumulativeResult",
+    "DoiResult",
     "EggerResult",
+    "GoshResult",
     "InfluenceResult",
     "LooResult",
     "MetaRegResult",
@@ -30,7 +32,9 @@ __all__ = [
     "baujat",
     "begg_test",
     "cumulative",
+    "doi",
     "egger_test",
+    "gosh",
     "influence",
     "loo",
     "meta",
@@ -669,6 +673,44 @@ class MetaResult:
             width=width,
             height=height,
         )
+
+    def doi(self, es: EffectSizeResult) -> Any:
+        """Compute Doi plot statistics for publication-bias assessment.
+
+        Parameters
+        ----------
+        es : EffectSizeResult
+            Effect sizes and sampling variances used to fit this result.
+
+        Returns
+        -------
+        DoiResult
+        """
+        return doi(es, self)
+
+    def gosh(
+        self,
+        es: EffectSizeResult,
+        *,
+        max_subsets: int = 10_000,
+        seed: int = 42,
+    ) -> Any:
+        """Run a GOSH (Generating Optimal Subsets Homogeneity) analysis.
+
+        Parameters
+        ----------
+        es : EffectSizeResult
+            Effect sizes and sampling variances used to fit this result.
+        max_subsets : int
+            Maximum number of subsets to evaluate. Default 10 000.
+        seed : int
+            Random seed. Default 42.
+
+        Returns
+        -------
+        GoshResult
+        """
+        return gosh(es, self, max_subsets=max_subsets, seed=seed)
 
     def __repr__(self) -> str:
         hk = ", HK" if self.hartung_knapp else ""
@@ -2834,5 +2876,419 @@ def influence(
         k=k,
         method=result.method,
         conf_level=result.conf_level,
+        original=result,
+    )
+
+
+# ── Doi plot ──────────────────────────────────────────────────────────────────
+
+
+class DoiResult:
+    """Results of a Doi plot computation for publication-bias assessment.
+
+    Attributes
+    ----------
+    yi : ndarray, shape (k,)
+        Effect sizes sorted ascending.
+    vi : ndarray, shape (k,)
+        Sampling variances (sorted with `yi`).
+    labels : list of str
+        Study labels sorted with `yi`.
+    z_vals : ndarray, shape (k,)
+        Absolute normal quantiles |Φ⁻¹(rank/(k+1))| for each study.
+    lfk : float
+        LFK index. Values: |LFK| < 1 no asymmetry, 1 ≤ |LFK| < 2 minor,
+        |LFK| ≥ 2 major asymmetry.
+    original : MetaResult
+        Full-data pooled result.
+    k : int
+        Number of studies.
+    measure : str
+        Effect-size measure code.
+    conf_level : float
+        Confidence level from the original pooled result.
+    """
+
+    def __init__(
+        self,
+        *,
+        yi: NDArray[_F64],
+        vi: NDArray[_F64],
+        labels: list[str],
+        z_vals: NDArray[_F64],
+        lfk: float,
+        original: MetaResult,
+        k: int,
+        measure: str,
+        conf_level: float,
+    ) -> None:
+        self.yi = yi
+        self.vi = vi
+        self.labels = labels
+        self.z_vals = z_vals
+        self.lfk = lfk
+        self.original = original
+        self.k = k
+        self.measure = measure
+        self.conf_level = conf_level
+
+    @property
+    def lfk_interpretation(self) -> str:
+        """Verbal interpretation of the LFK index."""
+        a = abs(self.lfk)
+        if a < 1.0:
+            return "no asymmetry"
+        if a < 2.0:
+            return "minor asymmetry"
+        return "major asymmetry"
+
+    def plot(
+        self,
+        *,
+        x_label: str | None = None,
+        back_transform: bool | None = None,
+        width: int = 500,
+        height: int = 400,
+    ) -> Any:
+        """Render the Doi plot.
+
+        Parameters
+        ----------
+        x_label : str, optional
+            X-axis label.
+        back_transform : bool, optional
+            Exponentiate x for log-scale measures. Defaults to `True` for
+            `OR`, `RR`, `PLO`, `IRR`, `IR`.
+        width : int
+            Chart width in pixels. Default 500.
+        height : int
+            Chart height in pixels. Default 400.
+
+        Returns
+        -------
+        altair.Chart
+        """
+        from glassdelta._render_gt import doi_plot
+
+        return doi_plot(
+            self,
+            x_label=x_label,
+            back_transform=back_transform,
+            width=width,
+            height=height,
+        )
+
+    def __repr__(self) -> str:
+        interp = self.lfk_interpretation
+        return (
+            f"DoiResult(method={self.original.method!r}, k={self.k}, "
+            f"LFK={self.lfk:.3f} [{interp}])\n"
+            + "\n".join(
+                f"  {lbl:<30s}  yi={float(self.yi[i]):.4f}  z={float(self.z_vals[i]):.3f}"
+                for i, lbl in enumerate(self.labels)
+            )
+        )
+
+
+def doi(
+    es: EffectSizeResult,
+    result: MetaResult,
+) -> DoiResult:
+    """Compute Doi plot statistics for publication-bias assessment.
+
+    Studies are ranked by effect size and placed on a normal quantile axis.
+    The LFK index quantifies asymmetry: under no publication bias the plot is
+    symmetric around the pooled estimate.
+
+    Parameters
+    ----------
+    es : EffectSizeResult
+        Effect sizes and sampling variances from `effect_size()`.
+    result : MetaResult
+        Pooled result from `meta()`.
+
+    Returns
+    -------
+    DoiResult
+
+    Examples
+    --------
+    ```{python}
+    import pandas as pd
+    import glassdelta as gd
+
+    bcg = pd.DataFrame({
+        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+    })
+    es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+    m = gd.meta(es)
+    gd.doi(es, m)
+    ```
+    """
+    k = es.k
+    yi = es.yi.copy()
+    vi = es.vi.copy()
+    default_labels = [f"Study {i + 1}" for i in range(k)]
+    labels_raw = es.labels if es.labels is not None else default_labels
+
+    sort_idx = np.argsort(yi)
+    yi_sorted = yi[sort_idx]
+    vi_sorted = vi[sort_idx]
+    labels_sorted = [labels_raw[i] for i in sort_idx]
+
+    ranks = np.arange(1, k + 1, dtype=np.float64)
+    z_vals = np.abs(norm.ppf(ranks / (k + 1)))
+
+    wi_fe = 1.0 / vi_sorted
+    mu = float(result.estimate)
+
+    lower_mask = yi_sorted <= mu
+    upper_mask = yi_sorted > mu
+
+    if lower_mask.any() and upper_mask.any():
+        lower_wmean = float(
+            np.sum(z_vals[lower_mask] * wi_fe[lower_mask]) / wi_fe[lower_mask].sum()
+        )
+        upper_wmean = float(
+            np.sum(z_vals[upper_mask] * wi_fe[upper_mask]) / wi_fe[upper_mask].sum()
+        )
+        lfk = upper_wmean - lower_wmean
+    else:
+        lfk = 0.0
+
+    return DoiResult(
+        yi=yi_sorted,
+        vi=vi_sorted,
+        labels=labels_sorted,
+        z_vals=z_vals,
+        lfk=lfk,
+        original=result,
+        k=k,
+        measure=es.measure,
+        conf_level=result.conf_level,
+    )
+
+
+# ── GOSH plot ─────────────────────────────────────────────────────────────────
+
+
+def _compute_gosh_subset(
+    yi: NDArray[_F64],
+    vi: NDArray[_F64],
+    idx: list[int],
+    method: str,
+) -> tuple[float, float, int]:
+    """Compute (estimate, I², subset_size) for one subset of studies."""
+    yi_s = yi[idx]
+    vi_s = vi[idx]
+    k_s = len(idx)
+
+    if k_s == 1:
+        return float(yi_s[0]), 0.0, 1
+
+    wi_fe = 1.0 / vi_s
+    mu_fe = float((wi_fe * yi_s).sum() / wi_fe.sum())
+    q = float((wi_fe * (yi_s - mu_fe) ** 2).sum())
+    i2 = max(0.0, 100.0 * (q - (k_s - 1)) / q) if q > 0 else 0.0
+
+    if method in _METHODS_FE:
+        return mu_fe, i2, k_s
+
+    tau2 = _TAU2_FN[method](yi_s, vi_s)
+    wi = 1.0 / (vi_s + tau2)
+    mu = float((wi * yi_s).sum() / wi.sum())
+    return mu, i2, k_s
+
+
+class GoshResult:
+    """Results of a GOSH (Generating Optimal Subsets Homogeneity) analysis.
+
+    Attributes
+    ----------
+    estimates : ndarray, shape (n_subsets,)
+        Pooled estimate for each subset (on the raw/log scale).
+    i2s : ndarray, shape (n_subsets,)
+        I² (%) for each subset.
+    subset_sizes : ndarray, shape (n_subsets,)
+        Number of studies in each subset.
+    n_subsets : int
+        Number of subsets actually computed.
+    n_possible : int
+        Total possible non-empty subsets (2^k − 1).
+    sampled : bool
+        `True` if subsets were randomly sampled (n_possible > max_subsets).
+    k : int
+        Number of studies.
+    method : str
+        Pooling method used.
+    measure : str
+        Effect-size measure code.
+    original : MetaResult
+        Full-data pooled result.
+    """
+
+    def __init__(
+        self,
+        *,
+        estimates: NDArray[_F64],
+        i2s: NDArray[_F64],
+        subset_sizes: NDArray[_F64],
+        n_subsets: int,
+        n_possible: int,
+        sampled: bool,
+        k: int,
+        method: str,
+        measure: str,
+        original: MetaResult,
+    ) -> None:
+        self.estimates = estimates
+        self.i2s = i2s
+        self.subset_sizes = subset_sizes
+        self.n_subsets = n_subsets
+        self.n_possible = n_possible
+        self.sampled = sampled
+        self.k = k
+        self.method = method
+        self.measure = measure
+        self.original = original
+
+    def plot(
+        self,
+        *,
+        back_transform: bool | None = None,
+        width: int = 500,
+        height: int = 400,
+    ) -> Any:
+        """Render the GOSH scatter plot.
+
+        Parameters
+        ----------
+        back_transform : bool, optional
+            Exponentiate x for log-scale measures. Defaults to `True` for
+            `OR`, `RR`, `PLO`, `IRR`, `IR`.
+        width : int
+            Chart width in pixels. Default 500.
+        height : int
+            Chart height in pixels. Default 400.
+
+        Returns
+        -------
+        altair.Chart
+        """
+        from glassdelta._render_gt import gosh_plot
+
+        return gosh_plot(self, back_transform=back_transform, width=width, height=height)
+
+    def __repr__(self) -> str:
+        subset_note = "exhaustive" if not self.sampled else "sampled"
+        return (
+            f"GoshResult(method={self.method!r}, k={self.k}, "
+            f"subsets={self.n_subsets}/{self.n_possible} [{subset_note}])\n"
+            f"  estimate: mean={float(self.estimates.mean()):.4f}, "
+            f"range=[{float(self.estimates.min()):.4f}, {float(self.estimates.max()):.4f}]\n"
+            f"  I²: mean={float(self.i2s.mean()):.1f}%, "
+            f"range=[{float(self.i2s.min()):.1f}%, {float(self.i2s.max()):.1f}%]"
+        )
+
+
+def gosh(
+    es: EffectSizeResult,
+    result: MetaResult,
+    *,
+    max_subsets: int = 10_000,
+    seed: int = 42,
+) -> GoshResult:
+    """Run a GOSH (Generating Optimal Subsets Homogeneity) analysis.
+
+    Fits the pooled model on every possible non-empty subset of the k studies
+    (or a random sample of `max_subsets` subsets when 2^k − 1 > `max_subsets`)
+    and returns the distribution of pooled estimates and I² values. The
+    resulting scatter reveals whether the overall estimate is stable across
+    different study combinations and flags subsets that drive heterogeneity.
+
+    Parameters
+    ----------
+    es : EffectSizeResult
+        Effect sizes and sampling variances from `effect_size()`.
+    result : MetaResult
+        Pooled result from `meta()`; provides the pooling method, confidence
+        level, and Hartung-Knapp flag.
+    max_subsets : int
+        Maximum number of subsets to evaluate. When 2^k − 1 ≤ `max_subsets`
+        all subsets are used; otherwise, `max_subsets` subsets of random sizes
+        are drawn. Default 10 000.
+    seed : int
+        Random seed for reproducible sampling. Default 42.
+
+    Returns
+    -------
+    GoshResult
+
+    Notes
+    -----
+    Random-effects estimators (REML, ML, PM, EB, SJ) require a numerical
+    optimisation per subset and can be slow for large `max_subsets` or large
+    k. DL and FE methods are fast (closed-form).
+
+    Examples
+    --------
+    ```{python}
+    import pandas as pd
+    import glassdelta as gd
+
+    bcg = pd.DataFrame({
+        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+    })
+    es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+    m = gd.meta(es, method="DL")
+    gr = gd.gosh(es, m)
+    gr
+    ```
+    """
+    k = es.k
+    yi = es.yi
+    vi = es.vi
+    method = result.method
+
+    n_possible = (1 << k) - 1
+
+    if n_possible <= max_subsets:
+        subsets = [[i for i in range(k) if mask & (1 << i)] for mask in range(1, 1 << k)]
+        sampled = False
+    else:
+        rng = np.random.default_rng(seed)
+        subsets = []
+        for _ in range(max_subsets):
+            size = int(rng.integers(1, k + 1))
+            idx = sorted(rng.choice(k, size=size, replace=False).tolist())
+            subsets.append(idx)
+        sampled = True
+
+    estimates_list: list[float] = []
+    i2s_list: list[float] = []
+    sizes_list: list[int] = []
+
+    for idx in subsets:
+        mu_s, i2_s, k_s = _compute_gosh_subset(yi, vi, idx, method)
+        estimates_list.append(mu_s)
+        i2s_list.append(i2_s)
+        sizes_list.append(k_s)
+
+    return GoshResult(
+        estimates=np.array(estimates_list, dtype=np.float64),
+        i2s=np.array(i2s_list, dtype=np.float64),
+        subset_sizes=np.array(sizes_list, dtype=np.float64),
+        n_subsets=len(subsets),
+        n_possible=n_possible,
+        sampled=sampled,
+        k=k,
+        method=method,
+        measure=es.measure,
         original=result,
     )
