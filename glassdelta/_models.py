@@ -586,6 +586,90 @@ class MetaResult:
         """
         return influence(es, self)
 
+    def radial(
+        self,
+        es: EffectSizeResult,
+        *,
+        width: int = 500,
+        height: int = 400,
+    ) -> Any:
+        """Render a Galbraith radial plot.
+
+        Each study is plotted at (1/SE_i, y_i/SE_i). The main line has slope equal to the pooled
+        estimate. Dashed lines at ±1.96 mark the 95% reference band.
+
+        Parameters
+        ----------
+        es : EffectSizeResult
+            Effect sizes and sampling variances used to fit this result.
+        width : int
+            Chart width in pixels. Default 500.
+        height : int
+            Chart height in pixels. Default 400.
+
+        Returns
+        -------
+        altair.Chart
+        """
+        from glassdelta._render_gt import radial_plot
+
+        return radial_plot(es, self, width=width, height=height)
+
+    def labbe(
+        self,
+        data: Any,
+        *,
+        ai: str,
+        bi: str,
+        ci: str,
+        di: str,
+        labels: str | None = None,
+        width: int = 400,
+        height: int = 400,
+    ) -> Any:
+        """Render a L'Abbé plot for binary-outcome data.
+
+        Plots event rate group 1 (y) against event rate group 2 (x) for each
+        study, with a null diagonal line. Point area is proportional to total
+        sample size.
+
+        Parameters
+        ----------
+        data : DataFrame-like
+            Study-level data containing the four 2×2 table columns.
+        ai : str
+            Column name for events in group 1.
+        bi : str
+            Column name for non-events in group 1.
+        ci : str
+            Column name for events in group 2.
+        di : str
+            Column name for non-events in group 2.
+        labels : str, optional
+            Column name for study labels.
+        width : int
+            Chart width in pixels. Default 400.
+        height : int
+            Chart height in pixels. Default 400.
+
+        Returns
+        -------
+        altair.Chart
+        """
+        from glassdelta._render_gt import labbe_plot
+
+        return labbe_plot(
+            data,
+            ai=ai,
+            bi=bi,
+            ci=ci,
+            di=di,
+            labels=labels,
+            measure=self.measure,
+            width=width,
+            height=height,
+        )
+
     def __repr__(self) -> str:
         hk = ", HK" if self.hartung_knapp else ""
         pi_part = ""
