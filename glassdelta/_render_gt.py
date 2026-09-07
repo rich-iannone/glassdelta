@@ -1,7 +1,7 @@
 """Altair renderers for forest and funnel plots.
 
-Uses Altair for the visual forest panel and a multi-panel `hconcat` layout to
-produce publication-ready plots.
+Uses Altair for the visual forest panel and a multi-panel `hconcat` layout to produce
+publication-ready plots.
 """
 
 from __future__ import annotations
@@ -32,9 +32,11 @@ __all__ = [
     "funnel_plot",
     "grouped_forest_plot",
     "influence_plot",
+    "labbe_plot",
     "loo_forest_plot",
     "loo_plot",
     "metareg_plot",
+    "radial_plot",
     "subgroup_plot",
     "trimfill_plot",
 ]
@@ -1025,10 +1027,7 @@ def loo_forest_plot(
 
     # Δ always on raw (pre-transform) scale
     deltas = raw_estimates - orig_est_raw
-    delta_strs = [
-        (f"+{d:.3f}" if d >= 0 else f"−{abs(d):.3f}")
-        for d in deltas
-    ]
+    delta_strs = [(f"+{d:.3f}" if d >= 0 else f"−{abs(d):.3f}") for d in deltas]
 
     if back_transform:
         estimates = np.exp(estimates)
@@ -1047,10 +1046,7 @@ def loo_forest_plot(
     def _fmt(v: float, lo: float, hi: float) -> str:
         return f"{v:.3f} [{lo:.3f}, {hi:.3f}]"
 
-    stat_strs = [
-        _fmt(float(estimates[i]), float(ci_lows[i]), float(ci_highs[i]))
-        for i in range(k)
-    ]
+    stat_strs = [_fmt(float(estimates[i]), float(ci_lows[i]), float(ci_highs[i])) for i in range(k)]
 
     # Row ordering: study 1 at top (highest row number)
     rows = list(range(k, 0, -1))
@@ -2760,3 +2756,362 @@ def influence_plot(
         .configure_axis(grid=False)
     )
     return chart
+
+
+# ── Radial (Galbraith) plot ───────────────────────────────────────────────────
+
+
+def radial_plot(
+    es: EffectSizeResult,
+    result: MetaResult,
+    *,
+    width: int = 500,
+    height: int = 400,
+) -> Any:
+    """Render a Galbraith radial plot for a pooled meta-analysis.
+
+    Each study is plotted at (1/SE_i, y_i/SE_i). A main line y = μ̂·x passes through the origin with
+    slope equal to the pooled estimate. Dashed parallel lines at y = μ̂·x ± 1.96 form a 95% reference
+    band. Studies outside the band are potentially heterogeneous and their standardized effect is
+    incompatible with the pooled estimate at the 5% level.
+
+    Parameters
+    ----------
+    es : EffectSizeResult
+        Effect sizes and sampling variances from `effect_size()`.
+    result : MetaResult
+        Pooled result from `meta()`.
+    width : int
+        Chart width in pixels. Default 500.
+    height : int
+        Chart height in pixels. Default 400.
+
+    Returns
+    -------
+    altair.Chart
+
+    Examples
+    --------
+    Radial plot for the BCG vaccine trials:
+
+    ```{python}
+    import pandas as pd
+    import glassdelta as gd
+
+    bcg = pd.DataFrame({
+        "author": [
+            "Aronson", "Ferguson & Simes", "Rosenthal et al",
+            "Hart & Sutherland", "Frimodt-Moller et al", "Stein & Aronson",
+            "Vandiviere et al", "TPT Madras", "Coetzee & Berjak",
+            "Rosenthal et al", "Comstock et al", "Comstock & Webster",
+            "Comstock et al",
+        ],
+        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+    })
+    es = gd.effect_size(
+        bcg, measure="OR",
+        ai="tpos", bi="tneg", ci="cpos", di="cneg",
+        labels="author",
+    )
+    m = gd.meta(es)
+    m.radial(es)
+    ```
+    """
+    try:
+        import altair as alt  # pyright: ignore[reportMissingImports]
+    except ImportError as exc:  # pragma: no cover
+        raise ImportError(  # pragma: no cover
+            "Altair is required for radial_plot. Install it with `pip install altair`."
+        ) from exc
+
+    try:
+        import pandas as pd  # pyright: ignore[reportMissingImports]
+    except ImportError as exc:  # pragma: no cover
+        raise ImportError(  # pragma: no cover
+            "pandas is required for radial_plot. Install it with `pip install pandas`."
+        ) from exc
+
+    k = es.k
+    sei = es.sei
+    prec = 1.0 / sei
+    z_vals = es.yi / sei
+    mu = float(result.estimate)
+    study_labels = es.labels if es.labels else [f"Study {i + 1}" for i in range(k)]
+
+    scatter_df = pd.DataFrame({"x": prec, "y": z_vals, "label": study_labels})
+
+    x_max = float(prec.max()) * 1.15
+    line_x = [0.0, x_max]
+    main_df = pd.DataFrame({"x": line_x, "y": [mu * v for v in line_x]})
+    upper_df = pd.DataFrame({"x": line_x, "y": [mu * v + 1.96 for v in line_x]})
+    lower_df = pd.DataFrame({"x": line_x, "y": [mu * v - 1.96 for v in line_x]})
+
+    x_scale = alt.Scale(domain=[0.0, x_max], zero=True)
+    x_enc = alt.X(
+        "x:Q",
+        scale=x_scale,
+        axis=alt.Axis(title="Precision (1/SE)", titleFontSize=11, labelFontSize=10),
+    )
+    y_enc = alt.Y(
+        "y:Q",
+        axis=alt.Axis(title="Standardized Effect (y/SE)", titleFontSize=11, labelFontSize=10),
+    )
+
+    main_line = (
+        alt.Chart(main_df).mark_line(color="#1f77b4", strokeWidth=1.5).encode(x=x_enc, y=y_enc)
+    )
+    upper_line = (
+        alt.Chart(upper_df)
+        .mark_line(color="#999", strokeDash=[4, 3], strokeWidth=1)
+        .encode(x=x_enc, y="y:Q")
+    )
+    lower_line = (
+        alt.Chart(lower_df)
+        .mark_line(color="#999", strokeDash=[4, 3], strokeWidth=1)
+        .encode(x=x_enc, y="y:Q")
+    )
+
+    pts = (
+        alt.Chart(scatter_df)
+        .mark_point(filled=True, color="#1f77b4", size=60)
+        .encode(
+            x=alt.X("x:Q", scale=x_scale),
+            y="y:Q",
+            tooltip=[
+                alt.Tooltip("label:N", title="Study"),
+                alt.Tooltip("x:Q", title="Precision (1/SE)", format=".3f"),
+                alt.Tooltip("y:Q", title="z (y/SE)", format=".3f"),
+            ],
+        )
+    )
+    txt = (
+        alt.Chart(scatter_df)
+        .mark_text(align="left", dx=6, dy=-4, fontSize=10, color="#444")
+        .encode(x=alt.X("x:Q", scale=x_scale), y="y:Q", text="label:N")
+    )
+
+    measure_note = f"  ({result.measure})" if result.measure else ""
+    footer = (
+        f"Radial plot — method: {result.method}{measure_note};  "
+        f"slope = pooled estimate ({mu:.4f});  "
+        f"dashed lines: ±1.96"
+    )
+
+    return (
+        alt.layer(main_line, upper_line, lower_line, pts, txt)
+        .properties(
+            width=width,
+            height=height,
+            title=alt.TitleParams(
+                text=footer,
+                anchor="start",
+                fontSize=10,
+                color="#666",
+            ),
+        )
+        .configure_view(strokeWidth=0)
+        .configure_axis(grid=False)
+    )
+
+
+# ── L'Abbé plot ───────────────────────────────────────────────────────────────
+
+
+def labbe_plot(
+    data: Any,
+    *,
+    ai: str,
+    bi: str,
+    ci: str,
+    di: str,
+    labels: str | None = None,
+    measure: str | None = None,
+    width: int = 400,
+    height: int = 400,
+) -> Any:
+    """Render a L'Abbé plot for binary-outcome meta-analysis data.
+
+    Each study is plotted at (event rate group 2, event rate group 1). The diagonal line y = x marks
+    the null hypothesis of no group difference. Studies above the diagonal have higher event rates
+    in group 1. Those below have higher rates in group 2. Point area is proportional to total sample
+    size. Useful for spotting heterogeneity and effect modification before pooling.
+
+    Parameters
+    ----------
+    data : DataFrame-like
+        Study-level data. Accepts pandas, polars, PyArrow, or any
+        narwhals-compatible frame.
+    ai : str
+        Column name for events in group 1.
+    bi : str
+        Column name for non-events in group 1.
+    ci : str
+        Column name for events in group 2.
+    di : str
+        Column name for non-events in group 2.
+    labels : str, optional
+        Column name for study labels.
+    measure : str, optional
+        Effect-size measure code (e.g. `"OR"`, `"RR"`, `"RD"`). Used in
+        the footer only; does not affect the plot.
+    width : int
+        Chart width in pixels. Default 400.
+    height : int
+        Chart height in pixels. Default 400.
+
+    Returns
+    -------
+    altair.Chart
+
+    Examples
+    --------
+    L'Abbé plot for the BCG vaccine trials:
+
+    ```{python}
+    import pandas as pd
+    import glassdelta as gd
+
+    bcg = pd.DataFrame({
+        "author": [
+            "Aronson", "Ferguson & Simes", "Rosenthal et al",
+            "Hart & Sutherland", "Frimodt-Moller et al", "Stein & Aronson",
+            "Vandiviere et al", "TPT Madras", "Coetzee & Berjak",
+            "Rosenthal et al", "Comstock et al", "Comstock & Webster",
+            "Comstock et al",
+        ],
+        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+    })
+    es = gd.effect_size(
+        bcg, measure="OR",
+        ai="tpos", bi="tneg", ci="cpos", di="cneg",
+        labels="author",
+    )
+    m = gd.meta(es)
+    m.labbe(bcg, ai="tpos", bi="tneg", ci="cpos", di="cneg", labels="author")
+    ```
+    """
+    try:
+        import altair as alt  # pyright: ignore[reportMissingImports]
+    except ImportError as exc:  # pragma: no cover
+        raise ImportError(  # pragma: no cover
+            "Altair is required for labbe_plot. Install it with `pip install altair`."
+        ) from exc
+
+    try:
+        import narwhals as nw  # pyright: ignore[reportMissingImports]
+    except ImportError as exc:  # pragma: no cover
+        raise ImportError(  # pragma: no cover
+            "narwhals is required for labbe_plot. Install it with `pip install narwhals`."
+        ) from exc
+
+    try:
+        import pandas as pd  # pyright: ignore[reportMissingImports]
+    except ImportError as exc:  # pragma: no cover
+        raise ImportError(  # pragma: no cover
+            "pandas is required for labbe_plot. Install it with `pip install pandas`."
+        ) from exc
+
+    frame = nw.from_native(data, eager_only=True)
+    a = np.asarray(frame[ai], dtype=np.float64)
+    b = np.asarray(frame[bi], dtype=np.float64)
+    c = np.asarray(frame[ci], dtype=np.float64)
+    d = np.asarray(frame[di], dtype=np.float64)
+
+    n1 = a + b
+    n2 = c + d
+    p1 = a / n1  # group 1 event rate (y-axis)
+    p2 = c / n2  # group 2 event rate (x-axis)
+    n_total = n1 + n2
+    k = len(a)
+
+    study_labels: list[str] = (
+        [str(v) for v in frame[labels]]
+        if labels is not None
+        else [f"Study {i + 1}" for i in range(k)]
+    )
+
+    scatter_df = pd.DataFrame(
+        {
+            "x": p2,
+            "y": p1,
+            "label": study_labels,
+            "n_total": n_total,
+        }
+    )
+
+    # Null diagonal: y = x from 0 to slightly beyond data range
+    xy_max = float(max(p1.max(), p2.max())) * 1.05
+    xy_max = min(xy_max, 1.0)
+    null_df = pd.DataFrame({"x": [0.0, xy_max], "y": [0.0, xy_max]})
+
+    xy_scale = alt.Scale(domain=[0.0, xy_max], zero=True)
+    x_enc = alt.X(
+        "x:Q",
+        scale=xy_scale,
+        axis=alt.Axis(title="Event Rate (Group 2)", titleFontSize=11, labelFontSize=10),
+    )
+    y_enc = alt.Y(
+        "y:Q",
+        scale=xy_scale,
+        axis=alt.Axis(title="Event Rate (Group 1)", titleFontSize=11, labelFontSize=10),
+    )
+
+    null_line = alt.Chart(null_df).mark_line(color="#ccc", strokeWidth=1.5).encode(x=x_enc, y=y_enc)
+
+    pts = (
+        alt.Chart(scatter_df)
+        .mark_point(filled=True, color="#1f77b4", opacity=0.75)
+        .encode(
+            x=alt.X("x:Q", scale=xy_scale),
+            y=alt.Y("y:Q", scale=xy_scale),
+            size=alt.Size(
+                "n_total:Q",
+                legend=None,
+                scale=alt.Scale(range=[30, 300]),
+            ),
+            tooltip=[
+                alt.Tooltip("label:N", title="Study"),
+                alt.Tooltip("x:Q", title="Rate Group 2", format=".4f"),
+                alt.Tooltip("y:Q", title="Rate Group 1", format=".4f"),
+                alt.Tooltip("n_total:Q", title="Total n", format=".0f"),
+            ],
+        )
+    )
+
+    txt = (
+        alt.Chart(scatter_df)
+        .mark_text(align="left", dx=6, dy=-4, fontSize=10, color="#444")
+        .encode(
+            x=alt.X("x:Q", scale=xy_scale),
+            y=alt.Y("y:Q", scale=xy_scale),
+            text="label:N",
+        )
+    )
+
+    measure_note = f" ({measure})" if measure else ""
+    footer = (
+        f"L'Abbé plot{measure_note};  k={k};  "
+        f"point area ∝ total n;  diagonal = null (no group difference)"
+    )
+
+    return (
+        alt.layer(null_line, pts, txt)
+        .properties(
+            width=width,
+            height=height,
+            title=alt.TitleParams(
+                text=footer,
+                anchor="start",
+                fontSize=10,
+                color="#666",
+            ),
+        )
+        .configure_view(strokeWidth=0)
+        .configure_axis(grid=False)
+    )
