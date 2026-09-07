@@ -41,6 +41,8 @@ nav_icons:
     "Confidence interval for τ²": sigma
     "Confidence interval for I²": percent
     "LOO forest plot": git-compare
+    "Radial plot": circle-dot
+    "L'Abbé plot": scatter-chart
     "Publication bias": search
     "Glossary": book-open
 
@@ -84,10 +86,14 @@ reference:
 
   - title: Sensitivity analysis
     desc: >
-      Leave-one-out re-fitting to identify influential studies.
+      Leave-one-out re-fitting to identify influential studies. The radial
+      (Galbraith) plot and L'Abbé plot are additional diagnostics available on
+      any `MetaResult`.
     contents:
       - loo
       - loo_forest_plot
+      - radial_plot
+      - labbe_plot
       - name: LooResult
         members: true
 
