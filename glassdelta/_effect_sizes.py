@@ -174,6 +174,52 @@ def _calc_irr(
     return yi, vi
 
 
+def _calc_rd(
+    ai: NDArray[_F64],
+    bi: NDArray[_F64],
+    ci: NDArray[_F64],
+    di: NDArray[_F64],
+) -> tuple[NDArray[_F64], NDArray[_F64]]:
+    """Risk difference (absolute risk difference) from a 2×2 table.
+
+    `ai`/`bi` = events/non-events group 1. `ci`/`di` = events/non-events group 2.
+    The group totals are `n1i = ai + bi` and `n2i = ci + di`.
+
+    Borenstein et al. (2009).
+    """
+    n1i = ai + bi
+    n2i = ci + di
+    yi = ai / n1i - ci / n2i
+    vi = ai * bi / n1i**3 + ci * di / n2i**3
+    return yi, vi
+
+
+def _calc_praw(
+    xi: NDArray[_F64],
+    ni: NDArray[_F64],
+) -> tuple[NDArray[_F64], NDArray[_F64]]:
+    """Raw (untransformed) proportion.
+
+    `xi` = event count, `ni` = total. Borenstein et al. (2009).
+    """
+    yi = xi / ni
+    vi = xi * (ni - xi) / ni**3
+    return yi, vi
+
+
+def _calc_ir(
+    x1i: NDArray[_F64],
+    t1i: NDArray[_F64],
+) -> tuple[NDArray[_F64], NDArray[_F64]]:
+    """Log incidence rate for a single group.
+
+    `x1i` = event count, `t1i` = person-time at risk. Rothman, Greenland & Lash (2008).
+    """
+    yi = np.log(x1i / t1i)
+    vi = 1.0 / x1i
+    return yi, vi
+
+
 # ── Registry ─────────────────────────────────────────────────────────────────
 
 
@@ -182,9 +228,12 @@ _REQUIRED_COLS: dict[str, list[str]] = {
     "MD": ["m1", "sd1", "n1", "m2", "sd2", "n2"],
     "OR": ["ai", "bi", "ci", "di"],
     "RR": ["ai", "bi", "ci", "di"],
+    "RD": ["ai", "bi", "ci", "di"],
     "COR": ["ri", "ni"],
     "PLO": ["xi", "ni"],
+    "PRAW": ["xi", "ni"],
     "IRR": ["x1i", "t1i", "x2i", "t2i"],
+    "IR": ["x1i", "t1i"],
 }
 
 
@@ -258,9 +307,12 @@ def effect_size(
         * `"MD"`: raw (unstandardized) mean difference
         * `"OR"`: log odds ratio (2x2 table)
         * `"RR"`: log risk ratio (2x2 table)
+        * `"RD"`: risk difference (absolute risk difference, 2x2 table)
         * `"COR"`: Fisher's z-transformed correlation
         * `"PLO"`: logit-transformed proportion
-        * `"IRR"`: log incidence rate ratio
+        * `"PRAW"`: raw (untransformed) proportion
+        * `"IRR"`: log incidence rate ratio (two-group)
+        * `"IR"`: log incidence rate (single-group)
 
     labels : str, optional
         Column name containing study labels.
@@ -271,10 +323,11 @@ def effect_size(
         Measure       Required column arguments
         ============  ======================================
         SMD, MD       m1, sd1, n1, m2, sd2, n2
-        OR, RR        ai, bi, ci, di
+        OR, RR, RD    ai, bi, ci, di
         COR           ri, ni
-        PLO           xi, ni
+        PLO, PRAW     xi, ni
         IRR           x1i, t1i, x2i, t2i
+        IR            x1i, t1i
         ============  ======================================
 
     Returns
@@ -340,12 +393,18 @@ def effect_size(
         yi, vi = _calc_or(cols["ai"], cols["bi"], cols["ci"], cols["di"])
     elif measure == "RR":
         yi, vi = _calc_rr(cols["ai"], cols["bi"], cols["ci"], cols["di"])
+    elif measure == "RD":
+        yi, vi = _calc_rd(cols["ai"], cols["bi"], cols["ci"], cols["di"])
     elif measure == "COR":
         yi, vi = _calc_cor(cols["ri"], cols["ni"])
     elif measure == "PLO":
         yi, vi = _calc_plo(cols["xi"], cols["ni"])
+    elif measure == "PRAW":
+        yi, vi = _calc_praw(cols["xi"], cols["ni"])
     elif measure == "IRR":
         yi, vi = _calc_irr(cols["x1i"], cols["t1i"], cols["x2i"], cols["t2i"])
+    elif measure == "IR":
+        yi, vi = _calc_ir(cols["x1i"], cols["t1i"])
     else:
         raise RuntimeError(f"Unhandled measure {measure!r}.")  # pragma: no cover
 
