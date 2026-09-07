@@ -14,10 +14,13 @@ import pytest
 from glassdelta._effect_sizes import (
     EffectSizeResult,
     _calc_cor,
+    _calc_ir,
     _calc_irr,
     _calc_md,
     _calc_or,
     _calc_plo,
+    _calc_praw,
+    _calc_rd,
     _calc_rr,
     _calc_smd,
     effect_size,
@@ -369,3 +372,97 @@ class TestEffectSizeAPI:
         df = pd.DataFrame({"r": [0.4], "n": [100]})
         es = effect_size(df, measure="COR", ri="r", ni="n")
         assert es.sei[0] == pytest.approx(np.sqrt(es.vi[0]), rel=1e-10)
+
+    def test_rd(self) -> None:
+        df = pd.DataFrame({"ai": [40.0], "bi": [60.0], "ci": [20.0], "di": [80.0]})
+        es = effect_size(df, measure="RD", ai="ai", bi="bi", ci="ci", di="di")
+        # group 1: 40/100 = 0.40, group 2: 20/100 = 0.20, RD = 0.20
+        assert es.yi[0] == pytest.approx(0.20, rel=1e-10)
+        assert es.k == 1
+
+    def test_praw(self) -> None:
+        df = pd.DataFrame({"x": [30.0], "n": [100.0]})
+        es = effect_size(df, measure="PRAW", xi="x", ni="n")
+        assert es.yi[0] == pytest.approx(0.30, rel=1e-10)
+        assert es.k == 1
+
+    def test_ir(self) -> None:
+        df = pd.DataFrame({"x1": [50.0], "t1": [1000.0]})
+        es = effect_size(df, measure="IR", x1i="x1", t1i="t1")
+        assert es.yi[0] == pytest.approx(np.log(50.0 / 1000.0), rel=1e-10)
+        assert es.k == 1
+
+
+# ── _calc_rd ─────────────────────────────────────────────────────────────────
+
+
+class TestCalcRD:
+    def test_equal_groups(self) -> None:
+        # 50% vs 20% → RD = 0.30
+        yi, vi = _calc_rd(_arr(50.0), _arr(50.0), _arr(20.0), _arr(80.0))
+        assert yi[0] == pytest.approx(0.30, rel=1e-10)
+
+    def test_variance_formula(self) -> None:
+        ai, bi, ci, di = _arr(40.0), _arr(60.0), _arr(20.0), _arr(80.0)
+        n1, n2 = 100.0, 100.0
+        expected_vi = 40 * 60 / n1**3 + 20 * 80 / n2**3
+        yi, vi = _calc_rd(ai, bi, ci, di)
+        assert vi[0] == pytest.approx(expected_vi, rel=1e-10)
+
+    def test_rd_zero_when_groups_equal(self) -> None:
+        yi, vi = _calc_rd(_arr(30.0), _arr(70.0), _arr(30.0), _arr(70.0))
+        assert yi[0] == pytest.approx(0.0, abs=1e-12)
+
+    def test_multiple_studies(self) -> None:
+        ai = _arr(20.0, 40.0)
+        bi = _arr(80.0, 60.0)
+        ci = _arr(10.0, 10.0)
+        di = _arr(90.0, 90.0)
+        yi, vi = _calc_rd(ai, bi, ci, di)
+        assert yi[0] == pytest.approx(0.20 - 0.10, rel=1e-10)
+        assert yi[1] == pytest.approx(0.40 - 0.10, rel=1e-10)
+
+
+# ── _calc_praw ───────────────────────────────────────────────────────────────
+
+
+class TestCalcPRAW:
+    def test_basic(self) -> None:
+        yi, vi = _calc_praw(_arr(30.0), _arr(100.0))
+        assert yi[0] == pytest.approx(0.30, rel=1e-10)
+
+    def test_variance_formula(self) -> None:
+        xi, ni = 30.0, 100.0
+        expected_vi = xi * (ni - xi) / ni**3
+        yi, vi = _calc_praw(_arr(xi), _arr(ni))
+        assert vi[0] == pytest.approx(expected_vi, rel=1e-10)
+
+    def test_proportion_range(self) -> None:
+        yi, vi = _calc_praw(_arr(0.0, 50.0, 100.0), _arr(100.0, 100.0, 100.0))
+        assert yi[0] == pytest.approx(0.0, abs=1e-12)
+        assert yi[1] == pytest.approx(0.5, rel=1e-10)
+        assert yi[2] == pytest.approx(1.0, rel=1e-10)
+
+    def test_vi_positive(self) -> None:
+        yi, vi = _calc_praw(_arr(20.0, 50.0, 80.0), _arr(100.0, 100.0, 100.0))
+        assert np.all(vi > 0)
+
+
+# ── _calc_ir ─────────────────────────────────────────────────────────────────
+
+
+class TestCalcIR:
+    def test_basic(self) -> None:
+        yi, vi = _calc_ir(_arr(50.0), _arr(1000.0))
+        assert yi[0] == pytest.approx(np.log(50.0 / 1000.0), rel=1e-10)
+
+    def test_variance_formula(self) -> None:
+        x1i = 25.0
+        yi, vi = _calc_ir(_arr(x1i), _arr(500.0))
+        assert vi[0] == pytest.approx(1.0 / x1i, rel=1e-10)
+
+    def test_multiple_studies(self) -> None:
+        yi, vi = _calc_ir(_arr(10.0, 100.0), _arr(100.0, 1000.0))
+        assert yi[0] == pytest.approx(np.log(0.10), rel=1e-10)
+        assert yi[1] == pytest.approx(np.log(0.10), rel=1e-10)
+        assert np.allclose(vi, [1.0 / 10.0, 1.0 / 100.0])
