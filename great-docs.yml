@@ -43,6 +43,8 @@ nav_icons:
     "LOO forest plot": git-compare
     "Radial plot": circle-dot
     "L'Abbé plot": scatter-chart
+    "Doi plot": eye
+    "GOSH plot": grid-3x3
     "Publication bias": search
     "Glossary": book-open
 
@@ -87,14 +89,22 @@ reference:
   - title: Sensitivity analysis
     desc: >
       Leave-one-out re-fitting to identify influential studies. The radial
-      (Galbraith) plot and L'Abbé plot are additional diagnostics available on
-      any `MetaResult`.
+      (Galbraith) plot, L'Abbé plot, Doi plot, and GOSH plot are additional
+      diagnostics available on any `MetaResult`.
     contents:
       - loo
       - loo_forest_plot
       - radial_plot
       - labbe_plot
+      - doi
+      - doi_plot
+      - gosh
+      - gosh_plot
       - name: LooResult
+        members: true
+      - name: DoiResult
+        members: true
+      - name: GoshResult
         members: true
 
   - title: Subgroup analysis
