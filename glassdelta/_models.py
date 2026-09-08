@@ -27,9 +27,11 @@ __all__ = [
     "InfluenceResult",
     "LooResult",
     "Meta3Result",
+    "MetaPowerResult",
     "MetaRegResult",
     "MetaResult",
     "MvmetaResult",
+    "PuniformResult",
     "SelectionResult",
     "SubgroupResult",
     "TrimFillResult",
@@ -44,8 +46,10 @@ __all__ = [
     "loo",
     "meta",
     "meta3",
+    "meta_power",
     "metareg",
     "mvmeta",
+    "puniform",
     "selection_model",
     "subgroup",
     "trimfill",
@@ -773,6 +777,30 @@ class MetaResult:
         SelectionResult
         """
         return selection_model(es, self, cuts=cuts, conf_level=conf_level)
+
+    def puniform(
+        self,
+        es: EffectSizeResult,
+        *,
+        alpha: float = 0.05,
+        conf_level: float = 0.95,
+    ) -> Any:
+        """Apply the p-uniform publication-bias correction.
+
+        Parameters
+        ----------
+        es : EffectSizeResult
+            Effect sizes and sampling variances used to fit this result.
+        alpha : float
+            Significance level for study selection. Default 0.05.
+        conf_level : float
+            Confidence level. Default 0.95.
+
+        Returns
+        -------
+        PuniformResult
+        """
+        return puniform(es, self, alpha=alpha, conf_level=conf_level)
 
     def __repr__(self) -> str:
         hk = ", HK" if self.hartung_knapp else ""
@@ -4303,4 +4331,391 @@ def mvmeta(
         method=method.upper(),
         conf_level=conf_level,
         converged=bool(res.success),
+    )
+
+
+# ── Power analysis ────────────────────────────────────────────────────────────
+
+
+class MetaPowerResult:
+    """Results of a meta-analytic power analysis.
+
+    Attributes
+    ----------
+    power : float
+        Expected power of the pooled test at the given k (or the power
+        achieved at the minimum k that meets `target_power`).
+    k : int
+        Number of studies (input or solved).
+    avg_vi : float
+        Average sampling variance per study.
+    mu : float
+        Hypothesized true effect size.
+    tau2 : float
+        Between-study variance.
+    alpha : float
+        Significance level.
+    two_tailed : bool
+        Whether a two-tailed test was used.
+    hk : bool
+        Whether the Hartung-Knapp variance adjustment was applied.
+    target_power : float or None
+        The target power that was solved for, if applicable.
+    """
+
+    def __init__(
+        self,
+        *,
+        power: float,
+        k: int,
+        avg_vi: float,
+        mu: float,
+        tau2: float,
+        alpha: float,
+        two_tailed: bool,
+        hk: bool,
+        target_power: float | None,
+    ) -> None:
+        self.power = power
+        self.k = k
+        self.avg_vi = avg_vi
+        self.mu = mu
+        self.tau2 = tau2
+        self.alpha = alpha
+        self.two_tailed = two_tailed
+        self.hk = hk
+        self.target_power = target_power
+
+    def __repr__(self) -> str:
+        tail_str = "two-tailed" if self.two_tailed else "one-tailed"
+        hk_str = ", HK" if self.hk else ""
+        solved = ""
+        if self.target_power is not None:
+            solved = f"  (minimum k for target power {self.target_power:.0%})\n"
+        return (
+            f"MetaPowerResult(k={self.k}, μ={self.mu:.4f}, "
+            f"τ²={self.tau2:.4f}, α={self.alpha}, {tail_str}{hk_str})\n"
+            f"{solved}"
+            f"  power = {self.power:.4f} ({self.power:.1%})"
+        )
+
+
+def meta_power(
+    *,
+    avg_vi: float,
+    mu: float,
+    tau2: float = 0.0,
+    alpha: float = 0.05,
+    two_tailed: bool = True,
+    hk: bool = False,
+    k: int | None = None,
+    target_power: float | None = None,
+    k_max: int = 5000,
+) -> MetaPowerResult:
+    """Compute power for a meta-analysis, or find the k required for target power.
+
+    Calculates the expected power of the pooled test under a hypothesized true
+    effect `mu` and between-study variance `tau2`, given `k` studies each with
+    average sampling variance `avg_vi`.
+
+    Parameters
+    ----------
+    avg_vi : float
+        Average sampling variance per study (e.g. the mean of `es.vi`).
+    mu : float
+        Hypothesized true effect size under the alternative hypothesis.
+    tau2 : float
+        Between-study variance. Use 0.0 for fixed-effect power. Default 0.0.
+    alpha : float
+        Significance level. Default 0.05.
+    two_tailed : bool
+        Use a two-tailed test. Default `True`.
+    hk : bool
+        Apply Hartung-Knapp adjustment (t-distribution, df = k-1). Default
+        `False`.
+    k : int, optional
+        Number of studies. Provide either `k` or `target_power`, not both.
+    target_power : float, optional
+        Desired power (e.g. 0.80). The function returns the minimum integer
+        k in [2, `k_max`] that achieves at least this power.
+    k_max : int
+        Maximum k to search when solving for `target_power`. Default 5000.
+
+    Returns
+    -------
+    MetaPowerResult
+
+    Raises
+    ------
+    ValueError
+        If neither or both of `k` and `target_power` are provided.
+    ValueError
+        If `target_power` is not achievable within `k_max` studies.
+
+    Examples
+    --------
+    ```{python}
+    import glassdelta as gd
+
+    # Power for k=20 studies, avg SE²=0.05, true OR of exp(0.5) ≈ 1.65
+    result = gd.meta_power(k=20, avg_vi=0.05, mu=0.5, tau2=0.02)
+    result
+    ```
+
+    ```{python}
+    # Minimum k for 80% power
+    result = gd.meta_power(avg_vi=0.05, mu=0.5, tau2=0.02, target_power=0.80)
+    result
+    ```
+    """
+    if k is None and target_power is None:
+        raise ValueError("Provide either `k` or `target_power`.")
+    if k is not None and target_power is not None:
+        raise ValueError("Provide either `k` or `target_power`, not both.")
+
+    def _power_for_k(k_val: int) -> float:
+        se = float(np.sqrt((avg_vi + tau2) / k_val))
+        ncp = float(mu / se)
+        if hk:
+            from scipy.stats import t as t_dist
+            if two_tailed:
+                t_crit = float(t_dist.ppf(1.0 - alpha / 2.0, df=k_val - 1))
+                return float(
+                    t_dist.sf(t_crit - ncp, df=k_val - 1)
+                    + t_dist.cdf(-t_crit - ncp, df=k_val - 1)
+                )
+            else:
+                t_crit = float(t_dist.ppf(1.0 - alpha, df=k_val - 1))
+                return float(t_dist.sf(t_crit - ncp, df=k_val - 1))
+        else:
+            if two_tailed:
+                z_crit = float(norm.ppf(1.0 - alpha / 2.0))
+                return float(norm.sf(z_crit - ncp) + norm.cdf(-z_crit - ncp))
+            else:
+                z_crit = float(norm.ppf(1.0 - alpha))
+                return float(norm.sf(z_crit - ncp))
+
+    if k is not None:
+        pwr = _power_for_k(k)
+        return MetaPowerResult(
+            power=pwr, k=k, avg_vi=avg_vi, mu=mu, tau2=tau2,
+            alpha=alpha, two_tailed=two_tailed, hk=hk, target_power=None,
+        )
+
+    for k_try in range(2, k_max + 1):
+        pwr = _power_for_k(k_try)
+        if pwr >= target_power:
+            return MetaPowerResult(
+                power=pwr, k=k_try, avg_vi=avg_vi, mu=mu, tau2=tau2,
+                alpha=alpha, two_tailed=two_tailed, hk=hk, target_power=target_power,
+            )
+    raise ValueError(
+        f"Target power {target_power:.0%} not achievable within k_max={k_max} studies."
+    )
+
+
+# ── p-uniform ─────────────────────────────────────────────────────────────────
+
+
+def _pu_q(mu: float, yi_sig: np.ndarray, vi_sig: np.ndarray, z_alpha: float) -> np.ndarray:
+    ncp = mu / np.sqrt(vi_sig)
+    zi = yi_sig / np.sqrt(vi_sig)
+    # q_i = 1 - sf(zi - ncp) / sf(z_alpha - ncp); use logsf for numerical
+    # stability when ncp is very negative (both sf values near zero).
+    log_ratio = norm.logsf(zi - ncp) - norm.logsf(z_alpha - ncp)
+    q = 1.0 - np.exp(log_ratio)
+    return np.clip(q, 1e-10, 1.0 - 1e-10)
+
+
+def _pu_score(mu: float, yi_sig: np.ndarray, vi_sig: np.ndarray, z_alpha: float) -> float:
+    return float(np.sum(norm.ppf(_pu_q(mu, yi_sig, vi_sig, z_alpha))))
+
+
+class PuniformResult:
+    """Results of a p-uniform publication-bias correction.
+
+    Attributes
+    ----------
+    estimate : float
+        Bias-corrected pooled estimate of the true effect.
+    ci_low : float
+        Lower confidence-interval bound.
+    ci_high : float
+        Upper confidence-interval bound.
+    p_bias : float
+        Two-tailed p-value for the test of publication bias (H0: no bias,
+        i.e. the q_i values are uniform under μ = 0).
+    k_sig : int
+        Number of statistically significant studies used.
+    k : int
+        Total number of studies.
+    alpha : float
+        Significance level used for study selection.
+    conf_level : float
+        Confidence level for the CI.
+    original : MetaResult
+        Unadjusted pooled result (for comparison).
+    """
+
+    def __init__(
+        self,
+        *,
+        estimate: float,
+        ci_low: float,
+        ci_high: float,
+        p_bias: float,
+        k_sig: int,
+        k: int,
+        alpha: float,
+        conf_level: float,
+        original: MetaResult,
+    ) -> None:
+        self.estimate = estimate
+        self.ci_low = ci_low
+        self.ci_high = ci_high
+        self.p_bias = p_bias
+        self.k_sig = k_sig
+        self.k = k
+        self.alpha = alpha
+        self.conf_level = conf_level
+        self.original = original
+
+    def __repr__(self) -> str:
+        pct = int(self.conf_level * 100)
+        unadj = float(self.original.estimate)
+        bias_str = f"p={self.p_bias:.4f}" if self.p_bias >= 0.0001 else "p<0.0001"
+        return (
+            f"PuniformResult(k={self.k}, k_sig={self.k_sig}, α={self.alpha})\n"
+            f"  unadjusted  = {unadj:.4f}\n"
+            f"  adjusted    = {self.estimate:.4f}  "
+            f"{pct}% CI [{self.ci_low:.4f}, {self.ci_high:.4f}]\n"
+            f"  bias test   = {bias_str}"
+        )
+
+
+def puniform(
+    es: EffectSizeResult,
+    result: MetaResult,
+    *,
+    alpha: float = 0.05,
+    conf_level: float = 0.95,
+) -> PuniformResult:
+    """Apply the p-uniform method to correct for publication bias.
+
+    p-uniform models publication bias as selection on statistical significance:
+    only studies with p < `alpha` are assumed to be published. Under the true
+    pooled effect μ, the conditional p-values of the significant studies are
+    uniformly distributed. The method finds the μ that achieves this, providing
+    a bias-corrected estimate and a test for the presence of publication bias.
+
+    Parameters
+    ----------
+    es : EffectSizeResult
+        Effect sizes and sampling variances from `effect_size()`.
+    result : MetaResult
+        Unadjusted pooled result from `meta()`.
+    alpha : float
+        Significance level used to identify published (significant) studies.
+        Default 0.05.
+    conf_level : float
+        Confidence level for the CI. Default 0.95.
+
+    Returns
+    -------
+    PuniformResult
+
+    Notes
+    -----
+    Only studies with z_i = yi/sqrt(vi) > norm.ppf(1 - alpha/2) (positive,
+    significant) are used. Studies with negative or non-significant effects are
+    excluded from the estimation. At least two significant studies are required.
+
+    The publication-bias test statistic is the standardised L-statistic:
+    the sum of probit-transformed conditional p-values evaluated at μ = 0,
+    divided by sqrt(k_sig). Large values indicate upward bias.
+
+    Examples
+    --------
+    ```{python}
+    import pandas as pd
+    import glassdelta as gd
+
+    bcg = pd.DataFrame({
+        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+    })
+    es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+    m = gd.meta(es)
+    gd.puniform(es, m)
+    ```
+    """
+    yi = es.yi.copy()
+    vi = es.vi.copy()
+    k = es.k
+    z_alpha = float(norm.ppf(1.0 - alpha / 2.0))
+
+    zi = yi / np.sqrt(vi)
+    sig_mask = zi > z_alpha
+    yi_sig = yi[sig_mask]
+    vi_sig = vi[sig_mask]
+    k_sig = int(sig_mask.sum())
+
+    if k_sig < 2:
+        raise ValueError(
+            f"p-uniform requires at least 2 significant studies; found {k_sig}."
+        )
+
+    L0 = _pu_score(0.0, yi_sig, vi_sig, z_alpha) / np.sqrt(k_sig)
+    p_bias = float(2.0 * norm.sf(abs(L0)))
+
+    # Expand bounds until the score function changes sign so brentq can bracket.
+    mu_max = float(max(float(yi_sig.max()) * 3.0, 10.0))
+    mu_min = -mu_max
+    for _ in range(25):
+        s_lo = _pu_score(mu_min, yi_sig, vi_sig, z_alpha)
+        s_hi = _pu_score(mu_max, yi_sig, vi_sig, z_alpha)
+        if s_lo > 0.0 and s_hi < 0.0:
+            break
+        mu_max *= 2.0
+        mu_min = -mu_max
+
+    try:
+        mu_hat = float(brentq(_pu_score, mu_min, mu_max,
+                               args=(yi_sig, vi_sig, z_alpha),
+                               xtol=1e-8, maxiter=1000))
+    except ValueError:
+        s_lo = _pu_score(mu_min, yi_sig, vi_sig, z_alpha)
+        s_hi = _pu_score(mu_max, yi_sig, vi_sig, z_alpha)
+        mu_hat = mu_min if abs(s_lo) < abs(s_hi) else mu_max
+
+    z_crit = float(norm.ppf((1.0 + conf_level) / 2.0))
+    half_width = z_crit * np.sqrt(k_sig)
+
+    def _score_minus_target(mu: float, target: float) -> float:
+        return _pu_score(mu, yi_sig, vi_sig, z_alpha) - target
+
+    try:
+        ci_lo = float(brentq(_score_minus_target, mu_min, mu_hat,
+                              args=(half_width,), xtol=1e-8, maxiter=1000))
+    except ValueError:
+        ci_lo = mu_min
+
+    try:
+        ci_hi = float(brentq(_score_minus_target, mu_hat, mu_max,
+                              args=(-half_width,), xtol=1e-8, maxiter=1000))
+    except ValueError:
+        ci_hi = mu_max
+
+    return PuniformResult(
+        estimate=mu_hat,
+        ci_low=ci_lo,
+        ci_high=ci_hi,
+        p_bias=p_bias,
+        k_sig=k_sig,
+        k=k,
+        alpha=alpha,
+        conf_level=conf_level,
+        original=result,
     )
