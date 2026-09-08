@@ -1,0 +1,102 @@
+---
+title: "p-uniform"
+---
+
+```{python}
+#| echo: false
+import warnings
+warnings.filterwarnings("ignore")
+import pandas as pd
+
+bcg = pd.DataFrame({
+    "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+    "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+    "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+    "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+})
+```
+
+## The p-uniform approach
+
+p-uniform (van Aert, Wicherts & van Assen, 2014) corrects for publication bias by
+exploiting the distribution of p-values from statistically significant studies.
+The key insight: if only significant studies are published, the p-values of those
+studies should be *uniformly distributed on (0, 1)* under the true pooled effect μ.
+p-uniform finds the μ for which this holds, providing a bias-corrected estimate.
+
+## Assumptions
+
+1. **Selection on significance** — studies are published only when their one-sided
+   z-score exceeds the critical value at `alpha` (default 0.05).
+2. **Positive effects only** — the current implementation uses studies with
+   z_i = y_i / √v_i > z_{α/2}.
+3. **At least two significant studies** are required.
+
+When publication bias is severe the corrected estimate will be smaller (or even
+negative) compared to the naive pooled estimate.
+
+## Fitting with `puniform()`
+
+```{python}
+import pandas as pd
+import glassdelta as gd
+
+bcg = pd.DataFrame({
+    "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+    "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+    "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+    "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+})
+es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+m = gd.meta(es)
+pu = gd.puniform(es, m)
+pu
+```
+
+The output shows:
+
+- **unadjusted** — the naive REML pooled estimate
+- **adjusted** — the p-uniform bias-corrected estimate with CI
+- **bias test** — p-value for H₀: no publication bias (uniform q_i at μ = 0)
+
+`puniform()` can also be called as a method on `MetaResult`:
+
+```{python}
+pu2 = m.puniform(es)
+pu2
+```
+
+## The publication-bias test
+
+The L-statistic at μ = 0 tests whether the conditional p-values of significant
+studies are consistent with no selection bias. The standardised statistic is:
+
+```
+L₀ = Σ Φ⁻¹(q_i(0)) / √k_sig
+```
+
+Under H₀ this is approximately standard normal. A large positive L₀ indicates that
+p-values are concentrated near the significance threshold — a signature of bias.
+
+```{python}
+print(f"p-value for bias test: {pu.p_bias:.4f}")
+print(f"Significant studies used: {pu.k_sig} of {pu.k}")
+```
+
+## Comparing with other bias corrections
+
+It is good practice to triangulate across multiple methods. Here we compare the
+p-uniform estimate with trim-and-fill and the Vevea-Hedges selection model:
+
+```{python}
+tf = gd.trimfill(es, m)
+sm = gd.selection_model(es, m)
+
+print(f"Unadjusted (REML) : {m.estimate:.4f}")
+print(f"p-uniform         : {pu.estimate:.4f}  95% CI [{pu.ci_low:.4f}, {pu.ci_high:.4f}]")
+print(f"Trim-and-fill     : {tf.estimate:.4f}  95% CI [{tf.ci_low:.4f}, {tf.ci_high:.4f}]")
+print(f"Selection model   : {sm.estimate:.4f}  95% CI [{sm.ci_low:.4f}, {sm.ci_high:.4f}]")
+```
+
+Convergence across methods strengthens the conclusion; divergence signals that
+assumptions differ in important ways and warrants closer inspection.
