@@ -54,6 +54,7 @@ from glassdelta._render_gt import (
     labbe_plot,
     loo_forest_plot,
     radial_plot,
+    summary_table,
 )
 
 try:
@@ -109,6 +110,7 @@ __all__ = [
     "rve",
     "selection_model",
     "subgroup",
+    "summary_table",
     "trimfill",
     "__version__",
 ]

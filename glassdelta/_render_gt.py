@@ -43,10 +43,11 @@ __all__ = [
     "metareg_plot",
     "radial_plot",
     "subgroup_plot",
+    "summary_table",
     "trimfill_plot",
 ]
 
-_LOG_MEASURES: frozenset[str] = frozenset({"OR", "RR", "PLO", "IRR", "IR"})
+_LOG_MEASURES: frozenset[str] = frozenset({"OR", "RR", "PLO", "IRR", "IR", "ROM"})
 _TANH_MEASURES: frozenset[str] = frozenset({"ZCOR"})
 
 _MEASURE_LABELS: dict[str, tuple[str, str]] = {
@@ -62,6 +63,7 @@ _MEASURE_LABELS: dict[str, tuple[str, str]] = {
     "IR": ("Incidence Rate", "Log Incidence Rate"),
     "ZCOR": ("Correlation (r)", "Fisher's z"),
     "SMCC": ("Std. Mean Change", "Std. Mean Change"),
+    "ROM": ("Ratio of Means", "Log Ratio of Means"),
 }
 
 
@@ -69,6 +71,154 @@ def _back_transform(x: Any, measure: str) -> Any:
     if measure in _TANH_MEASURES:
         return np.tanh(x)
     return np.exp(x)
+
+
+def summary_table(
+    result: "MetaResult",
+    *,
+    back_transform: bool | None = None,
+    digits: int = 4,
+) -> Any:
+    """Produce a formatted summary table of a meta-analysis result.
+
+    Parameters
+    ----------
+    result : MetaResult
+        Pooled result from `meta()`.
+    back_transform : bool, optional
+        Exponentiate estimates for log-scale measures and apply `tanh` for
+        Fisher's-z measures. Defaults to `True` for `OR`, `RR`, `PLO`, `IRR`,
+        `IR`, `ROM`, and `ZCOR`; `False` otherwise.
+    digits : int
+        Decimal places for numeric values. Default 4.
+
+    Returns
+    -------
+    great_tables.GT or pandas.DataFrame
+        A `GT` object when `great_tables` is available; a plain `DataFrame` otherwise.
+
+    Examples
+    --------
+    Summarize BCG meta-analysis results as a table:
+
+    ```{python}
+    import pandas as pd
+    import glassdelta as gd
+
+    bcg = pd.DataFrame({
+        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+    })
+    es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+    m = gd.meta(es, method="REML")
+    gd.summary_table(m)
+    ```
+    """
+    try:
+        import pandas as pd
+    except ImportError as exc:
+        raise ImportError("pandas is required for summary_table.") from exc
+
+    if back_transform is None:
+        back_transform = result.measure in _LOG_MEASURES or result.measure in _TANH_MEASURES
+
+    est = float(result.estimate)
+    ci_lo = float(result.ci_low)
+    ci_hi = float(result.ci_high)
+    se = float(result.se)
+    pct = int(result.conf_level * 100)
+
+    if back_transform:
+        if result.measure in _TANH_MEASURES:
+            est_bt = float(np.tanh(est))
+            ci_lo_bt = float(np.tanh(ci_lo))
+            ci_hi_bt = float(np.tanh(ci_hi))
+        else:
+            est_bt = float(np.exp(est))
+            ci_lo_bt = float(np.exp(ci_lo))
+            ci_hi_bt = float(np.exp(ci_hi))
+        bt_label, raw_label = _MEASURE_LABELS.get(result.measure, ("Effect", "Effect (raw)"))
+    else:
+        _, raw_label = _MEASURE_LABELS.get(result.measure, ("Effect", "Effect"))
+        bt_label = raw_label
+
+    def _fmt(x: float) -> str:
+        return f"{x:.{digits}f}"
+
+    def _fmt_p(p: float) -> str:
+        return "< 0.0001" if p < 0.0001 else f"{p:.4f}"
+
+    rows_est = [
+        ("Method", result.method),
+        ("k (studies)", str(result.k)),
+        (f"Estimate ({raw_label})", _fmt(est)),
+        (f"{pct}% CI", f"[{_fmt(ci_lo)}, {_fmt(ci_hi)}]"),
+    ]
+    if back_transform and result.measure in (_LOG_MEASURES | _TANH_MEASURES):
+        rows_est += [
+            (f"Estimate ({bt_label})", _fmt(est_bt)),
+            (f"{pct}% CI (back-transformed)", f"[{_fmt(ci_lo_bt)}, {_fmt(ci_hi_bt)}]"),
+        ]
+    z_stat = est / se if se > 0 else float("nan")
+    rows_est += [
+        ("SE", _fmt(se)),
+        ("z", _fmt(z_stat)),
+    ]
+    pval = getattr(result, "pval", None)
+    if pval is not None:
+        rows_est.append(("p-value", _fmt_p(float(pval))))
+
+    rows_het: list[tuple[str, str]] = []
+    q = getattr(result, "q", None)
+    q_df = getattr(result, "q_df", None)
+    q_pvalue = getattr(result, "q_pvalue", None)
+    i2 = getattr(result, "i2", None)
+    tau2 = getattr(result, "tau2", None)
+    h2 = getattr(result, "h2", None)
+
+    if q is not None:
+        rows_het.append(("Q", _fmt(float(q))))
+    if q_df is not None:
+        rows_het.append(("df", str(int(q_df))))
+    if q_pvalue is not None:
+        rows_het.append(("p(Q)", _fmt_p(float(q_pvalue))))
+    if i2 is not None:
+        rows_het.append(("I²", f"{float(i2):.1f}%"))
+    if tau2 is not None:
+        rows_het.append(("τ²", _fmt(float(tau2))))
+    if h2 is not None:
+        rows_het.append(("H²", _fmt(float(h2))))
+
+    try:
+        import great_tables as gt
+
+        _all_rows = [("Pooled estimate", k, v) for k, v in rows_est]
+        _all_rows += [("Heterogeneity", k, v) for k, v in rows_het]
+        df = pd.DataFrame(_all_rows, columns=["Section", "Statistic", "Value"])
+        tbl = (
+            gt.GT(df, rowname_col="Statistic", groupname_col="Section")
+            .tab_header(
+                title="Meta-Analysis Results",
+                subtitle=f"measure = {result.measure}",
+            )
+            .cols_hide("Section")
+            .tab_style(
+                style=gt.style.text(weight="bold"),
+                locations=gt.loc.row_groups(),
+            )
+            .tab_options(table_width="400px")
+        )
+        return tbl
+    except ImportError:
+        all_rows = [
+            {"Section": "Pooled estimate", "Statistic": k, "Value": v} for k, v in rows_est
+        ]
+        all_rows += [
+            {"Section": "Heterogeneity", "Statistic": k, "Value": v} for k, v in rows_het
+        ]
+        return pd.DataFrame(all_rows)
 
 
 def forest_plot(

@@ -234,6 +234,32 @@ def _calc_zcor(
     return yi, vi
 
 
+def _calc_rom(
+    m1i: NDArray[_F64],
+    m2i: NDArray[_F64],
+    sd1i: NDArray[_F64],
+    sd2i: NDArray[_F64],
+    n1i: NDArray[_F64],
+    n2i: NDArray[_F64],
+) -> tuple[NDArray[_F64], NDArray[_F64]]:
+    """Log ratio of means (response ratio).
+
+    `m1i`/`m2i` = group means, `sd1i`/`sd2i` = standard deviations, `n1i`/`n2i` = sample sizes.
+    Back-transform via `exp` recovers the ratio m2/m1.
+
+    Lajeunesse (2011); Borenstein et al. (2009).
+    """
+    m1 = np.asarray(m1i, dtype=np.float64)
+    m2 = np.asarray(m2i, dtype=np.float64)
+    sd1 = np.asarray(sd1i, dtype=np.float64)
+    sd2 = np.asarray(sd2i, dtype=np.float64)
+    n1 = np.asarray(n1i, dtype=np.float64)
+    n2 = np.asarray(n2i, dtype=np.float64)
+    yi = np.log(m2 / m1)
+    vi = sd1**2 / (n1 * m1**2) + sd2**2 / (n2 * m2**2)
+    return yi, vi
+
+
 def _calc_smcc(
     m1i: NDArray[_F64],
     m2i: NDArray[_F64],
@@ -274,6 +300,7 @@ _REQUIRED_COLS: dict[str, list[str]] = {
     "IR": ["x1i", "t1i"],
     "ZCOR": ["ri", "ni"],
     "SMCC": ["m1i", "m2i", "sd1i", "ni", "ri"],
+    "ROM": ["m1i", "m2i", "sd1i", "sd2i", "n1i", "n2i"],
 }
 
 
@@ -355,6 +382,7 @@ def effect_size(
         * `"IR"`: log incidence rate (single-group)
         * `"ZCOR"`: Fisher's z (back-transforms to correlation r via tanh)
         * `"SMCC"`: standardized mean change for pre-post (within-subject) designs
+        * `"ROM"`: log ratio of means (back-transforms to ratio m2/m1 via exp)
 
     labels : str, optional
         Column name containing study labels.
@@ -371,6 +399,7 @@ def effect_size(
         IRR           x1i, t1i, x2i, t2i
         IR            x1i, t1i
         SMCC          m1i, m2i, sd1i, ni, ri
+        ROM           m1i, m2i, sd1i, sd2i, n1i, n2i
         ============  ======================================
 
     Returns
@@ -457,6 +486,15 @@ def effect_size(
             cols["sd1i"],
             cols["ni"],
             cols["ri"],
+        )
+    elif measure == "ROM":
+        yi, vi = _calc_rom(
+            cols["m1i"],
+            cols["m2i"],
+            cols["sd1i"],
+            cols["sd2i"],
+            cols["n1i"],
+            cols["n2i"],
         )
     else:
         raise RuntimeError(f"Unhandled measure {measure!r}.")  # pragma: no cover
