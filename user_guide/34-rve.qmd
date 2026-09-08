@@ -1,0 +1,95 @@
+---
+title: "Robust variance estimation"
+---
+
+## Dependent effect sizes
+
+Many meta-analyses include studies that contribute more than one effect size — for example, a
+single trial reporting outcomes at multiple time points, or a paper comparing two treatments
+against a shared control. Standard inverse-variance pooling assumes independence across all effect
+sizes; violating that assumption inflates precision and narrows confidence intervals.
+
+When the within-study covariance matrix is known, `mvmeta()` models dependence directly. When it
+is unknown — the common case — **robust variance estimation (RVE)** provides a sandwich correction
+that protects inference without requiring that matrix.
+
+## The sandwich estimator
+
+RVE (Hedges, Tipton, & Johnson, 2010; Tipton, 2015) treats studies as clusters and computes a
+cluster-robust sandwich variance estimator:
+
+$$
+\hat{V}_{\text{sand}} = (X^\top W X)^{-1}
+  \Bigl[\sum_j X_j^\top W_j \hat{e}_j \hat{e}_j^\top W_j X_j\Bigr]
+  (X^\top W X)^{-1}
+$$
+
+where $\hat{e}_j = y_j - X_j \hat\beta$ are the within-cluster residuals and
+$W_j = \text{diag}(w_i)$ uses working weights $w_i = 1 / (v_i + \tau^2)$.
+
+Point estimates $\hat\beta$ are identical to weighted least squares — only the standard errors
+change. Inference uses a t-distribution with $df = n_{\text{clusters}} - p$ degrees of freedom.
+
+The optional **CR2 small-sample correction** (Tipton, 2015) replaces $\hat{e}_j$ with
+leverage-adjusted residuals $(I - H_{jj})^{-1/2} \hat{e}_j$, which reduces bias when cluster
+sizes are small.
+
+## Simple pooling with RVE
+
+Create synthetic data with 5 clusters of 4 effect sizes each:
+
+```{python}
+import numpy as np
+import glassdelta as gd
+
+rng = np.random.default_rng(42)
+k = 20
+yi = rng.normal(0.3, 0.4, k)
+vi = rng.uniform(0.02, 0.08, k)
+cluster = np.repeat(np.arange(1, 6), 4)  # 5 clusters of 4
+
+es = gd.EffectSizeResult(yi=yi, vi=vi, measure="SMD")
+result = gd.rve(es, cluster)
+result
+```
+
+The intercept is the pooled estimate. The robust standard error and 95 % CI account for
+within-cluster dependence.
+
+## Meta-regression with RVE
+
+Pass a design matrix to regress effect sizes on a moderator:
+
+```{python}
+rng2 = np.random.default_rng(7)
+mod = rng2.normal(0, 1, k)
+X = np.column_stack([np.ones(k), mod])
+
+reg = gd.rve(es, cluster, X=X, coef_names=["intercept", "moderator"])
+reg
+```
+
+The output reports robust SEs for both the intercept and the moderator slope.
+
+## CR0 vs CR2
+
+By default `rve()` applies the CR2 small-sample correction (`small_sample=True`). Pass
+`small_sample=False` for the uncorrected CR0 estimator:
+
+```{python}
+cr0 = gd.rve(es, cluster, small_sample=False)
+cr2 = gd.rve(es, cluster, small_sample=True)
+
+print(f"CR0 SE: {cr0.se[0]:.4f}")
+print(f"CR2 SE: {cr2.se[0]:.4f}")
+```
+
+CR2 generally produces larger, more conservative standard errors, which is preferable with few
+clusters. With many large clusters the two converge.
+
+You can also supply a `tau2` value (between-study variance) to use random-effects working weights:
+
+```{python}
+re_result = gd.rve(es, cluster, tau2=0.05)
+re_result
+```
