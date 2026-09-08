@@ -1,0 +1,102 @@
+---
+title: "Power analysis"
+---
+
+```{python}
+#| echo: false
+import warnings
+warnings.filterwarnings("ignore")
+```
+
+## Why power matters in meta-analysis
+
+Power in meta-analysis is the probability that a pooled test will correctly reject
+the null hypothesis when the true pooled effect is non-zero. Unlike primary studies,
+where a single sample size drives power, meta-analytic power depends on:
+
+- the number of studies **k**
+- the average sampling variance per study **avg_vi** (smaller = more precise studies)
+- the hypothesized true effect **μ**
+- the between-study variance **τ²** (heterogeneity dilutes precision)
+
+Planning ahead — either checking power for a planned review or finding the minimum k
+needed — helps researchers decide whether a meta-analysis is worth conducting.
+
+## Fixed-effect vs random-effects power
+
+Under a **fixed-effect** model (τ² = 0), all heterogeneity is sampling error. The
+pooled standard error shrinks exactly as 1/√k, so power grows quickly with k.
+
+Under a **random-effects** model the pooled SE is:
+
+```
+SE = sqrt((avg_vi + τ²) / k)
+```
+
+Because τ² adds a floor to uncertainty, power grows more slowly and plateaus as k
+increases. Setting `tau2=0.0` (the default) gives fixed-effect power.
+
+## Computing power for a planned study
+
+Use `meta_power()` with a fixed `k` to compute the expected power:
+
+```{python}
+import glassdelta as gd
+
+result = gd.meta_power(k=20, avg_vi=0.05, mu=0.5, tau2=0.02)
+result
+```
+
+The non-centrality parameter is `mu / sqrt((avg_vi + tau2) / k)`. Power is computed
+from the standard normal (or t with df = k−1 when `hk=True`).
+
+## Finding the minimum k for target power
+
+Pass `target_power` instead of `k` to find the smallest k that achieves the desired
+power:
+
+```{python}
+result = gd.meta_power(avg_vi=0.05, mu=0.5, tau2=0.02, target_power=0.80)
+result
+```
+
+The search sweeps k from 2 up to `k_max` (default 5000) and returns the first k
+where power ≥ target_power.
+
+```{python}
+result_strict = gd.meta_power(avg_vi=0.05, mu=0.5, tau2=0.02, target_power=0.90)
+result_strict
+```
+
+## Effect of τ² on power
+
+Increasing between-study heterogeneity reduces power. Compare three levels of τ²
+for k = 25 studies with μ = 0.4 and avg_vi = 0.04:
+
+```{python}
+import pandas as pd
+
+rows = []
+for tau2 in [0.00, 0.02, 0.05, 0.10]:
+    r = gd.meta_power(k=25, avg_vi=0.04, mu=0.4, tau2=tau2)
+    rows.append({"tau2": tau2, "power": round(r.power, 3)})
+
+pd.DataFrame(rows)
+```
+
+As τ² grows, studies pull in different directions and the pooled estimate becomes
+less precise, reducing power substantially.
+
+## Hartung-Knapp adjustment
+
+When `hk=True`, the function uses the t-distribution with df = k−1 instead of the
+normal, reflecting extra uncertainty in the variance estimate. This gives
+conservative (lower) power:
+
+```{python}
+z_result = gd.meta_power(k=15, avg_vi=0.05, mu=0.5, tau2=0.02, hk=False)
+hk_result = gd.meta_power(k=15, avg_vi=0.05, mu=0.5, tau2=0.02, hk=True)
+
+print(f"z-based power : {z_result.power:.3f}")
+print(f"HK-adjusted   : {hk_result.power:.3f}")
+```
