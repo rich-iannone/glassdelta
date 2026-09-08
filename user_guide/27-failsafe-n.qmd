@@ -1,0 +1,101 @@
+---
+title: Fail-safe N
+guide-section: "Publication bias"
+---
+
+```{python}
+#| echo: false
+#| output: false
+import great_docs as gd
+
+gd.enable_tbl_preview(n_head=8, n_tail=3)
+```
+
+Publication-bias diagnostics can be categorized into visual methods (funnel
+plots, contour-enhanced funnels) and quantitative methods. Fail-safe N belongs
+to the quantitative camp: instead of examining asymmetry, it asks "how many
+additional studies with null or trivial effects would need to be missing before
+the pooled finding loses significance or practical importance?"
+
+glassdelta provides two fail-safe statistics via `gd.failsafe()`:
+Rosenthal's N and Orwin's N.
+
+## The BCG example
+
+```{python}
+import pandas as pd
+import glassdelta as gd
+
+bcg = pd.DataFrame({
+    "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+    "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+    "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+    "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+})
+
+es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+m = gd.meta(es)
+```
+
+Pass both to `failsafe()`:
+
+```{python}
+fr = gd.failsafe(es, m)
+fr
+```
+
+## Rosenthal's fail-safe N
+
+Rosenthal's formula converts each study's effect size to a Z-score
+(`z_i = y_i / √v_i`), sums them, then asks how many additional null studies
+(each contributing z = 0) would be needed to push the combined Z below the
+critical value for `alpha`:
+
+```
+N_r = max(0, (Σz_i)² / z_α² − k)
+```
+
+A large N_r means the finding is robust: the file-drawer would have to be
+enormous to explain away the result.
+
+The significance level defaults to `alpha=0.05` but can be adjusted:
+
+```{python}
+gd.failsafe(es, m, alpha=0.01)
+```
+
+## Orwin's fail-safe N
+
+Orwin's formula operates on the pooled estimate rather than individual
+Z-scores. It asks how many studies with a specified effect (`d_missing`,
+default 0.0) would be needed to drive the pooled absolute estimate below a
+trivial threshold (`d_target`):
+
+```
+N_o = max(0, ⌈k × (|μ̂| − |d_target|) / (|d_target| − |d_missing|)⌉)
+```
+
+By default `d_target` is set to half the absolute pooled estimate. You can
+supply a domain-specific threshold:
+
+```{python}
+gd.failsafe(es, m, d_target=0.1, d_missing=0.0)
+```
+
+## Convenience method
+
+`failsafe()` is also available as a method on `MetaResult`:
+
+```{python}
+m.failsafe(es)
+```
+
+## Interpretation
+
+A large Rosenthal N means statistical significance is unlikely to vanish
+even with many unreported null studies. A large Orwin N means the pooled
+effect is far enough from trivial that a very large file-drawer would be
+needed to reduce it to negligible levels. Neither statistic adjusts the
+pooled estimate itself — they are sensitivity indicators, not corrections.
+
+For a corrected-estimate approach, see `gd.trimfill()`.
