@@ -1,0 +1,120 @@
+---
+title: Selection model
+guide-section: "Publication bias"
+---
+
+```{python}
+#| echo: false
+#| output: false
+import great_docs as gd
+
+gd.enable_tbl_preview(n_head=8, n_tail=3)
+```
+
+## Publication bias as a selection process
+
+Most publication-bias methods ask whether the funnel plot looks symmetric. The
+Vevea-Hedges step-function selection model takes a different approach: it
+explicitly models *how* studies enter the literature as a function of their
+p-value.
+
+The underlying idea is that a study's probability of being published depends on
+how statistically significant it is. Studies with very small p-values are almost
+certain to be published; studies with large p-values may languish in file
+drawers. If we can quantify this selection process, we can correct the pooled
+estimate for the resulting bias.
+
+## The Vevea-Hedges model
+
+The model partitions the p-value axis into K intervals using a set of
+cutpoints—by default `(0.005, 0.01, 0.05, 0.10, 0.25, 0.50, 1.00)`—and assigns
+a relative selection weight w_k to each interval. The first interval (most
+significant) has w_1 = 1.0 fixed as the reference. All other weights are
+estimated from the data: w_k < 1 means studies in that interval are less likely
+to be published than the most-significant studies.
+
+The model simultaneously estimates:
+
+- **μ** — the true (bias-corrected) pooled effect
+- **τ²** — the between-study variance
+- **w_2, …, w_K** — relative selection probabilities for each p-value interval
+
+Estimation uses maximum likelihood, with a log-likelihood that includes a
+normalizing constant A_i for each study to account for the fact that only
+selected (published) studies are observed.
+
+## Fitting with `selection_model()`
+
+Pass the `EffectSizeResult` and a `MetaResult` to `selection_model()`. The BCG
+tuberculosis vaccine dataset serves as a running example:
+
+```{python}
+import pandas as pd
+import glassdelta as gd
+
+bcg = pd.DataFrame({
+    "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+    "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+    "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+    "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+})
+
+es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+m = gd.meta(es)
+sel = gd.selection_model(es, m)
+sel
+```
+
+The method is also available directly on the `MetaResult` object:
+
+```{python}
+m.selection_model(es)
+```
+
+You can supply custom cutpoints via `cuts`:
+
+```{python}
+gd.selection_model(es, m, cuts=(0.025, 0.05, 0.10, 0.50, 1.00))
+```
+
+## Interpreting the weights
+
+Each weight is a *relative* probability of selection. A weight of 1.0 means
+studies in that interval are published at the same rate as the most-significant
+ones. A weight of 0.5 means they are half as likely to be published.
+
+Inspect the `weights` attribute directly:
+
+```{python}
+import numpy as np
+
+weights = sel.weights
+cuts = sel.cuts
+
+for i, (w, cut) in enumerate(zip(weights, cuts)):
+    label = f"p < {cut}" if i == 0 else f"{cuts[i-1]} ≤ p < {cut}"
+    print(f"  {label:25s}  w = {w:.3f}")
+```
+
+Weights close to 1.0 across all intervals suggest little selective reporting.
+Weights that drop steeply as p increases are consistent with strong publication
+bias.
+
+## Comparing adjusted and unadjusted estimates
+
+The `original` attribute holds the unadjusted `MetaResult`, making it easy to
+compare:
+
+```{python}
+print(f"Unadjusted: {sel.original.estimate:.4f}  "
+      f"95% CI [{sel.original.ci_low:.4f}, {sel.original.ci_high:.4f}]")
+print(f"Adjusted:   {sel.estimate:.4f}  "
+      f"95% CI [{sel.ci_low:.4f}, {sel.ci_high:.4f}]")
+print(f"τ² (adjusted): {sel.tau2:.4f}")
+print(f"Converged: {sel.converged}")
+```
+
+A shift in the adjusted estimate relative to the unadjusted one—especially
+toward the null—is evidence that publication bias may have inflated the pooled
+result. No shift suggests the selection process has little impact on the
+conclusion.
