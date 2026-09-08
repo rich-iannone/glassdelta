@@ -1,0 +1,52 @@
+---
+title: "Summary table"
+---
+
+## Overview
+
+`summary_table()` (also available as `MetaResult.to_gt()`) produces a formatted HTML summary
+table of a pooled meta-analysis result. It displays the pooled estimate section and a
+heterogeneity section in a clean two-group layout.
+
+When `great_tables` is installed the table is rendered as a styled `GT` object. Otherwise a plain
+`pandas.DataFrame` is returned with a `Section` column that groups the rows.
+
+## Basic usage
+
+```{python}
+import pandas as pd
+import glassdelta as gd
+
+bcg = pd.DataFrame({
+    "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+    "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+    "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+    "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+})
+es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+m = gd.meta(es, method="REML")
+m.to_gt()
+```
+
+You can also call the standalone function:
+
+```{python}
+gd.summary_table(m)
+```
+
+## Back-transformation
+
+For log-scale measures (`OR`, `RR`, `PLO`, `IRR`, `IR`, `ROM`) `back_transform` defaults to
+`True`, adding exponentiated rows alongside the log-scale estimate. Set it explicitly to override:
+
+```{python}
+gd.summary_table(m, back_transform=False)
+```
+
+## Controlling decimal places
+
+Use `digits` to change the number of decimal places shown for numeric values:
+
+```{python}
+gd.summary_table(m, digits=2)
+```
