@@ -32,6 +32,7 @@ __all__ = [
     "MetaResult",
     "MvmetaResult",
     "PuniformResult",
+    "RveResult",
     "SelectionResult",
     "SubgroupResult",
     "TrimFillResult",
@@ -50,6 +51,7 @@ __all__ = [
     "metareg",
     "mvmeta",
     "puniform",
+    "rve",
     "selection_model",
     "subgroup",
     "trimfill",
@@ -1874,6 +1876,8 @@ class MetaRegResult:
         method: str,
         conf_level: float,
         predictor_names: list[str],
+        _X: NDArray[_F64] | None = None,
+        _beta: NDArray[_F64] | None = None,
     ) -> None:
         self.coef = coef
         self.se = se
@@ -1894,6 +1898,8 @@ class MetaRegResult:
         self.method = method
         self.conf_level = conf_level
         self.predictor_names = predictor_names
+        self._X = _X
+        self._beta = _beta
 
     def plot(
         self,
@@ -1917,6 +1923,56 @@ class MetaRegResult:
         from glassdelta._render_gt import metareg_plot
 
         return metareg_plot(self, exclude_intercept=exclude_intercept, width=width)
+
+    def bubble(
+        self,
+        es: EffectSizeResult,
+        *,
+        moderator: "str | int | None" = None,
+        x_label: str | None = None,
+        y_label: str | None = None,
+        back_transform: bool | None = None,
+        width: int = 500,
+        height: int = 400,
+    ) -> Any:
+        """Render a bubble plot for this meta-regression.
+
+        Parameters
+        ----------
+        es : EffectSizeResult
+            Effect sizes used to fit this regression.
+        moderator : str or int, optional
+            Which moderator column to use for the x-axis. Defaults to the
+            first non-intercept column. Pass a string to match by name or
+            an int to select by index into the non-intercept columns.
+        x_label : str, optional
+            X-axis label. Defaults to the moderator name.
+        y_label : str, optional
+            Y-axis label. Inferred from `es.measure` when omitted.
+        back_transform : bool, optional
+            Exponentiate y for log-scale measures. Defaults to `True` for
+            OR, RR, PLO, IRR, IR.
+        width : int
+            Chart width in pixels. Default 500.
+        height : int
+            Chart height in pixels. Default 400.
+
+        Returns
+        -------
+        altair.Chart
+        """
+        from glassdelta._render_gt import bubble_plot
+
+        return bubble_plot(
+            self,
+            es,
+            moderator=moderator,
+            x_label=x_label,
+            y_label=y_label,
+            back_transform=back_transform,
+            width=width,
+            height=height,
+        )
 
     def __repr__(self) -> str:
         level_pct = int(self.conf_level * 100)
@@ -2073,6 +2129,8 @@ def metareg(
         method=result.method,
         conf_level=result.conf_level,
         predictor_names=names,
+        _X=X,
+        _beta=beta,
     )
 
 
@@ -4718,4 +4776,245 @@ def puniform(
         alpha=alpha,
         conf_level=conf_level,
         original=result,
+    )
+
+
+# ── Robust variance estimation ────────────────────────────────────────────────
+
+
+class RveResult:
+    """Results of a robust variance estimation (RVE) analysis.
+
+    Attributes
+    ----------
+    coefficients : ndarray, shape (p,)
+        Regression coefficients (intercept first).
+    se : ndarray, shape (p,)
+        Robust standard errors.
+    ci_low : ndarray, shape (p,)
+        Lower CI bounds.
+    ci_high : ndarray, shape (p,)
+        Upper CI bounds.
+    t_stats : ndarray, shape (p,)
+        t-statistics (coefficients / se).
+    p_values : ndarray, shape (p,)
+        Two-tailed p-values from t(df) distribution.
+    df : float
+        Degrees of freedom for inference.
+    V_robust : ndarray, shape (p, p)
+        Full robust variance-covariance matrix of coefficients.
+    k : int
+        Total number of effect sizes.
+    n_clusters : int
+        Number of clusters.
+    rho : float
+        Assumed within-cluster correlation.
+    small_sample : bool
+        Whether CR2 small-sample correction was applied.
+    conf_level : float
+        Confidence level.
+    coef_names : list of str
+        Names of the coefficients.
+    """
+
+    def __init__(
+        self,
+        *,
+        coefficients: NDArray[_F64],
+        se: NDArray[_F64],
+        ci_low: NDArray[_F64],
+        ci_high: NDArray[_F64],
+        t_stats: NDArray[_F64],
+        p_values: NDArray[_F64],
+        df: float,
+        V_robust: NDArray[_F64],
+        k: int,
+        n_clusters: int,
+        rho: float,
+        small_sample: bool,
+        conf_level: float,
+        coef_names: list[str],
+    ) -> None:
+        self.coefficients = coefficients
+        self.se = se
+        self.ci_low = ci_low
+        self.ci_high = ci_high
+        self.t_stats = t_stats
+        self.p_values = p_values
+        self.df = df
+        self.V_robust = V_robust
+        self.k = k
+        self.n_clusters = n_clusters
+        self.rho = rho
+        self.small_sample = small_sample
+        self.conf_level = conf_level
+        self.coef_names = coef_names
+
+    def __repr__(self) -> str:
+        pct = int(self.conf_level * 100)
+        corr = "CR2" if self.small_sample else "CR0"
+        lines = [
+            f"RveResult(k={self.k}, clusters={self.n_clusters}, "
+            f"rho={self.rho}, {corr}, df={self.df:.1f})"
+        ]
+        for j, name in enumerate(self.coef_names):
+            p = self.p_values[j]
+            p_str = f"{p:.4f}" if p >= 0.0001 else "<0.0001"
+            lines.append(
+                f"  {name:<20s}  est={self.coefficients[j]:.4f}  "
+                f"SE={self.se[j]:.4f}  "
+                f"{pct}%CI[{self.ci_low[j]:.4f},{self.ci_high[j]:.4f}]  "
+                f"p={p_str}"
+            )
+        return "\n".join(lines)
+
+
+def rve(
+    es: EffectSizeResult,
+    cluster: Any,
+    *,
+    X: Any = None,
+    tau2: float | None = None,
+    rho: float = 0.8,
+    small_sample: bool = True,
+    conf_level: float = 0.95,
+    coef_names: list[str] | None = None,
+) -> RveResult:
+    """Apply robust variance estimation (RVE) for dependent effect sizes.
+
+    Computes a pooled estimate or meta-regression coefficients with sandwich
+    (heteroscedasticity- and cluster-robust) standard errors. Suitable when
+    studies contribute multiple dependent effect sizes and the within-study
+    covariance matrix is unknown.
+
+    Parameters
+    ----------
+    es : EffectSizeResult
+        Effect sizes and sampling variances from `effect_size()`.
+    cluster : array-like
+        Cluster membership labels, one per effect size (same order as `es`).
+    X : array-like, shape (k, p), optional
+        Design matrix (including the intercept column). If `None`, uses a
+        column of ones (simple pooling, intercept only).
+    tau2 : float, optional
+        Between-study variance for computing working weights `1/(vi + tau2)`.
+        Defaults to 0.0 (fixed-effect working weights).
+    rho : float
+        Assumed within-cluster correlation for working model. Default 0.8.
+        This value does not affect point estimates, only the degrees of
+        freedom computation.
+    small_sample : bool
+        Apply CR2 leverage-adjusted residuals (Tipton 2015). Default `True`.
+    conf_level : float
+        Confidence level for coefficient CIs. Default 0.95.
+    coef_names : list of str, optional
+        Names for the coefficients. Defaults to `['intercept', 'x1', ...]`.
+
+    Returns
+    -------
+    RveResult
+
+    Notes
+    -----
+    Point estimates are identical to WLS with weights `1/(vi + tau2)`. Only
+    the standard errors differ from the model-based SEs.
+
+    Examples
+    --------
+    ```{python}
+    import numpy as np
+    import glassdelta as gd
+
+    rng = np.random.default_rng(42)
+    k = 20
+    yi = rng.normal(0.3, 0.4, k)
+    vi = rng.uniform(0.02, 0.08, k)
+    cluster = np.repeat(np.arange(1, 6), 4)  # 5 clusters of 4
+    es = gd.EffectSizeResult(yi=yi, vi=vi, measure="SMD")
+    gd.rve(es, cluster)
+    ```
+    """
+    yi_arr = es.yi.copy()
+    vi_arr = es.vi.copy()
+    k_total = es.k
+
+    if X is None:
+        X_mat = np.ones((k_total, 1), dtype=np.float64)
+        default_names = ["intercept"]
+    else:
+        X_mat = np.asarray(X, dtype=np.float64)
+        if X_mat.ndim == 1:
+            X_mat = X_mat.reshape(-1, 1)
+        p_cols = X_mat.shape[1]
+        default_names = ["intercept"] + [f"x{j}" for j in range(1, p_cols)]
+
+    if coef_names is None:
+        coef_names = default_names[: X_mat.shape[1]]
+
+    tau2_val = 0.0 if tau2 is None else float(tau2)
+    wi = 1.0 / (vi_arr + tau2_val)
+    W = np.diag(wi)
+
+    cluster_arr = np.asarray(cluster)
+    unique_clusters = np.unique(cluster_arr)
+    n_clusters = len(unique_clusters)
+    p = X_mat.shape[1]
+
+    XtWX = X_mat.T @ W @ X_mat
+    try:
+        XtWX_inv = np.linalg.inv(XtWX)
+    except np.linalg.LinAlgError:
+        XtWX_inv = np.linalg.pinv(XtWX)
+
+    beta = XtWX_inv @ (X_mat.T @ (wi * yi_arr))
+    resid = yi_arr - X_mat @ beta
+
+    meat = np.zeros((p, p))
+    for j in unique_clusters:
+        idx = np.where(cluster_arr == j)[0]
+        X_j = X_mat[idx]
+        w_j = wi[idx]
+        e_j = resid[idx]
+
+        if small_sample:
+            W_j_half = np.diag(np.sqrt(w_j))
+            H_jj = W_j_half @ X_j @ XtWX_inv @ X_j.T @ W_j_half
+            n_j = len(idx)
+            I_j = np.eye(n_j)
+            A_j = I_j - H_jj
+            eigvals, eigvecs = np.linalg.eigh(A_j)
+            eigvals = np.clip(eigvals, 0.001, None)
+            A_j_inv_half = eigvecs @ np.diag(1.0 / np.sqrt(eigvals)) @ eigvecs.T
+            e_j_adj = A_j_inv_half @ e_j
+        else:
+            e_j_adj = e_j
+
+        g_j = X_j.T @ (w_j * e_j_adj)
+        meat += np.outer(g_j, g_j)
+
+    V_robust = XtWX_inv @ meat @ XtWX_inv
+
+    df = max(1.0, float(n_clusters - p))
+    se_arr = np.sqrt(np.maximum(0.0, np.diag(V_robust)))
+    t_stats = beta / se_arr
+    t_crit = float(t_dist.ppf((1.0 + conf_level) / 2.0, df=df))
+    ci_low_arr = beta - t_crit * se_arr
+    ci_high_arr = beta + t_crit * se_arr
+    p_values = np.array([float(2.0 * t_dist.sf(abs(t), df=df)) for t in t_stats])
+
+    return RveResult(
+        coefficients=beta,
+        se=se_arr,
+        ci_low=ci_low_arr,
+        ci_high=ci_high_arr,
+        t_stats=t_stats,
+        p_values=p_values,
+        df=df,
+        V_robust=V_robust,
+        k=k_total,
+        n_clusters=n_clusters,
+        rho=rho,
+        small_sample=small_sample,
+        conf_level=conf_level,
+        coef_names=list(coef_names),
     )
