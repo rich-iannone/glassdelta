@@ -49,6 +49,8 @@ nav_icons:
     "Multilevel meta-analysis": git-branch
     "Selection model": funnel
     "Multivariate meta-analysis": table-2
+    "Power analysis": zap
+    "p-uniform": filter-x
     "Publication bias": search
     "Glossary": book-open
 
@@ -192,6 +194,9 @@ reference:
       - failsafe
       - name: FailsafeResult
         members: true
+      - selection_model
+      - name: SelectionResult
+        members: true
 
   - title: Multilevel meta-analysis
     desc: >
@@ -219,4 +224,22 @@ reference:
     contents:
       - mvmeta
       - name: MvmetaResult
+        members: true
+
+  - title: Power analysis
+    desc: >
+      Compute the expected power of a meta-analytic test, or find the minimum
+      number of studies needed to achieve a target power.
+    contents:
+      - meta_power
+      - name: MetaPowerResult
+        members: true
+
+  - title: Publication bias
+    desc: >
+      p-uniform corrects the pooled estimate for publication bias using the
+      distribution of p-values from statistically significant studies.
+    contents:
+      - puniform
+      - name: PuniformResult
         members: true
