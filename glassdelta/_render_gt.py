@@ -28,6 +28,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "baujat_plot",
+    "bubble_plot",
     "cumulative_forest_plot",
     "cumulative_plot",
     "doi_plot",
@@ -1875,6 +1876,177 @@ def metareg_plot(
         .configure_axis(grid=False)
     )
     return chart
+
+
+# ── Bubble plot for meta-regression ──────────────────────────────────────────
+
+
+def bubble_plot(
+    reg_result: MetaRegResult,
+    es: EffectSizeResult,
+    *,
+    moderator: "str | int | None" = None,
+    x_label: str | None = None,
+    y_label: str | None = None,
+    back_transform: bool | None = None,
+    width: int = 500,
+    height: int = 400,
+) -> Any:
+    """Render a bubble plot for a meta-regression with a single continuous moderator.
+
+    Each study is plotted as a circle at (moderator value, effect size) with
+    area proportional to precision (1/vi). A weighted regression line from the
+    fitted `MetaRegResult` is overlaid.
+
+    Parameters
+    ----------
+    reg_result : MetaRegResult
+        Output of `metareg()`.
+    es : EffectSizeResult
+        Effect sizes and sampling variances used to fit the regression.
+    moderator : str or int, optional
+        Which moderator to plot on the x-axis. Defaults to the first
+        non-intercept column. Pass a string to match by predictor name or
+        an int to select by index (0 = first non-intercept column).
+    x_label : str, optional
+        X-axis label. Defaults to the moderator name.
+    y_label : str, optional
+        Y-axis label. Inferred from `es.measure` when omitted.
+    back_transform : bool, optional
+        Exponentiate y for log-scale measures. Defaults to `True` for
+        OR, RR, PLO, IRR, IR and `False` otherwise.
+    width : int
+        Chart width in pixels. Default 500.
+    height : int
+        Chart height in pixels. Default 400.
+
+    Returns
+    -------
+    altair.LayerChart
+    """
+    import altair as alt
+
+    if reg_result._X is None or reg_result._beta is None:
+        raise ValueError(
+            "bubble_plot requires a MetaRegResult fitted with the current version of metareg()."
+        )
+
+    X = reg_result._X
+    beta = reg_result._beta
+    names = reg_result.predictor_names
+
+    non_intercept = [n for n in names if n != "intercept"]
+    if len(non_intercept) == 0:
+        raise ValueError("bubble_plot requires at least one non-intercept moderator.")
+
+    if moderator is None:
+        if len(non_intercept) > 1:
+            raise ValueError(
+                f"Multiple moderators present ({non_intercept}). "
+                "Specify `moderator` by name or index."
+            )
+        mod_name = non_intercept[0]
+    elif isinstance(moderator, str):
+        if moderator not in non_intercept:
+            raise ValueError(f"Moderator {moderator!r} not found. Available: {non_intercept}.")
+        mod_name = moderator
+    else:
+        idx_int = int(moderator)
+        if idx_int < 0 or idx_int >= len(non_intercept):
+            raise ValueError(
+                f"Moderator index {idx_int} out of range (0..{len(non_intercept) - 1})."
+            )
+        mod_name = non_intercept[idx_int]
+
+    col_idx = names.index(mod_name)
+    x_vals = X[:, col_idx]
+
+    measure = es.measure
+    do_bt = (measure in _LOG_MEASURES) if back_transform is None else back_transform
+
+    if y_label is None:
+        bt_label, raw_label = _MEASURE_LABELS.get(measure, ("Effect Size", "Effect Size"))
+        y_label = bt_label if do_bt else raw_label
+
+    if x_label is None:
+        x_label = mod_name
+
+    yi = es.yi.copy()
+    vi = es.vi.copy()
+    k = es.k
+    default_labels = [f"Study {i + 1}" for i in range(k)]
+    labels = es.labels if es.labels is not None else default_labels
+
+    yi_plot = np.exp(yi) if do_bt else yi
+    sizes = 1.0 / vi
+    sizes_norm = sizes / sizes.max() * 800.0 + 30.0
+
+    rows = [
+        {
+            "label": str(labels[i]),
+            "x": float(x_vals[i]),
+            "y": float(yi_plot[i]),
+            "size": float(sizes_norm[i]),
+            "yi_raw": float(yi[i]),
+            "vi": float(vi[i]),
+        }
+        for i in range(k)
+    ]
+
+    x_grid = np.linspace(float(x_vals.min()), float(x_vals.max()), 100)
+    X_pred = np.tile(X.mean(axis=0), (100, 1))
+    X_pred[:, col_idx] = x_grid
+    y_line = X_pred @ beta
+    if do_bt:
+        y_line = np.exp(y_line)
+
+    line_rows = [{"x": float(x_grid[i]), "y_line": float(y_line[i])} for i in range(100)]
+
+    pts = (
+        alt.Chart(alt.Data(values=rows))
+        .mark_point(filled=True, opacity=0.7, color="#1e6091")
+        .encode(
+            x=alt.X("x:Q", title=x_label, axis=alt.Axis(titleFontSize=11, labelFontSize=10)),
+            y=alt.Y("y:Q", title=y_label, axis=alt.Axis(titleFontSize=11, labelFontSize=10)),
+            size=alt.Size("size:Q", legend=None),
+            tooltip=[
+                alt.Tooltip("label:N", title="Study"),
+                alt.Tooltip("x:Q", title=x_label, format=".3f"),
+                alt.Tooltip("y:Q", title=y_label, format=".4f"),
+                alt.Tooltip("vi:Q", title="Sampling variance", format=".4f"),
+            ],
+        )
+    )
+
+    line = (
+        alt.Chart(alt.Data(values=line_rows))
+        .mark_line(color="#e07020", strokeWidth=2)
+        .encode(
+            x=alt.X("x:Q"),
+            y=alt.Y("y_line:Q"),
+        )
+    )
+
+    coef_val = reg_result.coef[mod_name]
+    se_val = reg_result.se[mod_name]
+    pval_val = reg_result.pval[mod_name]
+    p_str = f"{pval_val:.4f}" if pval_val >= 0.0001 else "<0.0001"
+    footer = (
+        f"Meta-regression bubble plot  |  moderator: {mod_name}  |  "
+        f"coef={coef_val:+.4f}, SE={se_val:.4f}, p={p_str}  |  "
+        f"bubble area ∝ precision (1/vi)"
+    )
+
+    return (
+        alt.layer(pts, line)
+        .properties(
+            width=width,
+            height=height,
+            title=alt.TitleParams(text=footer, anchor="start", fontSize=10, color="#666"),
+        )
+        .configure_view(strokeWidth=0)
+        .configure_axis(grid=False)
+    )
 
 
 # ── Cumulative meta-analysis plot ─────────────────────────────────────────────
