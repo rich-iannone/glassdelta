@@ -53,7 +53,9 @@ nav_icons:
     "p-uniform": filter-x
     "Publication bias": search
     "Bubble plot": circle
+    "Ratio of means": divide
     "Robust variance estimation": shield-check
+    "Summary table": table
     "Glossary": book-open
 
 authors:
@@ -85,6 +87,7 @@ reference:
       - meta
       - name: MetaResult
         members: true
+      - summary_table
 
   - title: Publication bias
     desc: >
