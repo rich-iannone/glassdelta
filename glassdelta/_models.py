@@ -3680,7 +3680,7 @@ def _3l_loglik(
     mu = Wmu / W
 
     quad = 0.0
-    for (idx, y_j, a_j, c_j, use_b) in cluster_cache:
+    for idx, y_j, a_j, c_j, use_b in cluster_cache:
         r_j = y_j - mu
         if use_b:
             vinv_r = a_j * r_j - (a_j * float((a_j * r_j).sum())) / c_j
@@ -3857,8 +3857,12 @@ def meta3(
     reml = method.upper() == "REML"
     eps = 1e-8
 
-    x0 = np.array([np.log(max(float(np.var(yi)) / 2, eps) + eps),
-                   np.log(max(float(np.var(yi)) / 2, eps) + eps)])
+    x0 = np.array(
+        [
+            np.log(max(float(np.var(yi)) / 2, eps) + eps),
+            np.log(max(float(np.var(yi)) / 2, eps) + eps),
+        ]
+    )
 
     res = minimize(
         _3l_loglik,
@@ -3916,7 +3920,7 @@ def meta3(
         ci_high = mu + z_crit * se
 
     wi_fe = 1.0 / vi
-    s2 = float((k - 1) * wi_fe.sum() / (wi_fe.sum()**2 - (wi_fe**2).sum()))
+    s2 = float((k - 1) * wi_fe.sum() / (wi_fe.sum() ** 2 - (wi_fe**2).sum()))
     denom = tau2_w + tau2_b + s2
     i2_within = 100.0 * tau2_w / denom if denom > 0 else 0.0
     i2_between = 100.0 * tau2_b / denom if denom > 0 else 0.0
@@ -3960,13 +3964,19 @@ def _sel_normalizing(
             p_pos = 1.0 - float(norm.cdf((z_lo * np.sqrt(vi) - mu) / sigma_i))
             p_neg = float(norm.cdf((-z_lo * np.sqrt(vi) - mu) / sigma_i))
         elif z_lo == 0.0:
-            p_pos = float(norm.cdf((z_hi * np.sqrt(vi) + mu) / sigma_i)) - float(norm.cdf(mu / sigma_i))
-            p_neg = float(norm.cdf((-mu) / sigma_i)) - float(norm.cdf((-z_hi * np.sqrt(vi) + mu) / sigma_i))
+            p_pos = float(norm.cdf((z_hi * np.sqrt(vi) + mu) / sigma_i)) - float(
+                norm.cdf(mu / sigma_i)
+            )
+            p_neg = float(norm.cdf((-mu) / sigma_i)) - float(
+                norm.cdf((-z_hi * np.sqrt(vi) + mu) / sigma_i)
+            )
         else:
-            p_pos = (float(norm.cdf((z_hi * np.sqrt(vi) + mu) / sigma_i)) -
-                     float(norm.cdf((z_lo * np.sqrt(vi) + mu) / sigma_i)))
-            p_neg = (float(norm.cdf((-z_lo * np.sqrt(vi) + mu) / sigma_i)) -
-                     float(norm.cdf((-z_hi * np.sqrt(vi) + mu) / sigma_i)))
+            p_pos = float(norm.cdf((z_hi * np.sqrt(vi) + mu) / sigma_i)) - float(
+                norm.cdf((z_lo * np.sqrt(vi) + mu) / sigma_i)
+            )
+            p_neg = float(norm.cdf((-z_lo * np.sqrt(vi) + mu) / sigma_i)) - float(
+                norm.cdf((-z_hi * np.sqrt(vi) + mu) / sigma_i)
+            )
         total += weights[k] * (p_pos + p_neg)
     return max(total, 1e-300)
 
@@ -3994,7 +4004,7 @@ def _sel_loglik(
     ll = 0.0
     for i in range(len(yi)):
         sigma2_i = vi[i] + tau2
-        ll += -0.5 * np.log(2 * np.pi * sigma2_i) - (yi[i] - mu)**2 / (2 * sigma2_i)
+        ll += -0.5 * np.log(2 * np.pi * sigma2_i) - (yi[i] - mu) ** 2 / (2 * sigma2_i)
         k = _sel_interval(zi_abs[i], z_thresholds)
         ll += np.log(weights[k])
         A_i = _sel_normalizing(mu, tau2, vi[i], z_thresholds, weights)
@@ -4035,8 +4045,22 @@ class SelectionResult:
         The unadjusted pooled result (for comparison).
     """
 
-    def __init__(self, *, estimate, se, ci_low, ci_high, tau2, weights,
-                 cuts, k, measure, conf_level, converged, original):
+    def __init__(
+        self,
+        *,
+        estimate,
+        se,
+        ci_low,
+        ci_high,
+        tau2,
+        weights,
+        cuts,
+        k,
+        measure,
+        conf_level,
+        converged,
+        original,
+    ):
         self.estimate = estimate
         self.se = se
         self.ci_low = ci_low
@@ -4130,13 +4154,15 @@ def selection_model(
     k = es.k
 
     cuts_arr = np.array(sorted(cuts))
-    z_thresholds = np.array(sorted([float(norm.ppf(1.0 - c / 2.0)) for c in cuts_arr[:-1]], reverse=True))
+    z_thresholds = np.array(
+        sorted([float(norm.ppf(1.0 - c / 2.0)) for c in cuts_arr[:-1]], reverse=True)
+    )
     zi_abs = np.abs(yi / np.sqrt(vi))
 
     K = len(cuts_arr)
     eps = 1e-8
     mu0 = float(result.estimate)
-    tau2_0 = max(eps, float(getattr(result, 'tau2', 0.0) or eps))
+    tau2_0 = max(eps, float(getattr(result, "tau2", 0.0) or eps))
 
     x0 = np.zeros(2 + K - 1)
     x0[0] = mu0
@@ -4156,13 +4182,16 @@ def selection_model(
 
     try:
         from scipy.linalg import inv as linv
+
         h = 1e-5
         n_params = len(res.x)
         hess = np.zeros((n_params, n_params))
         for i_p in range(n_params):
             for j_p in range(i_p, n_params):
-                ei = np.zeros(n_params); ei[i_p] = h
-                ej = np.zeros(n_params); ej[j_p] = h
+                ei = np.zeros(n_params)
+                ei[i_p] = h
+                ej = np.zeros(n_params)
+                ej[j_p] = h
                 f00 = _sel_loglik(res.x, yi, vi, z_thresholds, zi_abs)
                 fi = _sel_loglik(res.x + ei, yi, vi, z_thresholds, zi_abs)
                 fj = _sel_loglik(res.x + ej, yi, vi, z_thresholds, zi_abs)
@@ -4171,7 +4200,9 @@ def selection_model(
         cov = linv(hess)
         se_mu = float(np.sqrt(max(0.0, cov[0, 0])))
     except Exception:
-        se_mu = float(1.0 / np.sqrt(max(1e-10, sum(1.0 / (vi[i] + tau2_hat) for i in range(len(vi))))))
+        se_mu = float(
+            1.0 / np.sqrt(max(1e-10, sum(1.0 / (vi[i] + tau2_hat) for i in range(len(vi)))))
+        )
 
     z_crit = float(norm.ppf((1.0 + conf_level) / 2.0))
     ci_low = mu_hat - z_crit * se_mu
@@ -4281,8 +4312,9 @@ class MvmetaResult:
         Whether the optimizer converged.
     """
 
-    def __init__(self, *, estimates, se, ci_low, ci_high, T, cov_mu,
-                 p, k, method, conf_level, converged):
+    def __init__(
+        self, *, estimates, se, ci_low, ci_high, T, cov_mu, p, k, method, conf_level, converged
+    ):
         self.estimates = estimates
         self.se = se
         self.ci_low = ci_low
@@ -4301,7 +4333,7 @@ class MvmetaResult:
         lines = [f"MvmetaResult(method={self.method!r}, k={self.k}, p={self.p}){conv}"]
         for j in range(self.p):
             lines.append(
-                f"  outcome {j+1}: est={self.estimates[j]:.4f}  "
+                f"  outcome {j + 1}: est={self.estimates[j]:.4f}  "
                 f"{pct}% CI [{self.ci_low[j]:.4f}, {self.ci_high[j]:.4f}]  "
                 f"SE={self.se[j]:.4f}"
             )
@@ -4582,11 +4614,11 @@ def meta_power(
         ncp = float(mu / se)
         if hk:
             from scipy.stats import t as t_dist
+
             if two_tailed:
                 t_crit = float(t_dist.ppf(1.0 - alpha / 2.0, df=k_val - 1))
                 return float(
-                    t_dist.sf(t_crit - ncp, df=k_val - 1)
-                    + t_dist.cdf(-t_crit - ncp, df=k_val - 1)
+                    t_dist.sf(t_crit - ncp, df=k_val - 1) + t_dist.cdf(-t_crit - ncp, df=k_val - 1)
                 )
             else:
                 t_crit = float(t_dist.ppf(1.0 - alpha, df=k_val - 1))
@@ -4602,16 +4634,30 @@ def meta_power(
     if k is not None:
         pwr = _power_for_k(k)
         return MetaPowerResult(
-            power=pwr, k=k, avg_vi=avg_vi, mu=mu, tau2=tau2,
-            alpha=alpha, two_tailed=two_tailed, hk=hk, target_power=None,
+            power=pwr,
+            k=k,
+            avg_vi=avg_vi,
+            mu=mu,
+            tau2=tau2,
+            alpha=alpha,
+            two_tailed=two_tailed,
+            hk=hk,
+            target_power=None,
         )
 
     for k_try in range(2, k_max + 1):
         pwr = _power_for_k(k_try)
         if pwr >= target_power:
             return MetaPowerResult(
-                power=pwr, k=k_try, avg_vi=avg_vi, mu=mu, tau2=tau2,
-                alpha=alpha, two_tailed=two_tailed, hk=hk, target_power=target_power,
+                power=pwr,
+                k=k_try,
+                avg_vi=avg_vi,
+                mu=mu,
+                tau2=tau2,
+                alpha=alpha,
+                two_tailed=two_tailed,
+                hk=hk,
+                target_power=target_power,
             )
     raise ValueError(
         f"Target power {target_power:.0%} not achievable within k_max={k_max} studies."
@@ -4767,9 +4813,7 @@ def puniform(
     k_sig = int(sig_mask.sum())
 
     if k_sig < 2:
-        raise ValueError(
-            f"p-uniform requires at least 2 significant studies; found {k_sig}."
-        )
+        raise ValueError(f"p-uniform requires at least 2 significant studies; found {k_sig}.")
 
     L0 = _pu_score(0.0, yi_sig, vi_sig, z_alpha) / np.sqrt(k_sig)
     p_bias = float(2.0 * norm.sf(abs(L0)))
@@ -4786,9 +4830,11 @@ def puniform(
         mu_min = -mu_max
 
     try:
-        mu_hat = float(brentq(_pu_score, mu_min, mu_max,
-                               args=(yi_sig, vi_sig, z_alpha),
-                               xtol=1e-8, maxiter=1000))
+        mu_hat = float(
+            brentq(
+                _pu_score, mu_min, mu_max, args=(yi_sig, vi_sig, z_alpha), xtol=1e-8, maxiter=1000
+            )
+        )
     except ValueError:
         s_lo = _pu_score(mu_min, yi_sig, vi_sig, z_alpha)
         s_hi = _pu_score(mu_max, yi_sig, vi_sig, z_alpha)
@@ -4801,14 +4847,18 @@ def puniform(
         return _pu_score(mu, yi_sig, vi_sig, z_alpha) - target
 
     try:
-        ci_lo = float(brentq(_score_minus_target, mu_min, mu_hat,
-                              args=(half_width,), xtol=1e-8, maxiter=1000))
+        ci_lo = float(
+            brentq(_score_minus_target, mu_min, mu_hat, args=(half_width,), xtol=1e-8, maxiter=1000)
+        )
     except ValueError:
         ci_lo = mu_min
 
     try:
-        ci_hi = float(brentq(_score_minus_target, mu_hat, mu_max,
-                              args=(-half_width,), xtol=1e-8, maxiter=1000))
+        ci_hi = float(
+            brentq(
+                _score_minus_target, mu_hat, mu_max, args=(-half_width,), xtol=1e-8, maxiter=1000
+            )
+        )
     except ValueError:
         ci_hi = mu_max
 

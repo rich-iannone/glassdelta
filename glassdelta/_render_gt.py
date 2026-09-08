@@ -47,8 +47,9 @@ __all__ = [
     "trimfill_plot",
 ]
 
-_LOG_MEASURES: frozenset[str] = frozenset({"OR", "RR", "PLO", "IRR", "IR", "ROM"})
+_LOG_MEASURES: frozenset[str] = frozenset({"OR", "RR", "PLO", "IRR", "IR", "ROM", "PETO"})
 _TANH_MEASURES: frozenset[str] = frozenset({"ZCOR"})
+_ASIN2_MEASURES: frozenset[str] = frozenset({"PFT"})
 
 _MEASURE_LABELS: dict[str, tuple[str, str]] = {
     "SMD": ("Standardized Mean Difference (Hedges' g)", "Hedges' g"),
@@ -64,17 +65,22 @@ _MEASURE_LABELS: dict[str, tuple[str, str]] = {
     "ZCOR": ("Correlation (r)", "Fisher's z"),
     "SMCC": ("Std. Mean Change", "Std. Mean Change"),
     "ROM": ("Ratio of Means", "Log Ratio of Means"),
+    "PETO": ("Peto OR", "Log Peto OR"),
+    "PFT": ("Proportion", "FT Double Arcsine"),
 }
 
 
 def _back_transform(x: Any, measure: str) -> Any:
     if measure in _TANH_MEASURES:
         return np.tanh(x)
-    return np.exp(x)
+    elif measure in _ASIN2_MEASURES:
+        return np.sin(x / 2.0) ** 2
+    else:
+        return np.exp(x)
 
 
 def summary_table(
-    result: "MetaResult",
+    result: MetaResult,
     *,
     back_transform: bool | None = None,
     digits: int = 4,
@@ -122,7 +128,11 @@ def summary_table(
         raise ImportError("pandas is required for summary_table.") from exc
 
     if back_transform is None:
-        back_transform = result.measure in _LOG_MEASURES or result.measure in _TANH_MEASURES
+        back_transform = (
+            result.measure in _LOG_MEASURES
+            or result.measure in _TANH_MEASURES
+            or result.measure in _ASIN2_MEASURES
+        )
 
     est = float(result.estimate)
     ci_lo = float(result.ci_low)
@@ -135,6 +145,10 @@ def summary_table(
             est_bt = float(np.tanh(est))
             ci_lo_bt = float(np.tanh(ci_lo))
             ci_hi_bt = float(np.tanh(ci_hi))
+        elif result.measure in _ASIN2_MEASURES:
+            est_bt = float(np.sin(est / 2.0) ** 2)
+            ci_lo_bt = float(np.sin(ci_lo / 2.0) ** 2)
+            ci_hi_bt = float(np.sin(ci_hi / 2.0) ** 2)
         else:
             est_bt = float(np.exp(est))
             ci_lo_bt = float(np.exp(ci_lo))
@@ -156,7 +170,7 @@ def summary_table(
         (f"Estimate ({raw_label})", _fmt(est)),
         (f"{pct}% CI", f"[{_fmt(ci_lo)}, {_fmt(ci_hi)}]"),
     ]
-    if back_transform and result.measure in (_LOG_MEASURES | _TANH_MEASURES):
+    if back_transform and result.measure in (_LOG_MEASURES | _TANH_MEASURES | _ASIN2_MEASURES):
         rows_est += [
             (f"Estimate ({bt_label})", _fmt(est_bt)),
             (f"{pct}% CI (back-transformed)", f"[{_fmt(ci_lo_bt)}, {_fmt(ci_hi_bt)}]"),
@@ -212,12 +226,8 @@ def summary_table(
         )
         return tbl
     except ImportError:
-        all_rows = [
-            {"Section": "Pooled estimate", "Statistic": k, "Value": v} for k, v in rows_est
-        ]
-        all_rows += [
-            {"Section": "Heterogeneity", "Statistic": k, "Value": v} for k, v in rows_het
-        ]
+        all_rows = [{"Section": "Pooled estimate", "Statistic": k, "Value": v} for k, v in rows_est]
+        all_rows += [{"Section": "Heterogeneity", "Statistic": k, "Value": v} for k, v in rows_het]
         return pd.DataFrame(all_rows)
 
 
@@ -301,7 +311,9 @@ def forest_plot(
 
     measure = es.measure
     if back_transform is None:
-        back_transform = measure in _LOG_MEASURES or measure in _TANH_MEASURES
+        back_transform = (
+            measure in _LOG_MEASURES or measure in _TANH_MEASURES or measure in _ASIN2_MEASURES
+        )
 
     if x_label is None:
         bt_label, raw_label = _MEASURE_LABELS.get(measure, ("Effect Size", "Effect Size"))
@@ -775,7 +787,11 @@ def funnel_plot(
     # Centered on the null value (0 for raw scale, 1 for back-transformed).
     # Lines at z = 1.645 (p=0.10), 1.960 (p=0.05), 2.576 (p=0.01).
 
-    null_x = float(_back_transform(0.0, measure)) if (back_transform and measure in _LOG_MEASURES) else 0.0
+    null_x = (
+        float(_back_transform(0.0, measure))
+        if (back_transform and measure in _LOG_MEASURES)
+        else 0.0
+    )
     _z_contour_defs = [
         (float(norm.ppf(0.95)), "#aaaaaa", [2, 2], "p = 0.10"),
         (float(norm.ppf(0.975)), "#666666", [4, 2], "p = 0.05"),
@@ -970,7 +986,9 @@ def loo_plot(
 
     measure = loo_result.measure
     if back_transform is None:
-        back_transform = measure in _LOG_MEASURES or measure in _TANH_MEASURES
+        back_transform = (
+            measure in _LOG_MEASURES or measure in _TANH_MEASURES or measure in _ASIN2_MEASURES
+        )
 
     if x_label is None:
         bt_label, raw_label = _MEASURE_LABELS.get(measure, ("Effect Size", "Effect Size"))
@@ -1174,7 +1192,9 @@ def loo_forest_plot(
 
     measure = loo_result.measure
     if back_transform is None:
-        back_transform = measure in _LOG_MEASURES or measure in _TANH_MEASURES
+        back_transform = (
+            measure in _LOG_MEASURES or measure in _TANH_MEASURES or measure in _ASIN2_MEASURES
+        )
 
     if x_label is None:
         bt_label, raw_label = _MEASURE_LABELS.get(measure, ("Effect Size", "Effect Size"))
@@ -1424,7 +1444,9 @@ def subgroup_plot(
 
     measure = sg_result.measure
     if back_transform is None:
-        back_transform = measure in _LOG_MEASURES or measure in _TANH_MEASURES
+        back_transform = (
+            measure in _LOG_MEASURES or measure in _TANH_MEASURES or measure in _ASIN2_MEASURES
+        )
 
     if x_label is None:
         bt_label, raw_label = _MEASURE_LABELS.get(measure, ("Effect Size", "Effect Size"))
@@ -1643,7 +1665,9 @@ def grouped_forest_plot(
 
     measure = es.measure
     if back_transform is None:
-        back_transform = measure in _LOG_MEASURES or measure in _TANH_MEASURES
+        back_transform = (
+            measure in _LOG_MEASURES or measure in _TANH_MEASURES or measure in _ASIN2_MEASURES
+        )
     if x_label is None:
         bt_label, raw_label = _MEASURE_LABELS.get(measure, ("Effect Size", "Effect Size"))
         x_label = bt_label if back_transform else raw_label
@@ -2046,7 +2070,7 @@ def bubble_plot(
     reg_result: MetaRegResult,
     es: EffectSizeResult,
     *,
-    moderator: "str | int | None" = None,
+    moderator: str | int | None = None,
     x_label: str | None = None,
     y_label: str | None = None,
     back_transform: bool | None = None,
@@ -2123,7 +2147,11 @@ def bubble_plot(
     x_vals = X[:, col_idx]
 
     measure = es.measure
-    do_bt = (measure in _LOG_MEASURES or measure in _TANH_MEASURES) if back_transform is None else back_transform
+    do_bt = (
+        (measure in _LOG_MEASURES or measure in _TANH_MEASURES or measure in _ASIN2_MEASURES)
+        if back_transform is None
+        else back_transform
+    )
 
     if y_label is None:
         bt_label, raw_label = _MEASURE_LABELS.get(measure, ("Effect Size", "Effect Size"))
@@ -2244,7 +2272,11 @@ def cumulative_plot(
     import altair as alt
 
     measure = result.measure
-    do_bt = (measure in _LOG_MEASURES or measure in _TANH_MEASURES) if back_transform is None else back_transform
+    do_bt = (
+        (measure in _LOG_MEASURES or measure in _TANH_MEASURES or measure in _ASIN2_MEASURES)
+        if back_transform is None
+        else back_transform
+    )
 
     if x_label is None:
         bt_label, raw_label = _MEASURE_LABELS.get(measure, ("Effect Size", "Effect Size"))
@@ -2437,7 +2469,11 @@ def cumulative_forest_plot(
     # ── Back-transform and axis label ─────────────────────────────────────────
 
     measure = result.measure
-    do_bt = (measure in _LOG_MEASURES or measure in _TANH_MEASURES) if back_transform is None else back_transform
+    do_bt = (
+        (measure in _LOG_MEASURES or measure in _TANH_MEASURES or measure in _ASIN2_MEASURES)
+        if back_transform is None
+        else back_transform
+    )
 
     if x_label is None:
         bt_label, raw_label = _MEASURE_LABELS.get(measure, ("Effect Size", "Effect Size"))
@@ -2683,7 +2719,11 @@ def trimfill_plot(
     import altair as alt
 
     measure = result.measure
-    do_bt = (measure in _LOG_MEASURES or measure in _TANH_MEASURES) if back_transform is None else back_transform
+    do_bt = (
+        (measure in _LOG_MEASURES or measure in _TANH_MEASURES or measure in _ASIN2_MEASURES)
+        if back_transform is None
+        else back_transform
+    )
 
     bt_label, raw_label = _MEASURE_LABELS.get(measure, ("Effect Size", "Effect Size"))
     x_label = bt_label if do_bt else raw_label
@@ -3519,7 +3559,9 @@ def doi_plot(
 
     measure = doi_result.measure
     if back_transform is None:
-        back_transform = measure in _LOG_MEASURES or measure in _TANH_MEASURES
+        back_transform = (
+            measure in _LOG_MEASURES or measure in _TANH_MEASURES or measure in _ASIN2_MEASURES
+        )
 
     if x_label is None:
         bt_label, raw_label = _MEASURE_LABELS.get(measure, ("Effect Size", "Effect Size"))
@@ -3534,21 +3576,27 @@ def doi_plot(
     wi_fe = 1.0 / doi_result.vi
     size_norm = np.sqrt(wi_fe / wi_fe.max()) * 200 + 20
 
-    df = pd.DataFrame({
-        "x": yi,
-        "y": doi_result.z_vals,
-        "label": doi_result.labels,
-        "size": size_norm,
-    })
+    df = pd.DataFrame(
+        {
+            "x": yi,
+            "y": doi_result.z_vals,
+            "label": doi_result.labels,
+            "size": size_norm,
+        }
+    )
 
     x_pad = max((float(yi.max()) - float(yi.min())) * 0.08, 1e-6)
     x_scale = alt.Scale(domain=[float(yi.min()) - x_pad, float(yi.max()) + x_pad])
     y_scale = alt.Scale(domain=[0.0, float(doi_result.z_vals.max()) * 1.1], zero=True)
 
-    x_enc = alt.X("x:Q", scale=x_scale,
-                  axis=alt.Axis(title=x_label, titleFontSize=11, labelFontSize=10))
-    y_enc = alt.Y("y:Q", scale=y_scale,
-                  axis=alt.Axis(title="|Normal Quantile|", titleFontSize=11, labelFontSize=10))
+    x_enc = alt.X(
+        "x:Q", scale=x_scale, axis=alt.Axis(title=x_label, titleFontSize=11, labelFontSize=10)
+    )
+    y_enc = alt.Y(
+        "y:Q",
+        scale=y_scale,
+        axis=alt.Axis(title="|Normal Quantile|", titleFontSize=11, labelFontSize=10),
+    )
 
     pts = (
         alt.Chart(df)
@@ -3654,7 +3702,9 @@ def gosh_plot(
 
     measure = gosh_result.measure
     if back_transform is None:
-        back_transform = measure in _LOG_MEASURES or measure in _TANH_MEASURES
+        back_transform = (
+            measure in _LOG_MEASURES or measure in _TANH_MEASURES or measure in _ASIN2_MEASURES
+        )
 
     bt_label, raw_label = _MEASURE_LABELS.get(measure, ("Effect Size", "Effect Size"))
     x_label = bt_label if back_transform else raw_label
@@ -3665,11 +3715,13 @@ def gosh_plot(
         estimates = _back_transform(estimates, measure)
         orig_est = float(_back_transform(orig_est, measure))
 
-    df = pd.DataFrame({
-        "x": estimates,
-        "y": gosh_result.i2s,
-        "size": gosh_result.subset_sizes,
-    })
+    df = pd.DataFrame(
+        {
+            "x": estimates,
+            "y": gosh_result.i2s,
+            "size": gosh_result.subset_sizes,
+        }
+    )
 
     x_pad = max((float(estimates.max()) - float(estimates.min())) * 0.05, 1e-6)
     x_scale = alt.Scale(domain=[float(estimates.min()) - x_pad, float(estimates.max()) + x_pad])
@@ -3679,10 +3731,16 @@ def gosh_plot(
         alt.Chart(df)
         .mark_point(filled=True, size=8, opacity=0.3)
         .encode(
-            x=alt.X("x:Q", scale=x_scale,
-                    axis=alt.Axis(title=x_label, titleFontSize=11, labelFontSize=10)),
-            y=alt.Y("y:Q", scale=y_scale,
-                    axis=alt.Axis(title="I² (%)", titleFontSize=11, labelFontSize=10)),
+            x=alt.X(
+                "x:Q",
+                scale=x_scale,
+                axis=alt.Axis(title=x_label, titleFontSize=11, labelFontSize=10),
+            ),
+            y=alt.Y(
+                "y:Q",
+                scale=y_scale,
+                axis=alt.Axis(title="I² (%)", titleFontSize=11, labelFontSize=10),
+            ),
             color=alt.Color(
                 "size:Q",
                 legend=None,
@@ -3703,7 +3761,9 @@ def gosh_plot(
         .encode(x=alt.X("x:Q", scale=x_scale))
     )
 
-    subset_note = "all subsets" if not gosh_result.sampled else f"{gosh_result.n_subsets:,} random subsets"
+    subset_note = (
+        "all subsets" if not gosh_result.sampled else f"{gosh_result.n_subsets:,} random subsets"
+    )
     footer = (
         f"GOSH plot — method: {gosh_result.method};  "
         f"k={gosh_result.k};  {subset_note};  "

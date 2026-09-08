@@ -260,6 +260,49 @@ def _calc_rom(
     return yi, vi
 
 
+def _calc_peto(
+    ai: NDArray[_F64],
+    bi: NDArray[_F64],
+    ci: NDArray[_F64],
+    di: NDArray[_F64],
+) -> tuple[NDArray[_F64], NDArray[_F64]]:
+    """Peto's log odds ratio for rare binary outcomes in 2×2 tables.
+
+    `ai`/`bi` = events/non-events treatment; `ci`/`di` = events/non-events control.
+    Uses observed-minus-expected approach; preferred over `"OR"` for very rare outcomes in
+    balanced RCTs. Yusuf et al. (1985); Borenstein et al. (2009).
+    """
+    ai = np.asarray(ai, dtype=np.float64)
+    bi = np.asarray(bi, dtype=np.float64)
+    ci = np.asarray(ci, dtype=np.float64)
+    di = np.asarray(di, dtype=np.float64)
+    n1i = ai + bi
+    n2i = ci + di
+    Ni = n1i + n2i
+    E_i = n1i * (ai + ci) / Ni
+    V_i = n1i * n2i * (ai + ci) * (bi + di) / (Ni**2 * (Ni - 1.0))
+    yi = (ai - E_i) / V_i
+    vi = 1.0 / V_i
+    return yi, vi
+
+
+def _calc_pft(
+    xi: NDArray[_F64],
+    ni: NDArray[_F64],
+) -> tuple[NDArray[_F64], NDArray[_F64]]:
+    """Freeman-Tukey double arcsine transformation for a single proportion.
+
+    `xi` = event count, `ni` = sample size. More stable than the raw arcsine near 0 or 1
+    and for small samples. Back-transform via `sin(yi / 2)^2` recovers the proportion
+    (exact as n → ∞). Freeman & Tukey (1950); Miller (1978).
+    """
+    xi = np.asarray(xi, dtype=np.float64)
+    ni = np.asarray(ni, dtype=np.float64)
+    yi = np.arcsin(np.sqrt(xi / (ni + 1.0))) + np.arcsin(np.sqrt((xi + 1.0) / (ni + 1.0)))
+    vi = 1.0 / (ni + 0.5)
+    return yi, vi
+
+
 def _calc_smcc(
     m1i: NDArray[_F64],
     m2i: NDArray[_F64],
@@ -293,9 +336,11 @@ _REQUIRED_COLS: dict[str, list[str]] = {
     "OR": ["ai", "bi", "ci", "di"],
     "RR": ["ai", "bi", "ci", "di"],
     "RD": ["ai", "bi", "ci", "di"],
+    "PETO": ["ai", "bi", "ci", "di"],
     "COR": ["ri", "ni"],
     "PLO": ["xi", "ni"],
     "PRAW": ["xi", "ni"],
+    "PFT": ["xi", "ni"],
     "IRR": ["x1i", "t1i", "x2i", "t2i"],
     "IR": ["x1i", "t1i"],
     "ZCOR": ["ri", "ni"],
@@ -375,9 +420,11 @@ def effect_size(
         * `"OR"`: log odds ratio (2x2 table)
         * `"RR"`: log risk ratio (2x2 table)
         * `"RD"`: risk difference (absolute risk difference, 2x2 table)
+        * `"PETO"`: Peto's log odds ratio for rare events (2x2 table)
         * `"COR"`: Fisher's z-transformed correlation
         * `"PLO"`: logit-transformed proportion
         * `"PRAW"`: raw (untransformed) proportion
+        * `"PFT"`: Freeman-Tukey double arcsine transformation for proportions
         * `"IRR"`: log incidence rate ratio (two-group)
         * `"IR"`: log incidence rate (single-group)
         * `"ZCOR"`: Fisher's z (back-transforms to correlation r via tanh)
@@ -389,18 +436,18 @@ def effect_size(
     **col_args : str
         Column name mappings.  Required arguments depend on `measure`:
 
-        ============  ======================================
-        Measure       Required column arguments
-        ============  ======================================
-        SMD, MD       m1, sd1, n1, m2, sd2, n2
-        OR, RR, RD    ai, bi, ci, di
-        COR, ZCOR     ri, ni
-        PLO, PRAW     xi, ni
-        IRR           x1i, t1i, x2i, t2i
-        IR            x1i, t1i
-        SMCC          m1i, m2i, sd1i, ni, ri
-        ROM           m1i, m2i, sd1i, sd2i, n1i, n2i
-        ============  ======================================
+        ============       ======================================
+        Measure            Required column arguments
+        ============       ======================================
+        SMD, MD            m1, sd1, n1, m2, sd2, n2
+        OR, RR, RD, PETO   ai, bi, ci, di
+        COR, ZCOR          ri, ni
+        PLO, PRAW, PFT     xi, ni
+        IRR                x1i, t1i, x2i, t2i
+        IR                 x1i, t1i
+        SMCC               m1i, m2i, sd1i, ni, ri
+        ROM                m1i, m2i, sd1i, sd2i, n1i, n2i
+        ============       ======================================
 
     Returns
     -------
@@ -467,12 +514,16 @@ def effect_size(
         yi, vi = _calc_rr(cols["ai"], cols["bi"], cols["ci"], cols["di"])
     elif measure == "RD":
         yi, vi = _calc_rd(cols["ai"], cols["bi"], cols["ci"], cols["di"])
+    elif measure == "PETO":
+        yi, vi = _calc_peto(cols["ai"], cols["bi"], cols["ci"], cols["di"])
     elif measure == "COR":
         yi, vi = _calc_cor(cols["ri"], cols["ni"])
     elif measure == "PLO":
         yi, vi = _calc_plo(cols["xi"], cols["ni"])
     elif measure == "PRAW":
         yi, vi = _calc_praw(cols["xi"], cols["ni"])
+    elif measure == "PFT":
+        yi, vi = _calc_pft(cols["xi"], cols["ni"])
     elif measure == "IRR":
         yi, vi = _calc_irr(cols["x1i"], cols["t1i"], cols["x2i"], cols["t2i"])
     elif measure == "IR":
