@@ -54,6 +54,7 @@ nav_icons:
     "Publication bias": search
     "Bubble plot": circle
     "Ratio of means": divide
+    "Rare events and proportion transformations": droplet
     "Robust variance estimation": shield-check
     "Summary table": table
     "Glossary": book-open
