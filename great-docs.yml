@@ -45,6 +45,8 @@ nav_icons:
     "L'Abbé plot": scatter-chart
     "Doi plot": eye
     "GOSH plot": grid-3x3
+    "Fail-safe N": shield
+    "Multilevel meta-analysis": git-branch
     "Publication bias": search
     "Glossary": book-open
 
@@ -184,4 +186,16 @@ reference:
         members: true
       - egger_test
       - name: EggerResult
+        members: true
+      - failsafe
+      - name: FailsafeResult
+        members: true
+
+  - title: Multilevel meta-analysis
+    desc: >
+      Three-level model for clustered or nested effect sizes, partitioning
+      heterogeneity into within-cluster and between-cluster variance components.
+    contents:
+      - meta3
+      - name: Meta3Result
         members: true
