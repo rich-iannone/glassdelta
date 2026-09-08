@@ -7,14 +7,30 @@ import pytest
 
 import glassdelta as gd
 
-_YI = np.array([
-    [ 0.10,  0.25], [-0.15,  0.05], [ 0.30,  0.45], [ 0.00,  0.20],
-    [ 0.25,  0.35], [-0.05,  0.10], [ 0.40,  0.55], [ 0.15,  0.30],
-])
-_VI = np.array([
-    [0.02, 0.03], [0.04, 0.05], [0.03, 0.04], [0.05, 0.06],
-    [0.02, 0.03], [0.04, 0.05], [0.03, 0.04], [0.02, 0.03],
-])
+_YI = np.array(
+    [
+        [0.10, 0.25],
+        [-0.15, 0.05],
+        [0.30, 0.45],
+        [0.00, 0.20],
+        [0.25, 0.35],
+        [-0.05, 0.10],
+        [0.40, 0.55],
+        [0.15, 0.30],
+    ]
+)
+_VI = np.array(
+    [
+        [0.02, 0.03],
+        [0.04, 0.05],
+        [0.03, 0.04],
+        [0.05, 0.06],
+        [0.02, 0.03],
+        [0.04, 0.05],
+        [0.03, 0.04],
+        [0.02, 0.03],
+    ]
+)
 _S = [np.diag(_VI[i]) for i in range(len(_VI))]
 
 
@@ -40,7 +56,10 @@ class TestMvmeta:
         assert mv_result.se.shape == (2,)
 
     def test_ci_ordered(self, mv_result):
-        assert all(mv_result.ci_low[j] < mv_result.estimates[j] < mv_result.ci_high[j] for j in range(mv_result.p))
+        assert all(
+            mv_result.ci_low[j] < mv_result.estimates[j] < mv_result.ci_high[j]
+            for j in range(mv_result.p)
+        )
 
     def test_T_symmetric(self, mv_result):
         np.testing.assert_allclose(mv_result.T, mv_result.T.T, atol=1e-10)

@@ -18,13 +18,15 @@ from glassdelta._effect_sizes import (
     _calc_irr,
     _calc_md,
     _calc_or,
+    _calc_peto,
+    _calc_pft,
     _calc_plo,
     _calc_praw,
     _calc_rd,
     _calc_rom,
     _calc_rr,
-    _calc_smd,
     _calc_smcc,
+    _calc_smd,
     _calc_zcor,
     effect_size,
 )
@@ -49,6 +51,7 @@ class TestCalcMD:
             _arr(2.0),
             _arr(30.0),
         )
+
         assert yi[0] == pytest.approx(2.0)
         assert vi[0] == pytest.approx(4.0 / 30 + 4.0 / 30)
 
@@ -61,6 +64,7 @@ class TestCalcMD:
             _arr(2.0),
             _arr(25.0),
         )
+
         assert yi[0] == pytest.approx(2.0)
         assert vi[0] == pytest.approx(1.0 / 20 + 4.0 / 25)
 
@@ -73,6 +77,7 @@ class TestCalcMD:
             _arr(2.0, 3.0),
             _arr(30.0, 40.0),
         )
+
         assert len(yi) == 2
         assert yi[0] == pytest.approx(2.0)
         assert yi[1] == pytest.approx(3.0)
@@ -95,8 +100,11 @@ class TestCalcSMD:
             _arr(2.0),
             _arr(n),
         )
+
         assert yi[0] == pytest.approx(j, rel=1e-10)
+
         expected_vi = j**2 * (2 * n / (n * n) + j**2 / (2.0 * df))
+
         assert vi[0] == pytest.approx(expected_vi, rel=1e-9)
 
     def test_zero_difference(self) -> None:
@@ -108,6 +116,7 @@ class TestCalcSMD:
             _arr(2.0),
             _arr(20.0),
         )
+
         assert yi[0] == pytest.approx(0.0, abs=1e-15)
 
     def test_pooled_sd(self) -> None:
@@ -126,6 +135,7 @@ class TestCalcSMD:
             _arr(sd2),
             _arr(n2),
         )
+
         assert yi[0] == pytest.approx(j * d, rel=1e-10)
 
 
@@ -136,6 +146,7 @@ class TestCalcOR:
     def test_basic(self) -> None:
         # OR = (40*80)/(60*20) = 8/3
         yi, vi = _calc_or(_arr(40.0), _arr(60.0), _arr(20.0), _arr(80.0))
+
         assert yi[0] == pytest.approx(np.log(8.0 / 3.0), rel=1e-10)
         assert vi[0] == pytest.approx(1 / 40 + 1 / 60 + 1 / 20 + 1 / 80, rel=1e-10)
 
@@ -143,6 +154,7 @@ class TestCalcOR:
         # ai=0 triggers +0.5 continuity correction on all cells
         yi, vi = _calc_or(_arr(0.0), _arr(10.0), _arr(5.0), _arr(5.0))
         ai, bi, ci, di = 0.5, 10.5, 5.5, 5.5
+
         assert yi[0] == pytest.approx(np.log(ai * di / (bi * ci)), rel=1e-10)
         assert vi[0] == pytest.approx(1 / ai + 1 / bi + 1 / ci + 1 / di, rel=1e-10)
 
@@ -150,6 +162,7 @@ class TestCalcOR:
         # Verify original arrays are not mutated
         ai_orig = np.array([40.0])
         yi, vi = _calc_or(ai_orig, _arr(60.0), _arr(20.0), _arr(80.0))
+
         assert ai_orig[0] == 40.0  # not mutated
 
     def test_selective_correction(self) -> None:
@@ -160,6 +173,7 @@ class TestCalcOR:
             _arr(20.0, 5.0),
             _arr(80.0, 5.0),
         )
+
         assert yi[0] == pytest.approx(np.log(40 * 80 / (60 * 20)), rel=1e-10)
         assert yi[1] == pytest.approx(np.log(0.5 * 5.5 / (10.5 * 5.5)), rel=1e-10)
 
@@ -171,15 +185,19 @@ class TestCalcRR:
     def test_basic(self) -> None:
         # group1: 40 events / 100 total = 0.4; group2: 20/100 = 0.2 → RR=2
         yi, vi = _calc_rr(_arr(40.0), _arr(60.0), _arr(20.0), _arr(80.0))
+
         assert yi[0] == pytest.approx(np.log(2.0), rel=1e-10)
+
         n1, n2 = 100.0, 100.0
         expected_vi = 60 / (40 * n1) + 80 / (20 * n2)
+
         assert vi[0] == pytest.approx(expected_vi, rel=1e-10)
 
     def test_zero_cell_correction(self) -> None:
         yi, vi = _calc_rr(_arr(0.0), _arr(10.0), _arr(5.0), _arr(5.0))
         ai, bi, ci, di = 0.5, 10.5, 5.5, 5.5
         n1, n2 = ai + bi, ci + di
+
         assert yi[0] == pytest.approx(np.log(ai / n1) - np.log(ci / n2), rel=1e-10)
 
 
@@ -189,16 +207,19 @@ class TestCalcRR:
 class TestCalcCOR:
     def test_basic(self) -> None:
         yi, vi = _calc_cor(_arr(0.5), _arr(100.0))
+
         assert yi[0] == pytest.approx(np.arctanh(0.5), rel=1e-10)
         assert vi[0] == pytest.approx(1.0 / 97.0, rel=1e-10)
 
     def test_zero_correlation(self) -> None:
         yi, vi = _calc_cor(_arr(0.0), _arr(50.0))
+
         assert yi[0] == pytest.approx(0.0, abs=1e-15)
         assert vi[0] == pytest.approx(1.0 / 47.0, rel=1e-10)
 
     def test_negative_correlation(self) -> None:
         yi, _ = _calc_cor(_arr(-0.3), _arr(80.0))
+
         assert yi[0] == pytest.approx(np.arctanh(-0.3), rel=1e-10)
 
 
@@ -209,21 +230,25 @@ class TestCalcPLO:
     def test_basic(self) -> None:
         # 30 events out of 100
         yi, vi = _calc_plo(_arr(30.0), _arr(100.0))
+
         assert yi[0] == pytest.approx(np.log(30.0 / 70.0), rel=1e-10)
         assert vi[0] == pytest.approx(1 / 30 + 1 / 70, rel=1e-10)
 
     def test_zero_events_correction(self) -> None:
         yi, vi = _calc_plo(_arr(0.0), _arr(50.0))
+
         assert yi[0] == pytest.approx(np.log(0.5 / 49.5), rel=1e-10)
         assert vi[0] == pytest.approx(1 / 0.5 + 1 / 49.5, rel=1e-10)
 
     def test_full_events_correction(self) -> None:
         yi, vi = _calc_plo(_arr(20.0), _arr(20.0))
+
         assert yi[0] == pytest.approx(np.log(19.5 / 0.5), rel=1e-10)
 
     def test_no_mutation(self) -> None:
         xi_orig = np.array([0.0])
         _calc_plo(xi_orig, _arr(10.0))
+
         assert xi_orig[0] == 0.0
 
 
@@ -234,11 +259,13 @@ class TestCalcIRR:
     def test_basic(self) -> None:
         # rate1 = 50/1000 = 0.05; rate2 = 25/1000 = 0.025 → IRR = 2
         yi, vi = _calc_irr(_arr(50.0), _arr(1000.0), _arr(25.0), _arr(1000.0))
+
         assert yi[0] == pytest.approx(np.log(2.0), rel=1e-10)
         assert vi[0] == pytest.approx(1 / 50 + 1 / 25, rel=1e-10)
 
     def test_equal_rates(self) -> None:
         yi, _ = _calc_irr(_arr(30.0), _arr(600.0), _arr(30.0), _arr(600.0))
+
         assert yi[0] == pytest.approx(0.0, abs=1e-15)
 
 
@@ -298,6 +325,7 @@ class TestEffectSizeAPI:
             }
         )
         es = effect_size(df, measure="SMD", m1="mt", sd1="st", n1="nt", m2="mc", sd2="sc", n2="nc")
+
         assert isinstance(es, EffectSizeResult)
         assert es.measure == "SMD"
         assert es.k == 2
@@ -311,6 +339,7 @@ class TestEffectSizeAPI:
         es = effect_size(
             df, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg", labels="trial"
         )
+
         assert es.k == 13
         assert es.labels is not None
         assert es.labels[0] == "T1"
@@ -319,12 +348,14 @@ class TestEffectSizeAPI:
     def test_rr(self) -> None:
         df = self._bcg_like_df()
         es = effect_size(df, measure="RR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+
         assert es.measure == "RR"
         assert es.k == 13
 
     def test_cor(self) -> None:
         df = pd.DataFrame({"r": [0.2, 0.4, -0.1, 0.6], "n": [50, 80, 60, 100]})
         es = effect_size(df, measure="COR", ri="r", ni="n")
+
         assert es.k == 4
         assert es.yi[0] == pytest.approx(np.arctanh(0.2), rel=1e-10)
 
@@ -333,21 +364,25 @@ class TestEffectSizeAPI:
             {"m1": [10.0], "m2": [8.0], "sd1": [2.0], "sd2": [2.0], "n1": [30], "n2": [30]}
         )
         es = effect_size(df, measure="MD", m1="m1", sd1="sd1", n1="n1", m2="m2", sd2="sd2", n2="n2")
+
         assert es.yi[0] == pytest.approx(2.0)
 
     def test_plo(self) -> None:
         df = pd.DataFrame({"x": [30, 50, 70], "n": [100, 100, 100]})
         es = effect_size(df, measure="PLO", xi="x", ni="n")
+
         assert es.k == 3
 
     def test_irr(self) -> None:
         df = pd.DataFrame({"x1": [50.0], "t1": [1000.0], "x2": [25.0], "t2": [1000.0]})
         es = effect_size(df, measure="IRR", x1i="x1", t1i="t1", x2i="x2", t2i="t2")
+
         assert es.yi[0] == pytest.approx(np.log(2.0), rel=1e-10)
 
     def test_measure_case_insensitive(self) -> None:
         df = pd.DataFrame({"r": [0.5], "n": [100]})
         es = effect_size(df, measure="cor", ri="r", ni="n")
+
         assert es.measure == "COR"
 
     def test_unknown_measure_raises(self) -> None:
@@ -368,17 +403,20 @@ class TestEffectSizeAPI:
         df = pd.DataFrame({"r": [0.3, 0.5], "n": [50, 80]})
         es = effect_size(df, measure="COR", ri="r", ni="n")
         r = repr(es)
+
         assert "COR" in r
         assert "k=2" in r
 
     def test_sei_property(self) -> None:
         df = pd.DataFrame({"r": [0.4], "n": [100]})
         es = effect_size(df, measure="COR", ri="r", ni="n")
+
         assert es.sei[0] == pytest.approx(np.sqrt(es.vi[0]), rel=1e-10)
 
     def test_rd(self) -> None:
         df = pd.DataFrame({"ai": [40.0], "bi": [60.0], "ci": [20.0], "di": [80.0]})
         es = effect_size(df, measure="RD", ai="ai", bi="bi", ci="ci", di="di")
+
         # group 1: 40/100 = 0.40, group 2: 20/100 = 0.20, RD = 0.20
         assert es.yi[0] == pytest.approx(0.20, rel=1e-10)
         assert es.k == 1
@@ -386,53 +424,101 @@ class TestEffectSizeAPI:
     def test_praw(self) -> None:
         df = pd.DataFrame({"x": [30.0], "n": [100.0]})
         es = effect_size(df, measure="PRAW", xi="x", ni="n")
+
         assert es.yi[0] == pytest.approx(0.30, rel=1e-10)
         assert es.k == 1
 
     def test_ir(self) -> None:
         df = pd.DataFrame({"x1": [50.0], "t1": [1000.0]})
         es = effect_size(df, measure="IR", x1i="x1", t1i="t1")
+
         assert es.yi[0] == pytest.approx(np.log(50.0 / 1000.0), rel=1e-10)
         assert es.k == 1
 
     def test_zcor(self) -> None:
         df = pd.DataFrame({"ri": [0.3, 0.5, -0.1], "ni": [50, 80, 100]})
         es = effect_size(df, measure="ZCOR", ri="ri", ni="ni")
+
         assert es.k == 3
         assert np.all(np.isfinite(es.yi))
         assert np.all(es.vi > 0)
 
     def test_smcc(self) -> None:
-        df = pd.DataFrame({
-            "m1i": [10.0, 8.0, 12.0],
-            "m2i": [12.0, 10.0, 11.0],
-            "sd1i": [3.0, 2.5, 4.0],
-            "ni": [30, 25, 40],
-            "ri": [0.5, 0.4, 0.6],
-        })
-        es = effect_size(
-            df, measure="SMCC",
-            m1i="m1i", m2i="m2i", sd1i="sd1i", ni="ni", ri="ri",
+        df = pd.DataFrame(
+            {
+                "m1i": [10.0, 8.0, 12.0],
+                "m2i": [12.0, 10.0, 11.0],
+                "sd1i": [3.0, 2.5, 4.0],
+                "ni": [30, 25, 40],
+                "ri": [0.5, 0.4, 0.6],
+            }
         )
+        es = effect_size(
+            df,
+            measure="SMCC",
+            m1i="m1i",
+            m2i="m2i",
+            sd1i="sd1i",
+            ni="ni",
+            ri="ri",
+        )
+
         assert es.k == 3
         assert np.all(np.isfinite(es.yi))
         assert np.all(es.vi > 0)
 
     def test_rom(self) -> None:
-        df = pd.DataFrame({
-            "m1i": [10.0, 8.0, 15.0],
-            "m2i": [20.0, 12.0, 18.0],
-            "sd1i": [2.0, 1.5, 3.0],
-            "sd2i": [3.0, 2.0, 4.0],
-            "n1i": [30, 25, 40],
-            "n2i": [30, 25, 40],
-        })
-        es = effect_size(
-            df, measure="ROM",
-            m1i="m1i", m2i="m2i", sd1i="sd1i", sd2i="sd2i", n1i="n1i", n2i="n2i",
+        df = pd.DataFrame(
+            {
+                "m1i": [10.0, 8.0, 15.0],
+                "m2i": [20.0, 12.0, 18.0],
+                "sd1i": [2.0, 1.5, 3.0],
+                "sd2i": [3.0, 2.0, 4.0],
+                "n1i": [30, 25, 40],
+                "n2i": [30, 25, 40],
+            }
         )
+        es = effect_size(
+            df,
+            measure="ROM",
+            m1i="m1i",
+            m2i="m2i",
+            sd1i="sd1i",
+            sd2i="sd2i",
+            n1i="n1i",
+            n2i="n2i",
+        )
+
         assert es.measure == "ROM"
         assert es.k == 3
+        assert np.all(np.isfinite(es.yi))
+        assert np.all(es.vi > 0)
+
+    def test_peto(self) -> None:
+        df = pd.DataFrame(
+            {
+                "ai": [2.0, 1.0, 3.0, 0.0, 2.0],
+                "bi": [98.0, 99.0, 97.0, 50.0, 48.0],
+                "ci": [8.0, 6.0, 10.0, 4.0, 9.0],
+                "di": [92.0, 94.0, 90.0, 46.0, 41.0],
+            }
+        )
+        es = effect_size(df, measure="PETO", ai="ai", bi="bi", ci="ci", di="di")
+
+        assert es.k == 5
+        assert np.all(np.isfinite(es.yi))
+        assert np.all(es.vi > 0)
+
+    def test_pft(self) -> None:
+        df = pd.DataFrame(
+            {
+                "xi": [5.0, 0.0, 10.0, 20.0, 50.0],
+                "ni": [50.0, 30.0, 80.0, 100.0, 200.0],
+            }
+        )
+        es = effect_size(df, measure="PFT", xi="xi", ni="ni")
+
+        assert es.k == 5
         assert np.all(np.isfinite(es.yi))
         assert np.all(es.vi > 0)
 
@@ -444,6 +530,7 @@ class TestCalcRD:
     def test_equal_groups(self) -> None:
         # 50% vs 20% → RD = 0.30
         yi, vi = _calc_rd(_arr(50.0), _arr(50.0), _arr(20.0), _arr(80.0))
+
         assert yi[0] == pytest.approx(0.30, rel=1e-10)
 
     def test_variance_formula(self) -> None:
@@ -451,10 +538,12 @@ class TestCalcRD:
         n1, n2 = 100.0, 100.0
         expected_vi = 40 * 60 / n1**3 + 20 * 80 / n2**3
         yi, vi = _calc_rd(ai, bi, ci, di)
+
         assert vi[0] == pytest.approx(expected_vi, rel=1e-10)
 
     def test_rd_zero_when_groups_equal(self) -> None:
         yi, vi = _calc_rd(_arr(30.0), _arr(70.0), _arr(30.0), _arr(70.0))
+
         assert yi[0] == pytest.approx(0.0, abs=1e-12)
 
     def test_multiple_studies(self) -> None:
@@ -463,6 +552,7 @@ class TestCalcRD:
         ci = _arr(10.0, 10.0)
         di = _arr(90.0, 90.0)
         yi, vi = _calc_rd(ai, bi, ci, di)
+
         assert yi[0] == pytest.approx(0.20 - 0.10, rel=1e-10)
         assert yi[1] == pytest.approx(0.40 - 0.10, rel=1e-10)
 
@@ -473,22 +563,26 @@ class TestCalcRD:
 class TestCalcPRAW:
     def test_basic(self) -> None:
         yi, vi = _calc_praw(_arr(30.0), _arr(100.0))
+
         assert yi[0] == pytest.approx(0.30, rel=1e-10)
 
     def test_variance_formula(self) -> None:
         xi, ni = 30.0, 100.0
         expected_vi = xi * (ni - xi) / ni**3
         yi, vi = _calc_praw(_arr(xi), _arr(ni))
+
         assert vi[0] == pytest.approx(expected_vi, rel=1e-10)
 
     def test_proportion_range(self) -> None:
         yi, vi = _calc_praw(_arr(0.0, 50.0, 100.0), _arr(100.0, 100.0, 100.0))
+
         assert yi[0] == pytest.approx(0.0, abs=1e-12)
         assert yi[1] == pytest.approx(0.5, rel=1e-10)
         assert yi[2] == pytest.approx(1.0, rel=1e-10)
 
     def test_vi_positive(self) -> None:
         yi, vi = _calc_praw(_arr(20.0, 50.0, 80.0), _arr(100.0, 100.0, 100.0))
+
         assert np.all(vi > 0)
 
 
@@ -498,15 +592,18 @@ class TestCalcPRAW:
 class TestCalcIR:
     def test_basic(self) -> None:
         yi, vi = _calc_ir(_arr(50.0), _arr(1000.0))
+
         assert yi[0] == pytest.approx(np.log(50.0 / 1000.0), rel=1e-10)
 
     def test_variance_formula(self) -> None:
         x1i = 25.0
         yi, vi = _calc_ir(_arr(x1i), _arr(500.0))
+
         assert vi[0] == pytest.approx(1.0 / x1i, rel=1e-10)
 
     def test_multiple_studies(self) -> None:
         yi, vi = _calc_ir(_arr(10.0, 100.0), _arr(100.0, 1000.0))
+
         assert yi[0] == pytest.approx(np.log(0.10), rel=1e-10)
         assert yi[1] == pytest.approx(np.log(0.10), rel=1e-10)
         assert np.allclose(vi, [1.0 / 10.0, 1.0 / 100.0])
@@ -518,26 +615,31 @@ class TestCalcIR:
 class TestCalcZcor:
     def test_basic(self) -> None:
         yi, vi = _calc_zcor(_arr(0.5), _arr(100.0))
+
         assert np.isclose(yi[0], np.arctanh(0.5))
         assert np.isclose(vi[0], 1.0 / 97.0)
 
     def test_negative_r(self) -> None:
         yi, vi = _calc_zcor(_arr(-0.3), _arr(50.0))
+
         assert yi[0] < 0
 
     def test_vi_decreases_with_n(self) -> None:
         _, vi1 = _calc_zcor(_arr(0.4), _arr(50.0))
         _, vi2 = _calc_zcor(_arr(0.4), _arr(200.0))
+
         assert vi2[0] < vi1[0]
 
     def test_zero_correlation(self) -> None:
         yi, vi = _calc_zcor(_arr(0.0), _arr(80.0))
+
         assert np.isclose(yi[0], 0.0)
 
     def test_array_input(self) -> None:
         ri = np.array([0.1, 0.3, 0.5])
         ni = np.array([50.0, 100.0, 80.0])
         yi, vi = _calc_zcor(ri, ni)
+
         assert yi.shape == (3,)
 
 
@@ -546,29 +648,30 @@ class TestCalcZcor:
 
 class TestCalcSmcc:
     def test_positive_change(self) -> None:
-        yi, vi = _calc_smcc(
-            _arr(10.0), _arr(12.0), _arr(3.0), _arr(30.0), _arr(0.5)
-        )
+        yi, vi = _calc_smcc(_arr(10.0), _arr(12.0), _arr(3.0), _arr(30.0), _arr(0.5))
+
         assert yi[0] > 0
 
     def test_negative_change(self) -> None:
-        yi, vi = _calc_smcc(
-            _arr(12.0), _arr(10.0), _arr(3.0), _arr(30.0), _arr(0.5)
-        )
+        yi, vi = _calc_smcc(_arr(12.0), _arr(10.0), _arr(3.0), _arr(30.0), _arr(0.5))
+
         assert yi[0] < 0
 
     def test_vi_positive(self) -> None:
         _, vi = _calc_smcc(_arr(10.0), _arr(12.0), _arr(3.0), _arr(30.0), _arr(0.5))
+
         assert vi[0] > 0
 
     def test_vi_decreases_with_n(self) -> None:
         _, vi1 = _calc_smcc(_arr(10.0), _arr(12.0), _arr(3.0), _arr(30.0), _arr(0.5))
         _, vi2 = _calc_smcc(_arr(10.0), _arr(12.0), _arr(3.0), _arr(300.0), _arr(0.5))
+
         assert vi2[0] < vi1[0]
 
     def test_vi_decreases_with_ri(self) -> None:
         _, vi1 = _calc_smcc(_arr(10.0), _arr(12.0), _arr(3.0), _arr(50.0), _arr(0.2))
         _, vi2 = _calc_smcc(_arr(10.0), _arr(12.0), _arr(3.0), _arr(50.0), _arr(0.8))
+
         assert vi2[0] < vi1[0]
 
     def test_array_input(self) -> None:
@@ -578,6 +681,7 @@ class TestCalcSmcc:
         ni = np.array([30.0, 25.0, 40.0])
         ri = np.array([0.5, 0.4, 0.6])
         yi, vi = _calc_smcc(m1i, m2i, sd1i, ni, ri)
+
         assert yi.shape == (3,)
 
 
@@ -587,19 +691,23 @@ class TestCalcSmcc:
 class TestCalcRom:
     def test_basic_positive_ratio(self) -> None:
         yi, vi = _calc_rom(_arr(10.0), _arr(20.0), _arr(2.0), _arr(3.0), _arr(30.0), _arr(30.0))
+
         assert yi[0] == pytest.approx(np.log(2.0), rel=1e-10)
 
     def test_ratio_less_than_one_gives_negative_yi(self) -> None:
         yi, _ = _calc_rom(_arr(20.0), _arr(10.0), _arr(2.0), _arr(2.0), _arr(30.0), _arr(30.0))
+
         assert yi[0] < 0
 
     def test_vi_positive(self) -> None:
         _, vi = _calc_rom(_arr(10.0), _arr(15.0), _arr(2.0), _arr(3.0), _arr(30.0), _arr(30.0))
+
         assert vi[0] > 0
 
     def test_vi_decreases_with_larger_n(self) -> None:
         _, vi1 = _calc_rom(_arr(10.0), _arr(15.0), _arr(2.0), _arr(3.0), _arr(30.0), _arr(30.0))
         _, vi2 = _calc_rom(_arr(10.0), _arr(15.0), _arr(2.0), _arr(3.0), _arr(300.0), _arr(300.0))
+
         assert vi2[0] < vi1[0]
 
     def test_array_input(self) -> None:
@@ -610,5 +718,88 @@ class TestCalcRom:
         n1i = np.array([30.0, 40.0, 25.0])
         n2i = np.array([30.0, 40.0, 25.0])
         yi, vi = _calc_rom(m1i, m2i, sd1i, sd2i, n1i, n2i)
+
+        assert yi.shape == (3,)
+        assert np.all(vi > 0)
+
+
+# ── _calc_peto ────────────────────────────────────────────────────────────────
+
+
+class TestCalcPeto:
+    def test_basic(self) -> None:
+        yi, vi = _calc_peto(_arr(2.0), _arr(98.0), _arr(8.0), _arr(92.0))
+
+        assert np.isfinite(yi[0])
+        assert yi[0] < 0
+
+    def test_vi_positive(self) -> None:
+        _, vi = _calc_peto(_arr(2.0), _arr(98.0), _arr(8.0), _arr(92.0))
+
+        assert vi[0] > 0
+
+    def test_rare_events(self) -> None:
+        yi, vi = _calc_peto(_arr(1.0), _arr(499.0), _arr(3.0), _arr(497.0))
+
+        assert np.isfinite(yi[0])
+        assert vi[0] > 0
+
+    def test_equal_groups_zero_effect(self) -> None:
+        ai, bi, ci, di = 5.0, 95.0, 5.0, 95.0
+        n1i = ai + bi
+        n2i = ci + di
+        Ni = n1i + n2i
+        E_i = n1i * (ai + ci) / Ni
+
+        assert ai == pytest.approx(E_i)
+
+        yi, _ = _calc_peto(_arr(ai), _arr(bi), _arr(ci), _arr(di))
+
+        assert yi[0] == pytest.approx(0.0, abs=1e-12)
+
+    def test_array_input(self) -> None:
+        ai = np.array([2.0, 1.0, 3.0])
+        bi = np.array([98.0, 99.0, 97.0])
+        ci = np.array([8.0, 6.0, 10.0])
+        di = np.array([92.0, 94.0, 90.0])
+        yi, vi = _calc_peto(ai, bi, ci, di)
+
+        assert yi.shape == (3,)
+        assert np.all(vi > 0)
+
+
+# ── _calc_pft ─────────────────────────────────────────────────────────────────
+
+
+class TestCalcPft:
+    def test_basic(self) -> None:
+        yi, vi = _calc_pft(_arr(5.0), _arr(20.0))
+
+        assert np.isfinite(yi[0])
+        assert vi[0] > 0
+
+    def test_zero_events(self) -> None:
+        yi, vi = _calc_pft(_arr(0.0), _arr(30.0))
+
+        assert np.isfinite(yi[0])
+        assert vi[0] > 0
+
+    def test_all_events(self) -> None:
+        yi, vi = _calc_pft(_arr(50.0), _arr(50.0))
+
+        assert np.isfinite(yi[0])
+        assert vi[0] > 0
+
+    def test_vi_decreases_with_n(self) -> None:
+        _, vi1 = _calc_pft(_arr(5.0), _arr(20.0))
+        _, vi2 = _calc_pft(_arr(50.0), _arr(200.0))
+
+        assert vi2[0] < vi1[0]
+
+    def test_array_input(self) -> None:
+        xi = np.array([5.0, 10.0, 15.0])
+        ni = np.array([50.0, 80.0, 100.0])
+        yi, vi = _calc_pft(xi, ni)
+
         assert yi.shape == (3,)
         assert np.all(vi > 0)

@@ -13,11 +13,13 @@ from glassdelta._render_gt import bubble_plot
 # ── Shared fixtures ───────────────────────────────────────────────────────────
 
 _K = 13
-_YI = np.array([-0.94, -1.37, -1.67, -1.32, -0.45, -0.78, -1.69, -1.40, -1.17, -0.58,
-                -1.63, -0.56, -0.58])
+_YI = np.array(
+    [-0.94, -1.37, -1.67, -1.32, -0.45, -0.78, -1.69, -1.40, -1.17, -0.58, -1.63, -0.56, -0.58]
+)
 _VI = np.array([0.29, 0.11, 0.40, 0.06, 0.14, 0.07, 0.33, 0.07, 0.08, 0.29, 0.05, 0.40, 0.05])
-_YEAR = np.array([1948, 1949, 1960, 1977, 1973, 1953, 1973, 1980, 1968, 1961, 1974, 1966, 1976],
-                 dtype=float)
+_YEAR = np.array(
+    [1948, 1949, 1960, 1977, 1973, 1953, 1973, 1980, 1968, 1961, 1974, 1966, 1976], dtype=float
+)
 
 
 def _es(measure: str = "OR") -> EffectSizeResult:
@@ -37,6 +39,7 @@ def _reg(measure: str = "OR") -> tuple[MetaRegResult, EffectSizeResult]:
 class TestBubblePlot:
     def test_returns_layer_chart(self) -> None:
         import altair as alt
+
         reg, es = _reg()
         chart = bubble_plot(reg, es)
         assert isinstance(chart, alt.LayerChart)
@@ -74,6 +77,7 @@ class TestBubblePlot:
 
     def test_bubble_method_on_reg_result(self) -> None:
         import altair as alt
+
         reg, es = _reg()
         chart = reg.bubble(es)
         assert isinstance(chart, alt.LayerChart)
@@ -87,6 +91,7 @@ class TestBubblePlot:
 
     def test_moderator_by_index(self) -> None:
         import altair as alt
+
         reg, es = _reg()
         chart = bubble_plot(reg, es, moderator=0)
         assert isinstance(chart, alt.LayerChart)

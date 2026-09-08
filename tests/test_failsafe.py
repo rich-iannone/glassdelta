@@ -20,12 +20,14 @@ _CNEG = [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 
 def _bcg_es() -> EffectSizeResult:
     import pandas as pd
 
-    bcg = pd.DataFrame({
-        "tpos": _TPOS,
-        "tneg": _TNEG,
-        "cpos": _CPOS,
-        "cneg": _CNEG,
-    })
+    bcg = pd.DataFrame(
+        {
+            "tpos": _TPOS,
+            "tneg": _TNEG,
+            "cpos": _CPOS,
+            "cneg": _CNEG,
+        }
+    )
     return gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
 
 
