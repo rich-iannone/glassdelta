@@ -22,9 +22,11 @@ __all__ = [
     "CumulativeResult",
     "DoiResult",
     "EggerResult",
+    "FailsafeResult",
     "GoshResult",
     "InfluenceResult",
     "LooResult",
+    "Meta3Result",
     "MetaRegResult",
     "MetaResult",
     "SubgroupResult",
@@ -34,10 +36,12 @@ __all__ = [
     "cumulative",
     "doi",
     "egger_test",
+    "failsafe",
     "gosh",
     "influence",
     "loo",
     "meta",
+    "meta3",
     "metareg",
     "subgroup",
     "trimfill",
@@ -711,6 +715,34 @@ class MetaResult:
         GoshResult
         """
         return gosh(es, self, max_subsets=max_subsets, seed=seed)
+
+    def failsafe(
+        self,
+        es: EffectSizeResult,
+        *,
+        alpha: float = 0.05,
+        d_target: float | None = None,
+        d_missing: float = 0.0,
+    ) -> Any:
+        """Compute Rosenthal and Orwin fail-safe N statistics.
+
+        Parameters
+        ----------
+        es : EffectSizeResult
+            Effect sizes and sampling variances used to fit this result.
+        alpha : float
+            Significance level for Rosenthal's formula. Default 0.05.
+        d_target : float, optional
+            Orwin's target (trivial) effect size. Defaults to half the
+            pooled absolute estimate.
+        d_missing : float
+            Effect size assumed for hypothetical missing studies. Default 0.0.
+
+        Returns
+        -------
+        FailsafeResult
+        """
+        return failsafe(es, self, alpha=alpha, d_target=d_target, d_missing=d_missing)
 
     def __repr__(self) -> str:
         hk = ", HK" if self.hartung_knapp else ""
@@ -3291,4 +3323,455 @@ def gosh(
         method=method,
         measure=es.measure,
         original=result,
+    )
+
+
+# ── Fail-safe N ───────────────────────────────────────────────────────────────
+
+
+class FailsafeResult:
+    """Results of Rosenthal and Orwin fail-safe N calculations.
+
+    Attributes
+    ----------
+    n_rosenthal : int
+        Rosenthal's fail-safe N: minimum number of null-result studies needed
+        to push the pooled p-value above `alpha`.
+    n_orwin : int
+        Orwin's fail-safe N: minimum number of studies with effect `d_missing`
+        needed to reduce |pooled estimate| below `d_target`.
+    k : int
+        Number of studies in the meta-analysis.
+    alpha : float
+        Significance level used for Rosenthal's formula.
+    d_target : float
+        Target (trivial) effect size used for Orwin's formula.
+    d_missing : float
+        Assumed effect size of hypothetical missing studies.
+    measure : str
+        Effect-size measure code.
+    """
+
+    def __init__(
+        self,
+        *,
+        n_rosenthal: int,
+        n_orwin: int,
+        k: int,
+        alpha: float,
+        d_target: float,
+        d_missing: float,
+        measure: str,
+        original: MetaResult,
+    ) -> None:
+        self.n_rosenthal = n_rosenthal
+        self.n_orwin = n_orwin
+        self.k = k
+        self.alpha = alpha
+        self.d_target = d_target
+        self.d_missing = d_missing
+        self.measure = measure
+        self.original = original
+
+    def __repr__(self) -> str:
+        return (
+            f"FailsafeResult(method={self.original.method!r}, k={self.k}, "
+            f"alpha={self.alpha})\n"
+            f"  Rosenthal's N = {self.n_rosenthal:,}  "
+            f"(studies needed to nullify significance)\n"
+            f"  Orwin's N     = {self.n_orwin:,}  "
+            f"(studies needed to reduce |est| to {self.d_target:.3f}; "
+            f"assumed effect of missing = {self.d_missing:.3f})"
+        )
+
+
+def failsafe(
+    es: EffectSizeResult,
+    result: MetaResult,
+    *,
+    alpha: float = 0.05,
+    d_target: float | None = None,
+    d_missing: float = 0.0,
+) -> FailsafeResult:
+    """Compute Rosenthal and Orwin fail-safe N statistics.
+
+    Both statistics answer "how many additional studies with null or trivial
+    results would overturn the pooled finding?" They quantify robustness to
+    publication bias without requiring a visual asymmetry assessment.
+
+    Parameters
+    ----------
+    es : EffectSizeResult
+        Effect sizes and sampling variances from `effect_size()`.
+    result : MetaResult
+        Pooled result from `meta()`.
+    alpha : float
+        Two-tailed significance level for Rosenthal's formula. Default 0.05.
+    d_target : float, optional
+        Orwin's trivial-effect threshold. Defaults to half the absolute pooled
+        estimate; set explicitly for domain-specific benchmarks.
+    d_missing : float
+        Effect size assumed for the hypothetical missing studies in Orwin's
+        formula. Default 0.0 (pure null studies).
+
+    Returns
+    -------
+    FailsafeResult
+
+    Notes
+    -----
+    Rosenthal's formula uses individual study Z-scores `z_i = y_i / √v_i` and
+    is sensitive to the distribution of those Z-scores, not just the pooled
+    result. Orwin's formula operates on the pooled estimate and is therefore
+    independent of study-level Z-scores.
+
+    Examples
+    --------
+    ```{python}
+    import pandas as pd
+    import glassdelta as gd
+
+    bcg = pd.DataFrame({
+        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+    })
+    es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+    m = gd.meta(es)
+    gd.failsafe(es, m)
+    ```
+    """
+    k = es.k
+    yi = es.yi
+    vi = es.vi
+
+    z_scores = yi / np.sqrt(vi)
+    z_alpha = float(norm.ppf(1.0 - alpha / 2.0))
+    sum_z = float(z_scores.sum())
+    n_rosenthal = max(0, int((sum_z**2 / z_alpha**2) - k))
+
+    mu = float(result.estimate)
+    if d_target is None:
+        d_target = abs(mu) / 2.0
+
+    if abs(mu) <= abs(d_target) or abs(d_target) <= abs(d_missing):
+        n_orwin = 0
+    else:
+        n_orwin = max(
+            0,
+            int(np.ceil(k * (abs(mu) - abs(d_target)) / (abs(d_target) - abs(d_missing)))),
+        )
+
+    return FailsafeResult(
+        n_rosenthal=n_rosenthal,
+        n_orwin=n_orwin,
+        k=k,
+        alpha=alpha,
+        d_target=d_target,
+        d_missing=d_missing,
+        measure=es.measure,
+        original=result,
+    )
+
+
+# ── 3-level meta-analysis ─────────────────────────────────────────────────────
+
+
+def _3l_loglik(
+    params: NDArray[_F64],
+    yi: NDArray[_F64],
+    vi: NDArray[_F64],
+    cluster_ids: NDArray[np.intp],
+    clusters: list[int],
+    reml: bool,
+) -> float:
+    eps = 1e-8
+    tau2_w = max(0.0, float(np.exp(params[0])) - eps)
+    tau2_b = max(0.0, float(np.exp(params[1])) - eps)
+
+    log_det_total = 0.0
+    W = 0.0
+    Wmu = 0.0
+    cluster_cache: list[tuple] = []
+
+    for j in clusters:
+        idx = np.where(cluster_ids == j)[0]
+        y_j = yi[idx]
+        v_j = vi[idx]
+        a_j = 1.0 / (v_j + tau2_w)
+        s_j = float(a_j.sum())
+        log_det = float(np.sum(np.log(v_j + tau2_w)))
+        if tau2_b > 0.0:
+            c_j = 1.0 / tau2_b + s_j
+            vinv_1 = a_j - a_j**2 / c_j
+            log_det += float(np.log(1.0 + tau2_b * s_j))
+        else:
+            c_j = 0.0
+            vinv_1 = a_j
+        log_det_total += log_det
+        w_j = float(vinv_1.sum())
+        W += w_j
+        Wmu += float((vinv_1 * y_j).sum())
+        cluster_cache.append((idx, y_j, a_j, c_j, tau2_b > 0.0))
+
+    mu = Wmu / W
+
+    quad = 0.0
+    for (idx, y_j, a_j, c_j, use_b) in cluster_cache:
+        r_j = y_j - mu
+        if use_b:
+            vinv_r = a_j * r_j - (a_j * float((a_j * r_j).sum())) / c_j
+        else:
+            vinv_r = a_j * r_j
+        quad += float(np.dot(r_j, vinv_r))
+
+    ll = -0.5 * (log_det_total + quad)
+    if reml:
+        ll -= 0.5 * float(np.log(W))
+
+    return -ll
+
+
+class Meta3Result:
+    """Results of a 3-level (multilevel) meta-analysis.
+
+    Attributes
+    ----------
+    estimate : float
+        Pooled estimate (μ̂) on the effect-size scale.
+    se : float
+        Standard error of the pooled estimate.
+    ci_low : float
+        Lower confidence-interval bound.
+    ci_high : float
+        Upper confidence-interval bound.
+    tau2_within : float
+        Within-cluster variance (τ²_w).
+    tau2_between : float
+        Between-cluster variance (τ²_b).
+    i2_within : float
+        Proportion of total variance attributable to within-cluster
+        heterogeneity (%).
+    i2_between : float
+        Proportion of total variance attributable to between-cluster
+        heterogeneity (%).
+    k : int
+        Total number of effect sizes.
+    n_clusters : int
+        Number of clusters.
+    method : str
+        Estimation method (`'REML'` or `'ML'`).
+    measure : str
+        Effect-size measure code.
+    conf_level : float
+        Confidence level used.
+    converged : bool
+        Whether the optimizer converged.
+    """
+
+    def __init__(
+        self,
+        *,
+        estimate: float,
+        se: float,
+        ci_low: float,
+        ci_high: float,
+        tau2_within: float,
+        tau2_between: float,
+        i2_within: float,
+        i2_between: float,
+        k: int,
+        n_clusters: int,
+        method: str,
+        measure: str,
+        conf_level: float,
+        converged: bool,
+    ) -> None:
+        self.estimate = estimate
+        self.se = se
+        self.ci_low = ci_low
+        self.ci_high = ci_high
+        self.tau2_within = tau2_within
+        self.tau2_between = tau2_between
+        self.i2_within = i2_within
+        self.i2_between = i2_between
+        self.k = k
+        self.n_clusters = n_clusters
+        self.method = method
+        self.measure = measure
+        self.conf_level = conf_level
+        self.converged = converged
+
+    def __repr__(self) -> str:
+        pct = int(self.conf_level * 100)
+        conv = "" if self.converged else " [did not converge]"
+        return (
+            f"Meta3Result(method={self.method!r}, k={self.k}, "
+            f"clusters={self.n_clusters}){conv}\n"
+            f"  estimate = {self.estimate:.4f}  "
+            f"{pct}% CI [{self.ci_low:.4f}, {self.ci_high:.4f}]\n"
+            f"  τ²_within = {self.tau2_within:.4f}  "
+            f"τ²_between = {self.tau2_between:.4f}\n"
+            f"  I²_within = {self.i2_within:.1f}%  "
+            f"I²_between = {self.i2_between:.1f}%"
+        )
+
+
+def meta3(
+    es: EffectSizeResult,
+    cluster: Any,
+    *,
+    method: str = "REML",
+    conf_level: float = 0.95,
+    hk: bool = False,
+) -> Meta3Result:
+    """Fit a 3-level (multilevel) meta-analysis model.
+
+    The 3-level model extends standard random-effects meta-analysis to handle
+    clustered data, such as multiple outcomes reported per study or studies
+    nested within research groups. It partitions heterogeneity into
+    within-cluster (τ²_w) and between-cluster (τ²_b) components.
+
+    Parameters
+    ----------
+    es : EffectSizeResult
+        Effect sizes and sampling variances from `effect_size()`.
+    cluster : array-like
+        Cluster membership labels, one per effect size (same order as `es`).
+        Can be strings or integers.
+    method : str
+        Estimation method. `'REML'` (default) or `'ML'`.
+    conf_level : float
+        Confidence level for the pooled estimate CI. Default 0.95.
+    hk : bool
+        Apply a Hartung-Knapp variance adjustment to the CI. Default `False`.
+
+    Returns
+    -------
+    Meta3Result
+
+    Notes
+    -----
+    Estimation uses numerical optimisation (L-BFGS-B) of the (restricted)
+    log-likelihood. The within- and between-cluster variances are bounded
+    below by zero. Convergence is reported in `Meta3Result.converged`.
+
+    Examples
+    --------
+    ```{python}
+    import pandas as pd
+    import glassdelta as gd
+
+    dat = pd.DataFrame({
+        "yi":      [-0.33, -0.55, 0.40, -0.60, -0.12, -0.60, -0.25,
+                    -0.76, -0.17, -0.22, -0.30, -0.14, -0.45],
+        "vi":      [ 0.05,  0.08, 0.09,  0.07,  0.10,  0.09,  0.12,
+                     0.08,  0.06,  0.05,  0.07,  0.09,  0.10],
+        "cluster": [1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 5, 5],
+    })
+    es = gd.EffectSizeResult(
+        yi=dat["yi"].to_numpy(),
+        vi=dat["vi"].to_numpy(),
+        measure="SMD",
+    )
+    gd.meta3(es, cluster=dat["cluster"])
+    ```
+    """
+    try:
+        from scipy.optimize import minimize
+    except ImportError as exc:
+        raise ImportError("scipy is required for meta3().") from exc
+
+    yi = es.yi.copy()
+    vi = es.vi.copy()
+    k = es.k
+
+    cluster_arr = np.asarray(cluster)
+    unique_clusters, cluster_ids = np.unique(cluster_arr, return_inverse=True)
+    clusters_list = list(range(len(unique_clusters)))
+    n_clusters = len(unique_clusters)
+
+    reml = method.upper() == "REML"
+    eps = 1e-8
+
+    x0 = np.array([np.log(max(float(np.var(yi)) / 2, eps) + eps),
+                   np.log(max(float(np.var(yi)) / 2, eps) + eps)])
+
+    res = minimize(
+        _3l_loglik,
+        x0,
+        args=(yi, vi, cluster_ids, clusters_list, reml),
+        method="L-BFGS-B",
+        options={"maxiter": 1000, "ftol": 1e-10, "gtol": 1e-8},
+    )
+
+    tau2_w = max(0.0, float(np.exp(res.x[0])) - eps)
+    tau2_b = max(0.0, float(np.exp(res.x[1])) - eps)
+
+    W = 0.0
+    Wmu = 0.0
+    for j in clusters_list:
+        idx = np.where(cluster_ids == j)[0]
+        y_j = yi[idx]
+        v_j = vi[idx]
+        a_j = 1.0 / (v_j + tau2_w)
+        s_j = float(a_j.sum())
+        if tau2_b > 0.0:
+            c_j = 1.0 / tau2_b + s_j
+            vinv_1 = a_j - a_j**2 / c_j
+        else:
+            vinv_1 = a_j
+        W += float(vinv_1.sum())
+        Wmu += float((vinv_1 * y_j).sum())
+
+    mu = Wmu / W
+    se = 1.0 / np.sqrt(W)
+
+    if hk:
+        q_resid = 0.0
+        for j in clusters_list:
+            idx = np.where(cluster_ids == j)[0]
+            y_j = yi[idx]
+            v_j = vi[idx]
+            a_j = 1.0 / (v_j + tau2_w)
+            s_j = float(a_j.sum())
+            r_j = y_j - mu
+            if tau2_b > 0.0:
+                c_j = 1.0 / tau2_b + s_j
+                vinv_r = a_j * r_j - (a_j * float((a_j * r_j).sum())) / c_j
+            else:
+                vinv_r = a_j * r_j
+            q_resid += float(np.dot(r_j, vinv_r))
+        adj = max(1.0, q_resid / (k - 1))
+        se = se * np.sqrt(adj)
+        t_crit = float(t_dist.ppf((1.0 + conf_level) / 2.0, df=k - 1))
+        ci_low = mu - t_crit * se
+        ci_high = mu + t_crit * se
+    else:
+        z_crit = float(norm.ppf((1.0 + conf_level) / 2.0))
+        ci_low = mu - z_crit * se
+        ci_high = mu + z_crit * se
+
+    wi_fe = 1.0 / vi
+    s2 = float((k - 1) * wi_fe.sum() / (wi_fe.sum()**2 - (wi_fe**2).sum()))
+    denom = tau2_w + tau2_b + s2
+    i2_within = 100.0 * tau2_w / denom if denom > 0 else 0.0
+    i2_between = 100.0 * tau2_b / denom if denom > 0 else 0.0
+
+    return Meta3Result(
+        estimate=float(mu),
+        se=float(se),
+        ci_low=float(ci_low),
+        ci_high=float(ci_high),
+        tau2_within=float(tau2_w),
+        tau2_between=float(tau2_b),
+        i2_within=float(i2_within),
+        i2_between=float(i2_between),
+        k=k,
+        n_clusters=n_clusters,
+        method=method.upper(),
+        measure=es.measure,
+        conf_level=conf_level,
+        converged=bool(res.success),
     )
