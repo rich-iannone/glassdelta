@@ -1,0 +1,135 @@
+---
+title: Multivariate meta-analysis
+guide-section: "Advanced models"
+---
+
+```{python}
+#| echo: false
+#| output: false
+import great_docs as gd
+
+gd.enable_tbl_preview(n_head=8, n_tail=3)
+```
+
+## When outcomes are correlated
+
+Standard meta-analysis pools a single effect size per study. In practice, many
+studies report results on multiple related outcomes—for example, two different
+symptom scales, or the effect on both a primary and a secondary endpoint. When
+those outcomes are correlated within each study, analysing them separately
+ignores the correlation and can give misleading standard errors and test
+statistics.
+
+Multivariate meta-analysis addresses this by modelling all outcomes jointly
+across studies. It accounts for within-study correlations (supplied by the user)
+and estimates the between-study covariance matrix T.
+
+## The multivariate model
+
+For study i reporting p outcomes, the model is:
+
+    y_i ~ MVN(μ, S_i + T)
+
+where:
+
+- **y_i** is the p-vector of observed effect sizes for study i
+- **μ** is the pooled effect vector (the target of inference)
+- **S_i** is the known within-study covariance matrix (p × p)
+- **T** is the unknown between-study covariance matrix (p × p)
+
+T is parameterized via its Cholesky factor to ensure positive semi-definiteness,
+and estimated by REML or ML via numerical optimization.
+
+Given T, the GLS estimate of μ and its covariance matrix are:
+
+    W = Σ_i V_i^{-1},    μ̂ = W^{-1} Σ_i V_i^{-1} y_i,    Cov(μ̂) = W^{-1}
+
+where V_i = S_i + T.
+
+## Fitting with `mvmeta()`
+
+Pass a (k × p) array of effect sizes and a list of (p × p) within-study
+covariance matrices:
+
+```{python}
+import numpy as np
+import glassdelta as gd
+
+# 8 studies, 2 outcomes each
+yi = np.array([
+    [ 0.10,  0.25], [-0.15,  0.05], [ 0.30,  0.45], [ 0.00,  0.20],
+    [ 0.25,  0.35], [-0.05,  0.10], [ 0.40,  0.55], [ 0.15,  0.30],
+])
+
+# Per-study variances for each outcome
+vi = np.array([
+    [0.02, 0.03], [0.04, 0.05], [0.03, 0.04], [0.05, 0.06],
+    [0.02, 0.03], [0.04, 0.05], [0.03, 0.04], [0.02, 0.03],
+])
+
+# Diagonal S matrices (outcomes independent within each study)
+S = [np.diag(vi[i]) for i in range(len(vi))]
+
+result = gd.mvmeta(yi, S)
+result
+```
+
+The default method is REML. To use ML instead:
+
+```{python}
+gd.mvmeta(yi, S, method="ML")
+```
+
+## Within-study covariance matrices
+
+Each S_i is a p × p matrix describing how the p outcomes co-vary *within* study
+i. If you do not have information about the within-study correlations, use
+diagonal matrices (as in the example above)—this assumes the outcomes are
+independent within each study given the study-level true effects.
+
+When within-study correlations are known or can be estimated, supply the full
+covariance matrix. For example, if outcomes 1 and 2 have within-study
+correlation ρ = 0.5 in all studies:
+
+```{python}
+def make_S(var1, var2, rho=0.5):
+    cov = rho * np.sqrt(var1 * var2)
+    return np.array([[var1, cov], [cov, var2]])
+
+S_corr = [make_S(vi[i, 0], vi[i, 1], rho=0.5) for i in range(len(vi))]
+gd.mvmeta(yi, S_corr)
+```
+
+You can also pass S as a (k, p, p) NumPy array instead of a list:
+
+```{python}
+S_arr = np.array(S)
+gd.mvmeta(yi, S_arr)
+```
+
+## Interpreting T
+
+The between-study covariance matrix T captures how true effects vary across
+studies. The diagonal entries are the between-study variances for each outcome
+(analogous to τ² in univariate meta-analysis). The off-diagonal entries describe
+how the true effects on different outcomes co-vary across studies.
+
+Inspect T directly:
+
+```{python}
+r = gd.mvmeta(yi, S)
+print("Between-study covariance matrix T:")
+print(np.round(r.T, 4))
+
+print("\nBetween-study SDs (τ per outcome):")
+print(np.round(np.sqrt(np.diag(r.T)), 4))
+
+print("\nBetween-study correlation:")
+tau = np.sqrt(np.diag(r.T))
+corr = r.T / np.outer(tau, tau)
+print(np.round(corr, 3))
+```
+
+A positive between-study correlation means that studies with large true effects
+on outcome 1 also tend to have large true effects on outcome 2—the outcomes
+move together across studies.
