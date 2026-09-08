@@ -23,6 +23,8 @@ from glassdelta._effect_sizes import (
     _calc_rd,
     _calc_rr,
     _calc_smd,
+    _calc_smcc,
+    _calc_zcor,
     effect_size,
 )
 
@@ -392,6 +394,29 @@ class TestEffectSizeAPI:
         assert es.yi[0] == pytest.approx(np.log(50.0 / 1000.0), rel=1e-10)
         assert es.k == 1
 
+    def test_zcor(self) -> None:
+        df = pd.DataFrame({"ri": [0.3, 0.5, -0.1], "ni": [50, 80, 100]})
+        es = effect_size(df, measure="ZCOR", ri="ri", ni="ni")
+        assert es.k == 3
+        assert np.all(np.isfinite(es.yi))
+        assert np.all(es.vi > 0)
+
+    def test_smcc(self) -> None:
+        df = pd.DataFrame({
+            "m1i": [10.0, 8.0, 12.0],
+            "m2i": [12.0, 10.0, 11.0],
+            "sd1i": [3.0, 2.5, 4.0],
+            "ni": [30, 25, 40],
+            "ri": [0.5, 0.4, 0.6],
+        })
+        es = effect_size(
+            df, measure="SMCC",
+            m1i="m1i", m2i="m2i", sd1i="sd1i", ni="ni", ri="ri",
+        )
+        assert es.k == 3
+        assert np.all(np.isfinite(es.yi))
+        assert np.all(es.vi > 0)
+
 
 # ── _calc_rd ─────────────────────────────────────────────────────────────────
 
@@ -466,3 +491,72 @@ class TestCalcIR:
         assert yi[0] == pytest.approx(np.log(0.10), rel=1e-10)
         assert yi[1] == pytest.approx(np.log(0.10), rel=1e-10)
         assert np.allclose(vi, [1.0 / 10.0, 1.0 / 100.0])
+
+
+# ── _calc_zcor ────────────────────────────────────────────────────────────────
+
+
+class TestCalcZcor:
+    def test_basic(self) -> None:
+        yi, vi = _calc_zcor(_arr(0.5), _arr(100.0))
+        assert np.isclose(yi[0], np.arctanh(0.5))
+        assert np.isclose(vi[0], 1.0 / 97.0)
+
+    def test_negative_r(self) -> None:
+        yi, vi = _calc_zcor(_arr(-0.3), _arr(50.0))
+        assert yi[0] < 0
+
+    def test_vi_decreases_with_n(self) -> None:
+        _, vi1 = _calc_zcor(_arr(0.4), _arr(50.0))
+        _, vi2 = _calc_zcor(_arr(0.4), _arr(200.0))
+        assert vi2[0] < vi1[0]
+
+    def test_zero_correlation(self) -> None:
+        yi, vi = _calc_zcor(_arr(0.0), _arr(80.0))
+        assert np.isclose(yi[0], 0.0)
+
+    def test_array_input(self) -> None:
+        ri = np.array([0.1, 0.3, 0.5])
+        ni = np.array([50.0, 100.0, 80.0])
+        yi, vi = _calc_zcor(ri, ni)
+        assert yi.shape == (3,)
+
+
+# ── _calc_smcc ────────────────────────────────────────────────────────────────
+
+
+class TestCalcSmcc:
+    def test_positive_change(self) -> None:
+        yi, vi = _calc_smcc(
+            _arr(10.0), _arr(12.0), _arr(3.0), _arr(30.0), _arr(0.5)
+        )
+        assert yi[0] > 0
+
+    def test_negative_change(self) -> None:
+        yi, vi = _calc_smcc(
+            _arr(12.0), _arr(10.0), _arr(3.0), _arr(30.0), _arr(0.5)
+        )
+        assert yi[0] < 0
+
+    def test_vi_positive(self) -> None:
+        _, vi = _calc_smcc(_arr(10.0), _arr(12.0), _arr(3.0), _arr(30.0), _arr(0.5))
+        assert vi[0] > 0
+
+    def test_vi_decreases_with_n(self) -> None:
+        _, vi1 = _calc_smcc(_arr(10.0), _arr(12.0), _arr(3.0), _arr(30.0), _arr(0.5))
+        _, vi2 = _calc_smcc(_arr(10.0), _arr(12.0), _arr(3.0), _arr(300.0), _arr(0.5))
+        assert vi2[0] < vi1[0]
+
+    def test_vi_decreases_with_ri(self) -> None:
+        _, vi1 = _calc_smcc(_arr(10.0), _arr(12.0), _arr(3.0), _arr(50.0), _arr(0.2))
+        _, vi2 = _calc_smcc(_arr(10.0), _arr(12.0), _arr(3.0), _arr(50.0), _arr(0.8))
+        assert vi2[0] < vi1[0]
+
+    def test_array_input(self) -> None:
+        m1i = np.array([10.0, 8.0, 12.0])
+        m2i = np.array([12.0, 10.0, 11.0])
+        sd1i = np.array([3.0, 2.5, 4.0])
+        ni = np.array([30.0, 25.0, 40.0])
+        ri = np.array([0.5, 0.4, 0.6])
+        yi, vi = _calc_smcc(m1i, m2i, sd1i, ni, ri)
+        assert yi.shape == (3,)
