@@ -29,6 +29,8 @@ __all__ = [
     "Meta3Result",
     "MetaRegResult",
     "MetaResult",
+    "MvmetaResult",
+    "SelectionResult",
     "SubgroupResult",
     "TrimFillResult",
     "baujat",
@@ -43,6 +45,8 @@ __all__ = [
     "meta",
     "meta3",
     "metareg",
+    "mvmeta",
+    "selection_model",
     "subgroup",
     "trimfill",
 ]
@@ -247,6 +251,8 @@ def _tau2_ci_qprofile(
 
 
 # ── Result object ─────────────────────────────────────────────────────────────
+
+_DEFAULT_CUTS = (0.005, 0.01, 0.05, 0.10, 0.25, 0.50, 1.00)
 
 
 class MetaResult:
@@ -743,6 +749,30 @@ class MetaResult:
         FailsafeResult
         """
         return failsafe(es, self, alpha=alpha, d_target=d_target, d_missing=d_missing)
+
+    def selection_model(
+        self,
+        es: EffectSizeResult,
+        *,
+        cuts: tuple = _DEFAULT_CUTS,
+        conf_level: float = 0.95,
+    ) -> Any:
+        """Fit the Vevea-Hedges step-function selection model.
+
+        Parameters
+        ----------
+        es : EffectSizeResult
+            Effect sizes and sampling variances used to fit this result.
+        cuts : tuple of float
+            P-value cutpoints. Default `(0.005, 0.01, 0.05, 0.10, 0.25, 0.50, 1.00)`.
+        conf_level : float
+            Confidence level. Default 0.95.
+
+        Returns
+        -------
+        SelectionResult
+        """
+        return selection_model(es, self, cuts=cuts, conf_level=conf_level)
 
     def __repr__(self) -> str:
         hk = ", HK" if self.hartung_knapp else ""
@@ -3772,6 +3802,505 @@ def meta3(
         n_clusters=n_clusters,
         method=method.upper(),
         measure=es.measure,
+        conf_level=conf_level,
+        converged=bool(res.success),
+    )
+
+
+# ── Selection model (Vevea-Hedges) ────────────────────────────────────────────
+
+
+def _sel_normalizing(
+    mu: float,
+    tau2: float,
+    vi: float,
+    z_thresholds: np.ndarray,
+    weights: np.ndarray,
+) -> float:
+    sigma_i = np.sqrt(vi + tau2)
+    total = 0.0
+    K = len(weights)
+    thresholds_ext = np.concatenate([[np.inf], z_thresholds, [0.0]])
+    for k in range(K):
+        z_lo = thresholds_ext[k + 1]
+        z_hi = thresholds_ext[k]
+        if z_hi == np.inf:
+            p_pos = 1.0 - float(norm.cdf((z_lo * np.sqrt(vi) - mu) / sigma_i))
+            p_neg = float(norm.cdf((-z_lo * np.sqrt(vi) - mu) / sigma_i))
+        elif z_lo == 0.0:
+            p_pos = float(norm.cdf((z_hi * np.sqrt(vi) + mu) / sigma_i)) - float(norm.cdf(mu / sigma_i))
+            p_neg = float(norm.cdf((-mu) / sigma_i)) - float(norm.cdf((-z_hi * np.sqrt(vi) + mu) / sigma_i))
+        else:
+            p_pos = (float(norm.cdf((z_hi * np.sqrt(vi) + mu) / sigma_i)) -
+                     float(norm.cdf((z_lo * np.sqrt(vi) + mu) / sigma_i)))
+            p_neg = (float(norm.cdf((-z_lo * np.sqrt(vi) + mu) / sigma_i)) -
+                     float(norm.cdf((-z_hi * np.sqrt(vi) + mu) / sigma_i)))
+        total += weights[k] * (p_pos + p_neg)
+    return max(total, 1e-300)
+
+
+def _sel_interval(zi_abs: float, z_thresholds: np.ndarray) -> int:
+    for k, zt in enumerate(z_thresholds):
+        if zi_abs >= zt:
+            return k
+    return len(z_thresholds)
+
+
+def _sel_loglik(
+    params: np.ndarray,
+    yi: np.ndarray,
+    vi: np.ndarray,
+    z_thresholds: np.ndarray,
+    zi_abs: np.ndarray,
+) -> float:
+    eps = 1e-8
+    mu = params[0]
+    tau2 = max(0.0, float(np.exp(params[1])) - eps)
+    log_w_raw = params[2:]
+    weights = np.concatenate([[1.0], np.exp(log_w_raw)])
+
+    ll = 0.0
+    for i in range(len(yi)):
+        sigma2_i = vi[i] + tau2
+        ll += -0.5 * np.log(2 * np.pi * sigma2_i) - (yi[i] - mu)**2 / (2 * sigma2_i)
+        k = _sel_interval(zi_abs[i], z_thresholds)
+        ll += np.log(weights[k])
+        A_i = _sel_normalizing(mu, tau2, vi[i], z_thresholds, weights)
+        ll -= np.log(A_i)
+    return -float(ll)
+
+
+class SelectionResult:
+    """Results of the Vevea-Hedges step-function selection model.
+
+    Attributes
+    ----------
+    estimate : float
+        Bias-corrected pooled estimate.
+    se : float
+        Standard error of the pooled estimate.
+    ci_low : float
+        Lower confidence-interval bound.
+    ci_high : float
+        Upper confidence-interval bound.
+    tau2 : float
+        Between-study variance.
+    weights : ndarray
+        Estimated selection weights (one per p-value interval). The first
+        weight is fixed at 1.0; subsequent weights < 1.0 indicate that
+        studies with p-values in that interval are less likely to be published.
+    cuts : tuple of float
+        P-value cutpoints used to define the selection intervals.
+    k : int
+        Number of studies.
+    measure : str
+        Effect-size measure code.
+    conf_level : float
+        Confidence level.
+    converged : bool
+        Whether the optimizer converged.
+    original : MetaResult
+        The unadjusted pooled result (for comparison).
+    """
+
+    def __init__(self, *, estimate, se, ci_low, ci_high, tau2, weights,
+                 cuts, k, measure, conf_level, converged, original):
+        self.estimate = estimate
+        self.se = se
+        self.ci_low = ci_low
+        self.ci_high = ci_high
+        self.tau2 = tau2
+        self.weights = weights
+        self.cuts = cuts
+        self.k = k
+        self.measure = measure
+        self.conf_level = conf_level
+        self.converged = converged
+        self.original = original
+
+    def __repr__(self) -> str:
+        pct = int(self.conf_level * 100)
+        conv = "" if self.converged else " [did not converge]"
+        w_str = "  ".join(f"{w:.3f}" for w in self.weights)
+        unadj = float(self.original.estimate)
+        return (
+            f"SelectionResult(method={self.original.method!r}, k={self.k}){conv}\n"
+            f"  unadjusted  = {unadj:.4f}\n"
+            f"  adjusted    = {self.estimate:.4f}  "
+            f"{pct}% CI [{self.ci_low:.4f}, {self.ci_high:.4f}]\n"
+            f"  τ²          = {self.tau2:.4f}\n"
+            f"  weights     = [{w_str}]  (p-value intervals: {self.cuts})"
+        )
+
+
+def selection_model(
+    es: EffectSizeResult,
+    result: MetaResult,
+    *,
+    cuts: tuple[float, ...] = _DEFAULT_CUTS,
+    conf_level: float = 0.95,
+) -> SelectionResult:
+    """Fit the Vevea-Hedges step-function selection model.
+
+    Models publication bias as a step function of the study p-value:
+    studies falling in more significant p-value intervals are assumed to
+    have a higher probability of being published. The model simultaneously
+    estimates the true pooled effect, between-study variance, and the
+    relative selection weights for each p-value interval.
+
+    Parameters
+    ----------
+    es : EffectSizeResult
+        Effect sizes and sampling variances from `effect_size()`.
+    result : MetaResult
+        Unadjusted pooled result from `meta()`; provides starting values.
+    cuts : tuple of float
+        Ordered p-value cutpoints defining the selection intervals.
+        Default `(0.005, 0.01, 0.05, 0.10, 0.25, 0.50, 1.00)`.
+    conf_level : float
+        Confidence level for the adjusted estimate CI. Default 0.95.
+
+    Returns
+    -------
+    SelectionResult
+
+    Notes
+    -----
+    The first weight is fixed at 1.0 (reference: most significant interval).
+    Estimated weights near 1.0 indicate little selection in that interval;
+    weights near 0.0 indicate near-complete suppression. The bias-corrected
+    estimate is the MLE of μ under the selection model.
+
+    Examples
+    --------
+    ```{python}
+    import pandas as pd
+    import glassdelta as gd
+
+    bcg = pd.DataFrame({
+        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+    })
+    es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+    m = gd.meta(es)
+    gd.selection_model(es, m)
+    ```
+    """
+    try:
+        from scipy.optimize import minimize
+    except ImportError as exc:
+        raise ImportError("scipy is required for selection_model().") from exc
+
+    yi = es.yi.copy()
+    vi = es.vi.copy()
+    k = es.k
+
+    cuts_arr = np.array(sorted(cuts))
+    z_thresholds = np.array(sorted([float(norm.ppf(1.0 - c / 2.0)) for c in cuts_arr[:-1]], reverse=True))
+    zi_abs = np.abs(yi / np.sqrt(vi))
+
+    K = len(cuts_arr)
+    eps = 1e-8
+    mu0 = float(result.estimate)
+    tau2_0 = max(eps, float(getattr(result, 'tau2', 0.0) or eps))
+
+    x0 = np.zeros(2 + K - 1)
+    x0[0] = mu0
+    x0[1] = np.log(tau2_0 + eps)
+
+    res = minimize(
+        _sel_loglik,
+        x0,
+        args=(yi, vi, z_thresholds, zi_abs),
+        method="L-BFGS-B",
+        options={"maxiter": 2000, "ftol": 1e-12, "gtol": 1e-8},
+    )
+
+    mu_hat = float(res.x[0])
+    tau2_hat = max(0.0, float(np.exp(res.x[1])) - eps)
+    weights_hat = np.concatenate([[1.0], np.exp(res.x[2:])])
+
+    try:
+        from scipy.linalg import inv as linv
+        h = 1e-5
+        n_params = len(res.x)
+        hess = np.zeros((n_params, n_params))
+        for i_p in range(n_params):
+            for j_p in range(i_p, n_params):
+                ei = np.zeros(n_params); ei[i_p] = h
+                ej = np.zeros(n_params); ej[j_p] = h
+                f00 = _sel_loglik(res.x, yi, vi, z_thresholds, zi_abs)
+                fi = _sel_loglik(res.x + ei, yi, vi, z_thresholds, zi_abs)
+                fj = _sel_loglik(res.x + ej, yi, vi, z_thresholds, zi_abs)
+                fij = _sel_loglik(res.x + ei + ej, yi, vi, z_thresholds, zi_abs)
+                hess[i_p, j_p] = hess[j_p, i_p] = (fij - fi - fj + f00) / (h * h)
+        cov = linv(hess)
+        se_mu = float(np.sqrt(max(0.0, cov[0, 0])))
+    except Exception:
+        se_mu = float(1.0 / np.sqrt(max(1e-10, sum(1.0 / (vi[i] + tau2_hat) for i in range(len(vi))))))
+
+    z_crit = float(norm.ppf((1.0 + conf_level) / 2.0))
+    ci_low = mu_hat - z_crit * se_mu
+    ci_high = mu_hat + z_crit * se_mu
+
+    return SelectionResult(
+        estimate=mu_hat,
+        se=se_mu,
+        ci_low=ci_low,
+        ci_high=ci_high,
+        tau2=tau2_hat,
+        weights=weights_hat,
+        cuts=tuple(float(c) for c in cuts_arr),
+        k=k,
+        measure=es.measure,
+        conf_level=conf_level,
+        converged=bool(res.success),
+        original=result,
+    )
+
+
+# ── Multivariate meta-analysis ────────────────────────────────────────────────
+
+
+def _mvmeta_loglik(
+    params: np.ndarray,
+    yi_mat: np.ndarray,
+    S_list: list,
+    p: int,
+    reml: bool,
+) -> float:
+    L = np.zeros((p, p))
+    idx = 0
+    for row in range(p):
+        for col in range(row + 1):
+            if row == col:
+                L[row, col] = np.exp(params[idx])
+            else:
+                L[row, col] = params[idx]
+            idx += 1
+    T = L @ L.T
+
+    k = len(yi_mat)
+    W = np.zeros((p, p))
+    Wmu = np.zeros(p)
+    ll = 0.0
+    cached = []
+
+    for i in range(k):
+        V_i = S_list[i] + T
+        try:
+            V_inv = np.linalg.inv(V_i)
+            sign, logdet = np.linalg.slogdet(V_i)
+            if sign <= 0:
+                return 1e15
+        except np.linalg.LinAlgError:
+            return 1e15
+        W += V_inv
+        Wmu += V_inv @ yi_mat[i]
+        ll -= 0.5 * logdet
+        cached.append(V_inv)
+
+    try:
+        mu = np.linalg.solve(W, Wmu)
+    except np.linalg.LinAlgError:
+        return 1e15
+
+    for i in range(k):
+        r = yi_mat[i] - mu
+        ll -= 0.5 * float(r @ cached[i] @ r)
+
+    if reml:
+        sign, logdet_W = np.linalg.slogdet(W)
+        if sign <= 0:
+            return 1e15
+        ll -= 0.5 * logdet_W
+
+    return -float(ll)
+
+
+class MvmetaResult:
+    """Results of a multivariate (multi-outcome) meta-analysis.
+
+    Attributes
+    ----------
+    estimates : ndarray, shape (p,)
+        Pooled effects for each outcome.
+    se : ndarray, shape (p,)
+        Standard errors of the pooled estimates.
+    ci_low : ndarray, shape (p,)
+        Lower confidence-interval bounds.
+    ci_high : ndarray, shape (p,)
+        Upper confidence-interval bounds.
+    T : ndarray, shape (p, p)
+        Estimated between-study covariance matrix.
+    cov_mu : ndarray, shape (p, p)
+        Covariance matrix of the pooled estimates.
+    p : int
+        Number of outcomes.
+    k : int
+        Number of studies.
+    method : str
+        Estimation method (`'REML'` or `'ML'`).
+    conf_level : float
+        Confidence level.
+    converged : bool
+        Whether the optimizer converged.
+    """
+
+    def __init__(self, *, estimates, se, ci_low, ci_high, T, cov_mu,
+                 p, k, method, conf_level, converged):
+        self.estimates = estimates
+        self.se = se
+        self.ci_low = ci_low
+        self.ci_high = ci_high
+        self.T = T
+        self.cov_mu = cov_mu
+        self.p = p
+        self.k = k
+        self.method = method
+        self.conf_level = conf_level
+        self.converged = converged
+
+    def __repr__(self) -> str:
+        pct = int(self.conf_level * 100)
+        conv = "" if self.converged else " [did not converge]"
+        lines = [f"MvmetaResult(method={self.method!r}, k={self.k}, p={self.p}){conv}"]
+        for j in range(self.p):
+            lines.append(
+                f"  outcome {j+1}: est={self.estimates[j]:.4f}  "
+                f"{pct}% CI [{self.ci_low[j]:.4f}, {self.ci_high[j]:.4f}]  "
+                f"SE={self.se[j]:.4f}"
+            )
+        tau_diag = np.sqrt(np.diag(self.T))
+        lines.append(f"  τ (per outcome): " + "  ".join(f"{v:.4f}" for v in tau_diag))
+        return "\n".join(lines)
+
+
+def mvmeta(
+    yi: Any,
+    S: Any,
+    *,
+    method: str = "REML",
+    conf_level: float = 0.95,
+) -> MvmetaResult:
+    """Fit a multivariate (multi-outcome) meta-analysis model.
+
+    Jointly pools p correlated outcomes across k studies, accounting for
+    within-study correlations via user-supplied covariance matrices and
+    estimating the between-study covariance matrix T.
+
+    Parameters
+    ----------
+    yi : array-like, shape (k, p)
+        Observed effect sizes: k studies, p outcomes.
+    S : array-like, shape (k, p, p) or list of k arrays (p, p)
+        Within-study covariance matrices. If you only have standard errors
+        (not correlations), pass diagonal matrices:
+        `[np.diag(vi[i]) for i in range(k)]`.
+    method : str
+        `'REML'` (default) or `'ML'`.
+    conf_level : float
+        Confidence level for CIs. Default 0.95.
+
+    Returns
+    -------
+    MvmetaResult
+
+    Notes
+    -----
+    All k studies must report all p outcomes (complete data). T is
+    parameterized via its Cholesky factor and estimated by numerical
+    optimisation (L-BFGS-B).
+
+    Examples
+    --------
+    ```{python}
+    import numpy as np
+    import glassdelta as gd
+
+    # 8 studies, 2 outcomes each
+    yi = np.array([
+        [ 0.10,  0.25], [-0.15,  0.05], [ 0.30,  0.45], [ 0.00,  0.20],
+        [ 0.25,  0.35], [-0.05,  0.10], [ 0.40,  0.55], [ 0.15,  0.30],
+    ])
+    # Within-study covariance matrices (diagonal for independent outcomes)
+    vi = np.array([
+        [0.02, 0.03], [0.04, 0.05], [0.03, 0.04], [0.05, 0.06],
+        [0.02, 0.03], [0.04, 0.05], [0.03, 0.04], [0.02, 0.03],
+    ])
+    S = [np.diag(vi[i]) for i in range(len(vi))]
+    gd.mvmeta(yi, S)
+    ```
+    """
+    try:
+        from scipy.optimize import minimize
+    except ImportError as exc:
+        raise ImportError("scipy is required for mvmeta().") from exc
+
+    yi_mat = np.asarray(yi, dtype=np.float64)
+    if yi_mat.ndim == 1:
+        raise ValueError("`yi` must be 2-D (k studies × p outcomes).")
+    k, p = yi_mat.shape
+
+    if isinstance(S, np.ndarray) and S.ndim == 3:
+        S_list = [S[i] for i in range(k)]
+    else:
+        S_list = [np.asarray(s, dtype=np.float64) for s in S]
+
+    reml = method.upper() == "REML"
+    n_chol = p * (p + 1) // 2
+    x0 = np.zeros(n_chol)
+    idx = 0
+    for row in range(p):
+        for col in range(row + 1):
+            if row == col:
+                x0[idx] = np.log(0.1)
+            idx += 1
+
+    res = minimize(
+        _mvmeta_loglik,
+        x0,
+        args=(yi_mat, S_list, p, reml),
+        method="L-BFGS-B",
+        options={"maxiter": 2000, "ftol": 1e-12, "gtol": 1e-8},
+    )
+
+    L = np.zeros((p, p))
+    idx = 0
+    for row in range(p):
+        for col in range(row + 1):
+            L[row, col] = np.exp(res.x[idx]) if row == col else res.x[idx]
+            idx += 1
+    T = L @ L.T
+
+    W = np.zeros((p, p))
+    Wmu = np.zeros(p)
+    for i in range(k):
+        V_i = S_list[i] + T
+        V_inv = np.linalg.inv(V_i)
+        W += V_inv
+        Wmu += V_inv @ yi_mat[i]
+
+    cov_mu = np.linalg.inv(W)
+    mu = cov_mu @ Wmu
+    se = np.sqrt(np.diag(cov_mu))
+
+    z_crit = float(norm.ppf((1.0 + conf_level) / 2.0))
+    ci_low = mu - z_crit * se
+    ci_high = mu + z_crit * se
+
+    return MvmetaResult(
+        estimates=mu,
+        se=se,
+        ci_low=ci_low,
+        ci_high=ci_high,
+        T=T,
+        cov_mu=cov_mu,
+        p=p,
+        k=k,
+        method=method.upper(),
         conf_level=conf_level,
         converged=bool(res.success),
     )
