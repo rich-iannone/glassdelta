@@ -47,6 +47,8 @@ nav_icons:
     "GOSH plot": grid-3x3
     "Fail-safe N": shield
     "Multilevel meta-analysis": git-branch
+    "Selection model": funnel
+    "Multivariate meta-analysis": table-2
     "Publication bias": search
     "Glossary": book-open
 
@@ -198,4 +200,23 @@ reference:
     contents:
       - meta3
       - name: Meta3Result
+        members: true
+
+  - title: Publication bias
+    desc: >
+      Step-function selection model that corrects the pooled estimate for
+      publication bias by modelling selective reporting as a function of
+      study p-values.
+    contents:
+      - selection_model
+      - name: SelectionResult
+        members: true
+
+  - title: Multivariate meta-analysis
+    desc: >
+      Jointly pool multiple correlated outcomes across studies, estimating
+      the between-study covariance matrix T.
+    contents:
+      - mvmeta
+      - name: MvmetaResult
         members: true
