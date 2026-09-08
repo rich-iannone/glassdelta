@@ -220,6 +220,44 @@ def _calc_ir(
     return yi, vi
 
 
+def _calc_zcor(
+    ri: NDArray[_F64],
+    ni: NDArray[_F64],
+) -> tuple[NDArray[_F64], NDArray[_F64]]:
+    """Fisher's z-transformed correlation (ZCOR parameterization).
+
+    Fisher (1915, 1921); Borenstein et al. (2009). The variance 1/(n - 3) is the standard
+    large-sample approximation. Back-transform via `tanh` recovers the original correlation r.
+    """
+    yi = np.arctanh(ri)
+    vi = 1.0 / (np.asarray(ni, dtype=np.float64) - 3.0)
+    return yi, vi
+
+
+def _calc_smcc(
+    m1i: NDArray[_F64],
+    m2i: NDArray[_F64],
+    sd1i: NDArray[_F64],
+    ni: NDArray[_F64],
+    ri: NDArray[_F64],
+) -> tuple[NDArray[_F64], NDArray[_F64]]:
+    """Standardized mean change (within-subject pre-post design) with Hedges' bias correction.
+
+    `m1i` = pre-test mean, `m2i` = post-test mean, `sd1i` = pre-test SD, `ni` = sample size,
+    `ri` = pre-post correlation. Hedges (1981); Borenstein et al. (2009).
+    """
+    ni = np.asarray(ni, dtype=np.float64)
+    ri = np.asarray(ri, dtype=np.float64)
+    d = (np.asarray(m2i, dtype=np.float64) - np.asarray(m1i, dtype=np.float64)) / np.asarray(
+        sd1i, dtype=np.float64
+    )
+    c = 1.0 - 3.0 / (4.0 * (ni - 1.0) - 1.0)
+    c = np.where(ni > 2, c, 1.0)
+    yi = c * d
+    vi = 2.0 * (1.0 - ri) / ni + yi**2 / (2.0 * (ni - 1.0))
+    return yi, vi
+
+
 # ── Registry ─────────────────────────────────────────────────────────────────
 
 
@@ -234,6 +272,8 @@ _REQUIRED_COLS: dict[str, list[str]] = {
     "PRAW": ["xi", "ni"],
     "IRR": ["x1i", "t1i", "x2i", "t2i"],
     "IR": ["x1i", "t1i"],
+    "ZCOR": ["ri", "ni"],
+    "SMCC": ["m1i", "m2i", "sd1i", "ni", "ri"],
 }
 
 
@@ -313,6 +353,8 @@ def effect_size(
         * `"PRAW"`: raw (untransformed) proportion
         * `"IRR"`: log incidence rate ratio (two-group)
         * `"IR"`: log incidence rate (single-group)
+        * `"ZCOR"`: Fisher's z (back-transforms to correlation r via tanh)
+        * `"SMCC"`: standardized mean change for pre-post (within-subject) designs
 
     labels : str, optional
         Column name containing study labels.
@@ -324,10 +366,11 @@ def effect_size(
         ============  ======================================
         SMD, MD       m1, sd1, n1, m2, sd2, n2
         OR, RR, RD    ai, bi, ci, di
-        COR           ri, ni
+        COR, ZCOR     ri, ni
         PLO, PRAW     xi, ni
         IRR           x1i, t1i, x2i, t2i
         IR            x1i, t1i
+        SMCC          m1i, m2i, sd1i, ni, ri
         ============  ======================================
 
     Returns
@@ -405,6 +448,16 @@ def effect_size(
         yi, vi = _calc_irr(cols["x1i"], cols["t1i"], cols["x2i"], cols["t2i"])
     elif measure == "IR":
         yi, vi = _calc_ir(cols["x1i"], cols["t1i"])
+    elif measure == "ZCOR":
+        yi, vi = _calc_zcor(cols["ri"], cols["ni"])
+    elif measure == "SMCC":
+        yi, vi = _calc_smcc(
+            cols["m1i"],
+            cols["m2i"],
+            cols["sd1i"],
+            cols["ni"],
+            cols["ri"],
+        )
     else:
         raise RuntimeError(f"Unhandled measure {measure!r}.")  # pragma: no cover
 
