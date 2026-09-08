@@ -21,6 +21,7 @@ from glassdelta._effect_sizes import (
     _calc_plo,
     _calc_praw,
     _calc_rd,
+    _calc_rom,
     _calc_rr,
     _calc_smd,
     _calc_smcc,
@@ -417,6 +418,24 @@ class TestEffectSizeAPI:
         assert np.all(np.isfinite(es.yi))
         assert np.all(es.vi > 0)
 
+    def test_rom(self) -> None:
+        df = pd.DataFrame({
+            "m1i": [10.0, 8.0, 15.0],
+            "m2i": [20.0, 12.0, 18.0],
+            "sd1i": [2.0, 1.5, 3.0],
+            "sd2i": [3.0, 2.0, 4.0],
+            "n1i": [30, 25, 40],
+            "n2i": [30, 25, 40],
+        })
+        es = effect_size(
+            df, measure="ROM",
+            m1i="m1i", m2i="m2i", sd1i="sd1i", sd2i="sd2i", n1i="n1i", n2i="n2i",
+        )
+        assert es.measure == "ROM"
+        assert es.k == 3
+        assert np.all(np.isfinite(es.yi))
+        assert np.all(es.vi > 0)
+
 
 # ── _calc_rd ─────────────────────────────────────────────────────────────────
 
@@ -560,3 +579,36 @@ class TestCalcSmcc:
         ri = np.array([0.5, 0.4, 0.6])
         yi, vi = _calc_smcc(m1i, m2i, sd1i, ni, ri)
         assert yi.shape == (3,)
+
+
+# ── _calc_rom ─────────────────────────────────────────────────────────────────
+
+
+class TestCalcRom:
+    def test_basic_positive_ratio(self) -> None:
+        yi, vi = _calc_rom(_arr(10.0), _arr(20.0), _arr(2.0), _arr(3.0), _arr(30.0), _arr(30.0))
+        assert yi[0] == pytest.approx(np.log(2.0), rel=1e-10)
+
+    def test_ratio_less_than_one_gives_negative_yi(self) -> None:
+        yi, _ = _calc_rom(_arr(20.0), _arr(10.0), _arr(2.0), _arr(2.0), _arr(30.0), _arr(30.0))
+        assert yi[0] < 0
+
+    def test_vi_positive(self) -> None:
+        _, vi = _calc_rom(_arr(10.0), _arr(15.0), _arr(2.0), _arr(3.0), _arr(30.0), _arr(30.0))
+        assert vi[0] > 0
+
+    def test_vi_decreases_with_larger_n(self) -> None:
+        _, vi1 = _calc_rom(_arr(10.0), _arr(15.0), _arr(2.0), _arr(3.0), _arr(30.0), _arr(30.0))
+        _, vi2 = _calc_rom(_arr(10.0), _arr(15.0), _arr(2.0), _arr(3.0), _arr(300.0), _arr(300.0))
+        assert vi2[0] < vi1[0]
+
+    def test_array_input(self) -> None:
+        m1i = np.array([10.0, 5.0, 8.0])
+        m2i = np.array([20.0, 10.0, 12.0])
+        sd1i = np.array([2.0, 1.5, 2.5])
+        sd2i = np.array([3.0, 2.0, 3.0])
+        n1i = np.array([30.0, 40.0, 25.0])
+        n2i = np.array([30.0, 40.0, 25.0])
+        yi, vi = _calc_rom(m1i, m2i, sd1i, sd2i, n1i, n2i)
+        assert yi.shape == (3,)
+        assert np.all(vi > 0)
