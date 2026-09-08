@@ -1,0 +1,111 @@
+---
+title: Multilevel meta-analysis
+guide-section: "Multilevel meta-analysis"
+---
+
+```{python}
+#| echo: false
+#| output: false
+import great_docs as gd
+
+gd.enable_tbl_preview(n_head=8, n_tail=3)
+```
+
+Standard random-effects meta-analysis assumes one effect size per study and
+a single source of heterogeneity (between-study variance, τ²). Real data
+often violate this: a paper may report several outcomes, a research group may
+contribute multiple studies, or studies may be nested within countries or
+clinical centres. Ignoring this clustering produces standard errors that are
+too small and heterogeneity statistics that are misleading.
+
+The 3-level model handles clustered data by partitioning heterogeneity into
+two variance components.
+
+## The 3-level model
+
+For observation y_{ij} (effect size i in cluster j):
+
+```
+y_{ij} = μ + u_j + v_{ij} + e_{ij}
+```
+
+- **μ** — overall pooled effect
+- **u_j ~ N(0, τ²_b)** — between-cluster deviation
+- **v_{ij} ~ N(0, τ²_w)** — within-cluster deviation
+- **e_{ij} ~ N(0, v_{ij})** — known sampling error
+
+Within a cluster, effect sizes share the between-cluster random effect u_j,
+creating positive correlation. The model estimates τ²_w and τ²_b jointly via
+REML or ML.
+
+## Fitting with `meta3()`
+
+```{python}
+import numpy as np
+import glassdelta as gd
+from glassdelta._effect_sizes import EffectSizeResult
+
+yi = np.array([-0.33, -0.55, 0.40, -0.60, -0.12, -0.60,
+               -0.25, -0.76, -0.17, -0.22, -0.30, -0.14])
+vi = np.array([ 0.05,  0.08, 0.09,  0.07,  0.10,  0.09,
+                0.12,  0.08, 0.06,  0.05,  0.07,  0.09])
+cluster = np.array([1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4])
+
+es = EffectSizeResult(yi=yi, vi=vi, measure="SMD")
+r = gd.meta3(es, cluster=cluster)
+r
+```
+
+The `cluster` argument can be integer or string labels. Estimation defaults
+to REML; pass `method="ML"` to use maximum likelihood.
+
+## Interpreting variance components
+
+The `__repr__` shows the pooled estimate with confidence interval, both
+variance components, and the two I² decompositions.
+
+**τ²_within** — variance among effect sizes within the same cluster (e.g.,
+different outcomes in the same study). When τ²_within is large relative to
+τ²_between, heterogeneity is primarily within-cluster.
+
+**τ²_between** — variance across clusters (e.g., different research groups).
+When τ²_between dominates, the clusters themselves differ systematically.
+
+**I²_within** and **I²_between** express each component as a percentage of
+total variance (τ²_w + τ²_b + σ²_typical), following Cheung (2014):
+
+```{python}
+print(f"τ²_within  = {r.tau2_within:.4f}")
+print(f"τ²_between = {r.tau2_between:.4f}")
+print(f"I²_within  = {r.i2_within:.1f}%")
+print(f"I²_between = {r.i2_between:.1f}%")
+```
+
+## Hartung-Knapp adjustment
+
+Pass `hk=True` for the Hartung-Knapp variance adjustment, which uses a
+t-distribution with k − 1 degrees of freedom instead of a normal
+approximation. This produces wider, more conservative CIs when k is small:
+
+```{python}
+r_hk = gd.meta3(es, cluster=cluster, hk=True)
+print(f"Standard CI : [{r.ci_low:.4f}, {r.ci_high:.4f}]")
+print(f"HK CI       : [{r_hk.ci_low:.4f}, {r_hk.ci_high:.4f}]")
+```
+
+## Comparing 2-level and 3-level models
+
+The 2-level model collapses all heterogeneity into a single τ². When clusters
+are present, it may produce a pooled estimate with an incorrect SE. Fitting
+both and comparing estimates and SEs shows the impact of accounting for
+clustering:
+
+```{python}
+r2 = gd.meta(es)
+print(f"2-level estimate = {r2.estimate:.4f}  SE = {r2.se:.4f}")
+print(f"3-level estimate = {r.estimate:.4f}  SE = {r.se:.4f}")
+```
+
+A difference in SE indicates that the cluster structure is meaningful. If
+τ²_between is effectively zero, the 3-level model degrades gracefully to a
+standard random-effects model.
