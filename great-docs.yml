@@ -52,6 +52,8 @@ nav_icons:
     "Power analysis": zap
     "p-uniform": filter-x
     "Publication bias": search
+    "Bubble plot": circle
+    "Robust variance estimation": shield-check
     "Glossary": book-open
 
 authors:
@@ -128,6 +130,7 @@ reference:
       Regress effect sizes on study-level moderators to explain heterogeneity.
     contents:
       - metareg
+      - bubble_plot
       - name: MetaRegResult
         members: true
 
@@ -242,4 +245,13 @@ reference:
     contents:
       - puniform
       - name: PuniformResult
+        members: true
+
+  - title: Robust variance estimation
+    desc: >
+      Sandwich standard errors for pooled effects and meta-regression
+      coefficients when studies contribute multiple dependent effect sizes.
+    contents:
+      - rve
+      - name: RveResult
         members: true
