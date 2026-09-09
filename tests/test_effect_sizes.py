@@ -14,9 +14,11 @@ import pytest
 from glassdelta._effect_sizes import (
     EffectSizeResult,
     _calc_cor,
+    _calc_cvr,
     _calc_ir,
     _calc_irr,
     _calc_md,
+    _calc_mn,
     _calc_or,
     _calc_peto,
     _calc_pft,
@@ -27,6 +29,7 @@ from glassdelta._effect_sizes import (
     _calc_rr,
     _calc_smcc,
     _calc_smd,
+    _calc_vr,
     _calc_zcor,
     effect_size,
 )
@@ -857,3 +860,134 @@ class TestContinuityCorrection:
 
         np.testing.assert_allclose(es_0.yi, es_5.yi)
         np.testing.assert_allclose(es_0.vi, es_5.vi)
+
+
+# ── _calc_mn ──────────────────────────────────────────────────────────────────
+
+
+class TestCalcMN:
+    def test_basic_positive_mean(self) -> None:
+        yi, vi = _calc_mn(_arr(5.0), _arr(1.0))
+        assert pytest.approx(float(yi[0])) == 5.0
+        assert pytest.approx(float(vi[0])) == 1.0
+
+    def test_negative_mean(self) -> None:
+        yi, vi = _calc_mn(_arr(-3.0), _arr(0.5))
+        assert pytest.approx(float(yi[0])) == -3.0
+        assert pytest.approx(float(vi[0])) == 0.25
+
+    def test_vi_equals_sei_squared(self) -> None:
+        sei = _arr(2.0, 3.0)
+        yi, vi = _calc_mn(_arr(1.0, 2.0), sei)
+        np.testing.assert_allclose(vi, sei**2)
+
+    def test_array_input(self) -> None:
+        yi, vi = _calc_mn(_arr(1.0, 2.0, 3.0), _arr(0.1, 0.2, 0.3))
+        assert len(yi) == 3
+        assert len(vi) == 3
+        assert np.all(vi > 0)
+
+
+# ── _calc_cvr ─────────────────────────────────────────────────────────────────
+
+
+class TestCalcCVR:
+    def test_basic_positive_ratio(self) -> None:
+        yi, vi = _calc_cvr(_arr(10.0), _arr(10.0), _arr(2.0), _arr(4.0), _arr(50.0), _arr(50.0))
+        # log(4/10) - log(2/10) = log(2) ≈ 0.693
+        assert pytest.approx(float(yi[0]), rel=1e-4) == np.log(2.0)
+
+    def test_ratio_less_than_one_gives_negative_yi(self) -> None:
+        yi, vi = _calc_cvr(_arr(10.0), _arr(10.0), _arr(4.0), _arr(2.0), _arr(50.0), _arr(50.0))
+        assert float(yi[0]) < 0.0
+
+    def test_vi_positive(self) -> None:
+        yi, vi = _calc_cvr(_arr(10.0), _arr(10.0), _arr(2.0), _arr(3.0), _arr(30.0), _arr(40.0))
+        assert float(vi[0]) > 0.0
+
+    def test_vi_decreases_with_larger_n(self) -> None:
+        _, vi_small = _calc_cvr(
+            _arr(10.0), _arr(10.0), _arr(2.0), _arr(3.0), _arr(10.0), _arr(10.0)
+        )
+        _, vi_large = _calc_cvr(
+            _arr(10.0), _arr(10.0), _arr(2.0), _arr(3.0), _arr(100.0), _arr(100.0)
+        )
+        assert float(vi_small[0]) > float(vi_large[0])
+
+    def test_array_input(self) -> None:
+        yi, vi = _calc_cvr(
+            _arr(10.0, 10.0),
+            _arr(10.0, 10.0),
+            _arr(2.0, 3.0),
+            _arr(3.0, 4.0),
+            _arr(30.0, 40.0),
+            _arr(30.0, 40.0),
+        )
+        assert len(yi) == 2
+        assert np.all(vi > 0)
+
+
+# ── _calc_vr ──────────────────────────────────────────────────────────────────
+
+
+class TestCalcVR:
+    def test_basic_positive_ratio(self) -> None:
+        yi, vi = _calc_vr(_arr(1.0), _arr(2.0), _arr(50.0), _arr(50.0))
+        assert pytest.approx(float(yi[0]), rel=1e-5) == np.log(2.0)
+
+    def test_equal_sds_gives_yi_approx_zero(self) -> None:
+        yi, vi = _calc_vr(_arr(3.0), _arr(3.0), _arr(100.0), _arr(100.0))
+        assert pytest.approx(float(yi[0]), abs=1e-10) == 0.0
+
+    def test_vi_positive(self) -> None:
+        _, vi = _calc_vr(_arr(1.0), _arr(2.0), _arr(50.0), _arr(50.0))
+        assert float(vi[0]) > 0.0
+
+    def test_array_input(self) -> None:
+        yi, vi = _calc_vr(_arr(1.0, 2.0), _arr(2.0, 4.0), _arr(30.0, 40.0), _arr(30.0, 40.0))
+        assert len(yi) == 2
+        assert np.all(vi > 0)
+
+
+# ── effect_size() API for MN, CVR, VR ────────────────────────────────────────
+
+
+class TestEffectSizeAPIMNCVRVR:
+    def test_mn(self) -> None:
+        df = pd.DataFrame({"mi": [5.0, 6.0, 4.0], "sei": [1.0, 1.5, 0.8]})
+        es = effect_size(df, measure="MN", mi="mi", sei="sei")
+        assert isinstance(es, EffectSizeResult)
+        assert es.measure == "MN"
+        assert es.k == 3
+        np.testing.assert_allclose(es.yi, [5.0, 6.0, 4.0])
+        np.testing.assert_allclose(es.vi, [1.0, 2.25, 0.64])
+
+    def test_cvr(self) -> None:
+        df = pd.DataFrame(
+            {
+                "m1i": [10.0],
+                "m2i": [10.0],
+                "sd1i": [2.0],
+                "sd2i": [4.0],
+                "n1i": [50.0],
+                "n2i": [50.0],
+            }
+        )
+        es = effect_size(
+            df, measure="CVR", m1i="m1i", m2i="m2i", sd1i="sd1i", sd2i="sd2i", n1i="n1i", n2i="n2i"
+        )
+        assert isinstance(es, EffectSizeResult)
+        assert es.measure == "CVR"
+        assert es.k == 1
+        assert np.all(np.isfinite(es.yi))
+        assert np.all(es.vi > 0)
+
+    def test_vr(self) -> None:
+        df = pd.DataFrame(
+            {"sd1i": [2.0, 3.0], "sd2i": [4.0, 6.0], "n1i": [50.0, 60.0], "n2i": [50.0, 60.0]}
+        )
+        es = effect_size(df, measure="VR", sd1i="sd1i", sd2i="sd2i", n1i="n1i", n2i="n2i")
+        assert isinstance(es, EffectSizeResult)
+        assert es.measure == "VR"
+        assert es.k == 2
+        np.testing.assert_allclose(es.yi, np.log([2.0, 2.0]))
