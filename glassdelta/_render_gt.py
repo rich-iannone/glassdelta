@@ -41,13 +41,17 @@ __all__ = [
     "loo_forest_plot",
     "loo_plot",
     "metareg_plot",
+    "qq_plot",
     "radial_plot",
+    "residual_plot",
     "subgroup_plot",
     "summary_table",
     "trimfill_plot",
 ]
 
-_LOG_MEASURES: frozenset[str] = frozenset({"OR", "RR", "PLO", "IRR", "IR", "ROM", "PETO"})
+_LOG_MEASURES: frozenset[str] = frozenset(
+    {"OR", "RR", "PLO", "IRR", "IR", "ROM", "PETO", "CVR", "VR"}
+)
 _TANH_MEASURES: frozenset[str] = frozenset({"ZCOR"})
 _ASIN2_MEASURES: frozenset[str] = frozenset({"PFT"})
 
@@ -67,6 +71,9 @@ _MEASURE_LABELS: dict[str, tuple[str, str]] = {
     "ROM": ("Ratio of Means", "Log Ratio of Means"),
     "PETO": ("Peto OR", "Log Peto OR"),
     "PFT": ("Proportion", "FT Double Arcsine"),
+    "MN": ("Mean", "Mean"),
+    "CVR": ("CV Ratio", "Log CV Ratio"),
+    "VR": ("Variability Ratio", "Log Variability Ratio"),
 }
 
 
@@ -2998,31 +3005,173 @@ def baujat_plot(
 # ── Influence diagnostic plot ─────────────────────────────────────────────────
 
 
+_STAT_ATTRS: dict[str, str] = {
+    "cook_d": "cook_d",
+    "dffits": "dffits",
+    "leverage": "hat",
+    "rstudent": "rstudent",
+    "tau2_del": "tau2_del",
+    "q_del": "q_del",
+}
+
+_STAT_LABELS: dict[str, str] = {
+    "cook_d": "Cook's D",
+    "dffits": "DFFITS",
+    "leverage": "Leverage (hat)",
+    "rstudent": "Ext. studentized residual",
+    "tau2_del": "LOO τ²",
+    "q_del": "LOO Q",
+}
+
+
+def _influence_stat_plot(
+    result: InfluenceResult,
+    *,
+    stat: str,
+    width: int,
+    height: int,
+    threshold: float | None,
+) -> Any:
+    """Single-statistic lollipop influence plot."""
+    import altair as alt
+    import pandas as pd
+
+    if stat not in _STAT_ATTRS:
+        valid = ", ".join(f"'{s}'" for s in _STAT_ATTRS)
+        raise ValueError(f"stat={stat!r} is not available. Valid stats: {valid}.")
+
+    attr = _STAT_ATTRS[stat]
+    if not hasattr(result, attr):
+        raise ValueError(f"stat={stat!r} is not available in InfluenceResult.")
+
+    values = getattr(result, attr)
+    k = result.k
+
+    if threshold is None:
+        if stat == "cook_d":
+            threshold = 4.0 / k
+        elif stat == "dffits":
+            threshold = 3.0 * float(np.sqrt(1.0 / k))
+
+    total_height = k * height
+
+    rows = [{"label": result.labels[i], "value": float(values[i])} for i in range(k)]
+    sort_order = [r["label"] for r in rows]
+
+    df = pd.DataFrame(rows)
+    base = alt.Chart(df)
+
+    zero_df = pd.DataFrame(
+        {"x0": [0.0] * k, "x1": df["value"].tolist(), "label": df["label"].tolist()}
+    )
+    sticks = (
+        alt.Chart(zero_df)
+        .mark_rule(color="#999", strokeWidth=1.5)
+        .encode(
+            x=alt.X("x0:Q", title=None),
+            x2=alt.X2("x1:Q"),
+            y=alt.Y("label:N", sort=sort_order, title=None),
+        )
+    )
+
+    dots = base.mark_point(filled=True, color="#1f77b4", size=70, opacity=0.9).encode(
+        x=alt.X("value:Q", title=_STAT_LABELS.get(stat, stat)),
+        y=alt.Y("label:N", sort=sort_order, title=None),
+        tooltip=[
+            alt.Tooltip("label:N", title="Study"),
+            alt.Tooltip("value:Q", title=_STAT_LABELS.get(stat, stat), format=".4f"),
+        ],
+    )
+
+    layers = [sticks, dots]
+
+    if threshold is not None:
+        ref_df = pd.DataFrame({"x": [threshold]})
+        ref = (
+            alt.Chart(ref_df)
+            .mark_rule(color="orange", strokeDash=[4, 3], strokeWidth=1.0)
+            .encode(x=alt.X("x:Q"))
+        )
+        layers.append(ref)
+
+    title_text = f"Influence: {_STAT_LABELS.get(stat, stat)} — {result.method}, k={k}"
+
+    return (
+        alt.layer(*layers)
+        .properties(
+            width=width,
+            height=total_height,
+            title=alt.TitleParams(
+                text=title_text,
+                anchor="start",
+                fontSize=10,
+                color="#666",
+            ),
+        )
+        .configure_view(strokeWidth=0)
+        .configure_axis(grid=False)
+    )
+
+
 def influence_plot(
     result: InfluenceResult,
     *,
+    stat: str | None = None,
     width: int = 650,
+    height: int = 40,
+    threshold: float | None = None,
 ) -> Any:
-    """Render a multi-panel influence diagnostic plot.
+    """Render an influence diagnostic plot.
 
-    Four panels share a common y-axis (study labels):
-
-    - **Hat**: leverage (threshold line at 2/k)
-    - **Cook's D**: overall influence (threshold at 4/k)
-    - **DFFITS**: signed scaled shift (threshold lines at ±1)
-    - **|rstudent|**: absolute externally studentized residual (line at 1.96)
+    When `stat` is `None` (default), renders a four-panel overview chart
+    (Hat, Cook's D, DFFITS, |rstudent|). When `stat` is a string, renders a
+    single-statistic horizontal lollipop chart with an optional threshold line.
 
     Parameters
     ----------
     result : InfluenceResult
         Output of `influence()`.
+    stat : str, optional
+        Statistic to plot in single-stat mode. One of `'cook_d'`, `'dffits'`,
+        `'leverage'`, `'rstudent'`, `'tau2_del'`, `'q_del'`. When `None`
+        (default), the four-panel overview is shown.
     width : int
-        Total chart width across all panels. Default 650.
+        Total chart width. Default 650 for overview; 500 for single-stat.
+    height : int
+        Per-study row height in pixels for single-stat mode (ignored for
+        overview). Default 40.
+    threshold : float, optional
+        Reference line for single-stat mode. For `'cook_d'` defaults to
+        `4/k`; for `'dffits'` defaults to `3*sqrt(1/k)`; otherwise no
+        default.
 
     Returns
     -------
-    altair.HConcatChart
+    altair.HConcatChart or altair.LayerChart
+
+    Examples
+    --------
+    ```{python}
+    import pandas as pd
+    import glassdelta as gd
+
+    bcg = pd.DataFrame({
+        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+    })
+    es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+    m = gd.meta(es)
+    inf = gd.influence(es, m)
+    gd.influence_plot(inf, stat="cook_d")
+    ```
     """
+    if stat is not None:
+        return _influence_stat_plot(
+            result, stat=stat, width=width, height=height, threshold=threshold
+        )
+
     import altair as alt
 
     k = result.k
@@ -3776,6 +3925,261 @@ def gosh_plot(
             width=width,
             height=height,
             title=alt.TitleParams(text=footer, anchor="start", fontSize=10, color="#666"),
+        )
+        .configure_view(strokeWidth=0)
+        .configure_axis(grid=False)
+    )
+
+
+def residual_plot(
+    reg_result: MetaRegResult,
+    es: EffectSizeResult,
+    *,
+    width: int = 450,
+    height: int = 350,
+) -> Any:
+    """Residual plot for a meta-regression model.
+
+    Plots the standardized residual for each study against its fitted value
+    (predicted effect). A horizontal reference line at zero marks the
+    expectation under the model. Departures suggest model misfit or
+    influential studies.
+
+    Parameters
+    ----------
+    reg_result : MetaRegResult
+        Fitted meta-regression from `metareg()`.
+    es : EffectSizeResult
+        Effect sizes used to fit `reg_result`.
+    width : int
+        Chart width in pixels. Default 450.
+    height : int
+        Chart height in pixels. Default 350.
+
+    Returns
+    -------
+    altair.Chart
+
+    Examples
+    --------
+    ```{python}
+    import numpy as np
+    import pandas as pd
+    import glassdelta as gd
+
+    rng = np.random.default_rng(0)
+    k = 15
+    year = rng.integers(1990, 2010, k).astype(float)
+    yi = -0.03 * (year - 2000) + rng.normal(0, 0.2, k)
+    vi = rng.uniform(0.02, 0.08, k)
+    es = gd.EffectSizeResult(yi=yi, vi=vi, measure="SMD")
+    m = gd.meta(es)
+    reg = gd.metareg(es, m, mods={"year": year})
+    gd.residual_plot(reg, es)
+    ```
+    """
+    try:
+        import altair as alt
+        import pandas as pd
+    except ImportError as exc:
+        raise ImportError("altair and pandas are required for residual_plot.") from exc
+
+    yi_arr = es.yi
+    vi_arr = es.vi
+    labels = es.labels if es.labels is not None else [f"Study {i + 1}" for i in range(es.k)]
+
+    X = getattr(reg_result, "_X", None)
+    beta = getattr(reg_result, "_beta", None)
+    tau2 = float(getattr(reg_result, "tau2", 0.0) or 0.0)
+
+    if X is None or beta is None:
+        raise ValueError(
+            "reg_result does not store _X or _beta. Ensure this result was produced by metareg()."
+        )
+
+    fitted = (X @ beta).astype(float)
+    resid = yi_arr - fitted
+    sigma = np.sqrt(vi_arr + tau2)
+    std_resid = resid / sigma
+
+    df = pd.DataFrame(
+        {
+            "fitted": fitted,
+            "std_resid": std_resid,
+            "label": labels,
+        }
+    )
+
+    pts = (
+        alt.Chart(df)
+        .mark_point(filled=True, color="#1f77b4", size=60, opacity=0.8)
+        .encode(
+            x=alt.X(
+                "fitted:Q", axis=alt.Axis(title="Fitted value", titleFontSize=11, labelFontSize=10)
+            ),
+            y=alt.Y(
+                "std_resid:Q",
+                axis=alt.Axis(title="Standardized residual", titleFontSize=11, labelFontSize=10),
+            ),
+            tooltip=[
+                alt.Tooltip("label:N", title="Study"),
+                alt.Tooltip("fitted:Q", title="Fitted", format=".3f"),
+                alt.Tooltip("std_resid:Q", title="Std. residual", format=".3f"),
+            ],
+        )
+    )
+
+    ref_df = pd.DataFrame({"y": [0.0]})
+    ref = (
+        alt.Chart(ref_df)
+        .mark_rule(strokeDash=[4, 3], color="#aaa", strokeWidth=1.0)
+        .encode(y=alt.Y("y:Q"))
+    )
+
+    return (
+        alt.layer(ref, pts)
+        .properties(
+            width=width,
+            height=height,
+            title=alt.TitleParams(
+                text="Meta-regression residual plot — standardized residuals vs. fitted values",
+                anchor="start",
+                fontSize=10,
+                color="#666",
+            ),
+        )
+        .configure_view(strokeWidth=0)
+        .configure_axis(grid=False)
+    )
+
+
+def qq_plot(
+    reg_result: MetaRegResult,
+    es: EffectSizeResult,
+    *,
+    width: int = 400,
+    height: int = 400,
+) -> Any:
+    """Normal Q-Q plot of meta-regression standardized residuals.
+
+    Plots standardized residuals against the theoretical quantiles of the
+    standard normal distribution. Substantial departures from the diagonal
+    suggest non-normality of the random effects or outliers.
+
+    Parameters
+    ----------
+    reg_result : MetaRegResult
+        Fitted meta-regression from `metareg()`.
+    es : EffectSizeResult
+        Effect sizes used to fit `reg_result`.
+    width : int
+        Chart width in pixels. Default 400.
+    height : int
+        Chart height in pixels. Default 400.
+
+    Returns
+    -------
+    altair.Chart
+
+    Examples
+    --------
+    ```{python}
+    import numpy as np
+    import glassdelta as gd
+
+    rng = np.random.default_rng(0)
+    k = 15
+    year = rng.integers(1990, 2010, k).astype(float)
+    yi = -0.03 * (year - 2000) + rng.normal(0, 0.2, k)
+    vi = rng.uniform(0.02, 0.08, k)
+    es = gd.EffectSizeResult(yi=yi, vi=vi, measure="SMD")
+    m = gd.meta(es)
+    reg = gd.metareg(es, m, mods={"year": year})
+    gd.qq_plot(reg, es)
+    ```
+    """
+    try:
+        import altair as alt
+        import pandas as pd
+    except ImportError as exc:
+        raise ImportError("altair and pandas are required for qq_plot.") from exc
+
+    yi_arr = es.yi
+    vi_arr = es.vi
+    labels = es.labels if es.labels is not None else [f"Study {i + 1}" for i in range(es.k)]
+
+    X = getattr(reg_result, "_X", None)
+    beta = getattr(reg_result, "_beta", None)
+    tau2 = float(getattr(reg_result, "tau2", 0.0) or 0.0)
+
+    if X is None or beta is None:
+        raise ValueError("reg_result does not store _X or _beta.")
+
+    fitted = (X @ beta).astype(float)
+    resid = yi_arr - fitted
+    sigma = np.sqrt(vi_arr + tau2)
+    std_resid = resid / sigma
+
+    k = es.k
+    sort_idx = np.argsort(std_resid)
+    sorted_resid = std_resid[sort_idx]
+    sorted_labels = [labels[i] for i in sort_idx]
+    ranks = np.arange(1, k + 1, dtype=np.float64)
+    theoretical = np.array([float(norm.ppf(r / (k + 1))) for r in ranks])
+
+    xy_min = min(float(theoretical.min()), float(sorted_resid.min())) - 0.3
+    xy_max = max(float(theoretical.max()), float(sorted_resid.max())) + 0.3
+
+    df = pd.DataFrame(
+        {
+            "theoretical": theoretical,
+            "observed": sorted_resid,
+            "label": sorted_labels,
+        }
+    )
+
+    pts = (
+        alt.Chart(df)
+        .mark_point(filled=True, color="#1f77b4", size=60, opacity=0.8)
+        .encode(
+            x=alt.X(
+                "theoretical:Q",
+                scale=alt.Scale(domain=[xy_min, xy_max]),
+                axis=alt.Axis(title="Theoretical quantile", titleFontSize=11, labelFontSize=10),
+            ),
+            y=alt.Y(
+                "observed:Q",
+                scale=alt.Scale(domain=[xy_min, xy_max]),
+                axis=alt.Axis(
+                    title="Sample quantile (std. residual)", titleFontSize=11, labelFontSize=10
+                ),
+            ),
+            tooltip=[
+                alt.Tooltip("label:N", title="Study"),
+                alt.Tooltip("theoretical:Q", title="Theoretical", format=".3f"),
+                alt.Tooltip("observed:Q", title="Observed", format=".3f"),
+            ],
+        )
+    )
+
+    diag_df = pd.DataFrame({"x": [xy_min, xy_max], "y": [xy_min, xy_max]})
+    diag = (
+        alt.Chart(diag_df)
+        .mark_line(color="#aaa", strokeDash=[4, 3], strokeWidth=1.0)
+        .encode(x=alt.X("x:Q"), y=alt.Y("y:Q"))
+    )
+
+    return (
+        alt.layer(diag, pts)
+        .properties(
+            width=width,
+            height=height,
+            title=alt.TitleParams(
+                text="Normal Q-Q plot of standardized residuals",
+                anchor="start",
+                fontSize=10,
+                color="#666",
+            ),
         )
         .configure_view(strokeWidth=0)
         .configure_axis(grid=False)
