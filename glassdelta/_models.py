@@ -22,6 +22,7 @@ __all__ = [
     "CumulativeResult",
     "DoiResult",
     "EggerResult",
+    "EquivResult",
     "FailsafeResult",
     "GoshResult",
     "InfluenceResult",
@@ -32,6 +33,7 @@ __all__ = [
     "MetaRegResult",
     "MetaResult",
     "MvmetaResult",
+    "ProfileCIResult",
     "PuniformResult",
     "RveResult",
     "SelectionResult",
@@ -42,6 +44,7 @@ __all__ = [
     "cumulative",
     "doi",
     "egger_test",
+    "equiv_test",
     "failsafe",
     "gosh",
     "influence",
@@ -52,6 +55,7 @@ __all__ = [
     "meta_power",
     "metareg",
     "mvmeta",
+    "profile_ci",
     "puniform",
     "rve",
     "selection_model",
@@ -851,6 +855,54 @@ class MetaResult:
         from glassdelta._render_gt import summary_table
 
         return summary_table(self, back_transform=back_transform, digits=digits)
+
+    def equiv_test(
+        self,
+        es: EffectSizeResult,
+        *,
+        lower: float,
+        upper: float,
+        alpha: float = 0.05,
+    ) -> Any:
+        """Test whether the pooled effect falls within an equivalence region.
+
+        Parameters
+        ----------
+        es : EffectSizeResult
+            Effect sizes used to fit this result.
+        lower : float
+            Lower equivalence bound.
+        upper : float
+            Upper equivalence bound.
+        alpha : float
+            One-sided significance level. Default 0.05.
+
+        Returns
+        -------
+        EquivResult
+        """
+        return equiv_test(es, self, lower=lower, upper=upper, alpha=alpha)
+
+    def profile_ci(
+        self,
+        es: EffectSizeResult,
+        *,
+        conf_level: float | None = None,
+    ) -> Any:
+        """Compute a profile likelihood CI for the pooled effect.
+
+        Parameters
+        ----------
+        es : EffectSizeResult
+            Effect sizes and sampling variances used to fit this result.
+        conf_level : float, optional
+            Confidence level. Defaults to `result.conf_level`.
+
+        Returns
+        -------
+        ProfileCIResult
+        """
+        return profile_ci(es, self, conf_level=conf_level)
 
     def __repr__(self) -> str:
         hk = ", HK" if self.hartung_knapp else ""
@@ -5370,4 +5422,383 @@ def meta_mh(
         k=k,
         measure=measure,
         conf_level=conf_level,
+    )
+
+
+# ── Equivalence testing (TOST) ────────────────────────────────────────────────
+
+
+class EquivResult:
+    """Results of a TOST (Two One-Sided Tests) equivalence analysis.
+
+    Attributes
+    ----------
+    estimate : float
+        Pooled estimate.
+    se : float
+        Standard error of the pooled estimate.
+    lower : float
+        Lower equivalence bound.
+    upper : float
+        Upper equivalence bound.
+    z_lower : float
+        z-statistic for H₀: θ ≤ lower.
+    z_upper : float
+        z-statistic for H₀: θ ≥ upper.
+    p_lower : float
+        One-sided p-value for the lower bound test.
+    p_upper : float
+        One-sided p-value for the upper bound test.
+    p_tost : float
+        Combined TOST p-value: max(p_lower, p_upper).
+    alpha : float
+        Significance level.
+    equivalent : bool
+        `True` when `p_tost < alpha` (equivalence established).
+    ci_low : float
+        Lower bound of the `(1 − 2*alpha)*100%` CI used for the CI-based
+        equivalence decision.
+    ci_high : float
+        Upper bound of the `(1 − 2*alpha)*100%` CI.
+    ci_level : float
+        Confidence level of the interval used (= 1 − 2*alpha).
+    original : MetaResult
+        The underlying pooled result.
+    """
+
+    def __init__(
+        self,
+        *,
+        estimate: float,
+        se: float,
+        lower: float,
+        upper: float,
+        z_lower: float,
+        z_upper: float,
+        p_lower: float,
+        p_upper: float,
+        p_tost: float,
+        alpha: float,
+        equivalent: bool,
+        ci_low: float,
+        ci_high: float,
+        ci_level: float,
+        original: MetaResult,
+    ) -> None:
+        self.estimate = estimate
+        self.se = se
+        self.lower = lower
+        self.upper = upper
+        self.z_lower = z_lower
+        self.z_upper = z_upper
+        self.p_lower = p_lower
+        self.p_upper = p_upper
+        self.p_tost = p_tost
+        self.alpha = alpha
+        self.equivalent = equivalent
+        self.ci_low = ci_low
+        self.ci_high = ci_high
+        self.ci_level = ci_level
+        self.original = original
+
+    def __repr__(self) -> str:
+        verdict = "EQUIVALENT" if self.equivalent else "not established"
+        pct = int(self.ci_level * 100)
+        p_str = "< 0.0001" if self.p_tost < 0.0001 else f"{self.p_tost:.4f}"
+        return (
+            f"EquivResult(bounds=[{self.lower}, {self.upper}], α={self.alpha})\n"
+            f"  estimate = {self.estimate:.4f}  SE = {self.se:.4f}\n"
+            f"  p_lower  = {self.p_lower:.4f}  p_upper = {self.p_upper:.4f}\n"
+            f"  p_TOST   = {p_str}  →  {verdict}\n"
+            f"  {pct}% CI [{self.ci_low:.4f}, {self.ci_high:.4f}]  "
+            f"bounds [{self.lower}, {self.upper}]"
+        )
+
+
+def equiv_test(
+    es: EffectSizeResult,
+    result: MetaResult,
+    *,
+    lower: float,
+    upper: float,
+    alpha: float = 0.05,
+) -> EquivResult:
+    """Test whether the pooled effect falls within an equivalence region.
+
+    Uses the Two One-Sided Tests (TOST) procedure: equivalence is established
+    when both one-sided tests of H₀₁: θ ≤ lower and H₀₂: θ ≥ upper are
+    rejected at level `alpha`. Equivalently, when the `(1 − 2*alpha)*100%`
+    confidence interval lies entirely within [lower, upper].
+
+    Parameters
+    ----------
+    es : EffectSizeResult
+        Effect sizes used to fit `result` (used for bookkeeping only).
+    result : MetaResult
+        Pooled result from `meta()`.
+    lower : float
+        Lower equivalence bound (must be < upper and typically < 0 for
+        two-sided equivalence regions).
+    upper : float
+        Upper equivalence bound.
+    alpha : float
+        One-sided significance level for each TOST component. Default 0.05,
+        giving a 90% CI for the CI-based decision rule.
+
+    Returns
+    -------
+    EquivResult
+
+    Notes
+    -----
+    For log-scale measures (OR, RR, etc.) the bounds should be provided on
+    the *log* scale (e.g., lower=log(0.8), upper=log(1.25) for a ±25%
+    margin). Back-transform the estimate yourself before specifying bounds if
+    you prefer working on the natural scale.
+
+    Examples
+    --------
+    ```{python}
+    import pandas as pd
+    import numpy as np
+    import glassdelta as gd
+
+    bcg = pd.DataFrame({
+        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+    })
+    es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+    m = gd.meta(es)
+    # Test equivalence on log scale with ±log(2) bounds
+    gd.equiv_test(es, m, lower=-np.log(2), upper=np.log(2))
+    ```
+    """
+    mu = float(result.estimate)
+    se = float(result.se)
+
+    z_lo = (mu - lower) / se
+    z_hi = (mu - upper) / se
+    p_lo = float(norm.sf(z_lo))
+    p_hi = float(norm.cdf(z_hi))
+    p_tost = max(p_lo, p_hi)
+    equivalent = p_tost < alpha
+
+    ci_level = 1.0 - 2.0 * alpha
+    z_crit = float(norm.ppf(1.0 - alpha))
+    ci_low = mu - z_crit * se
+    ci_high = mu + z_crit * se
+
+    return EquivResult(
+        estimate=mu,
+        se=se,
+        lower=lower,
+        upper=upper,
+        z_lower=z_lo,
+        z_upper=z_hi,
+        p_lower=p_lo,
+        p_upper=p_hi,
+        p_tost=p_tost,
+        alpha=alpha,
+        equivalent=equivalent,
+        ci_low=ci_low,
+        ci_high=ci_high,
+        ci_level=ci_level,
+        original=result,
+    )
+
+
+# ── Profile likelihood CI ─────────────────────────────────────────────────────
+
+
+def _profile_ll_at_mu(
+    mu_fixed: float,
+    yi: NDArray[_F64],
+    vi: NDArray[_F64],
+    reml: bool,
+) -> float:
+    """Profile log-likelihood at a fixed μ, optimized over τ²."""
+
+    eps = 1e-8
+
+    def neg_ll(log_tau2: float) -> float:
+        tau2 = max(0.0, float(np.exp(log_tau2)) - eps)
+        wi = 1.0 / (vi + tau2)
+        ll = -0.5 * float(np.sum(np.log(vi + tau2)) + np.sum(wi * (yi - mu_fixed) ** 2))
+        if reml:
+            ll -= 0.5 * float(np.log(wi.sum()))
+        return -ll
+
+    res = minimize_scalar(neg_ll, bounds=(-15.0, 15.0), method="bounded")
+    return -float(res.fun)
+
+
+class ProfileCIResult:
+    """Results of a profile likelihood confidence interval for μ.
+
+    Attributes
+    ----------
+    ci_low : float
+        Lower profile likelihood CI bound.
+    ci_high : float
+        Upper profile likelihood CI bound.
+    wald_ci_low : float
+        Standard Wald CI lower bound (for comparison).
+    wald_ci_high : float
+        Standard Wald CI upper bound.
+    estimate : float
+        Pooled estimate (MLE of μ).
+    conf_level : float
+        Confidence level.
+    method : str
+        Pooling method from the original result.
+    k : int
+        Number of studies.
+    symmetric : bool
+        `True` when the profile CI is very close to the Wald CI (FE/CE or
+        large k).
+    """
+
+    def __init__(
+        self,
+        *,
+        ci_low: float,
+        ci_high: float,
+        wald_ci_low: float,
+        wald_ci_high: float,
+        estimate: float,
+        conf_level: float,
+        method: str,
+        k: int,
+        symmetric: bool,
+    ) -> None:
+        self.ci_low = ci_low
+        self.ci_high = ci_high
+        self.wald_ci_low = wald_ci_low
+        self.wald_ci_high = wald_ci_high
+        self.estimate = estimate
+        self.conf_level = conf_level
+        self.method = method
+        self.k = k
+        self.symmetric = symmetric
+
+    def __repr__(self) -> str:
+        pct = int(self.conf_level * 100)
+        sym = " (≈ Wald)" if self.symmetric else ""
+        return (
+            f"ProfileCIResult(method={self.method!r}, k={self.k}){sym}\n"
+            f"  estimate   = {self.estimate:.4f}\n"
+            f"  profile CI = [{self.ci_low:.4f}, {self.ci_high:.4f}]  ({pct}%)\n"
+            f"  Wald CI    = [{self.wald_ci_low:.4f}, {self.wald_ci_high:.4f}]"
+        )
+
+
+def profile_ci(
+    es: EffectSizeResult,
+    result: MetaResult,
+    *,
+    conf_level: float | None = None,
+) -> ProfileCIResult:
+    """Compute a profile likelihood confidence interval for the pooled effect.
+
+    Unlike the Wald CI (μ̂ ± z·SE), the profile CI re-estimates τ² at each
+    candidate μ value, producing more accurate and potentially asymmetric
+    intervals. This is especially useful for small k or high heterogeneity.
+
+    Parameters
+    ----------
+    es : EffectSizeResult
+        Effect sizes and sampling variances from `effect_size()`.
+    result : MetaResult
+        Pooled result from `meta()`.
+    conf_level : float, optional
+        Confidence level. Defaults to `result.conf_level`.
+
+    Returns
+    -------
+    ProfileCIResult
+
+    Notes
+    -----
+    Profile CIs are computed by numerically solving for the μ values where
+    the profile log-likelihood drops by χ²₁(conf_level)/2 from its maximum.
+    For FE/CE methods the profile reduces to the Wald CI.
+
+    Examples
+    --------
+    ```{python}
+    import pandas as pd
+    import glassdelta as gd
+
+    bcg = pd.DataFrame({
+        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+    })
+    es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+    m = gd.meta(es, method="REML")
+    gd.profile_ci(es, m)
+    ```
+    """
+    if conf_level is None:
+        conf_level = result.conf_level
+
+    yi = es.yi.copy()
+    vi = es.vi.copy()
+    mu_hat = float(result.estimate)
+    se = float(result.se)
+
+    reml = result.method.upper() == "REML"
+    is_fe = result.method.upper() in {"FE", "CE"}
+
+    wald_lo = float(result.ci_low)
+    wald_hi = float(result.ci_high)
+
+    if is_fe:
+        return ProfileCIResult(
+            ci_low=wald_lo,
+            ci_high=wald_hi,
+            wald_ci_low=wald_lo,
+            wald_ci_high=wald_hi,
+            estimate=mu_hat,
+            conf_level=conf_level,
+            method=result.method,
+            k=es.k,
+            symmetric=True,
+        )
+
+    threshold = chi2.ppf(conf_level, df=1) / 2.0
+    ll_max = _profile_ll_at_mu(mu_hat, yi, vi, reml)
+    target = ll_max - threshold
+
+    def _f(mu: float) -> float:
+        return _profile_ll_at_mu(mu, yi, vi, reml) - target
+
+    half_width = max(abs(wald_hi - mu_hat), abs(mu_hat - wald_lo)) * 3.0 + 1.0
+
+    try:
+        ci_lo = float(brentq(_f, mu_hat - half_width, mu_hat, xtol=1e-8, maxiter=200))
+    except ValueError:
+        ci_lo = wald_lo
+
+    try:
+        ci_hi = float(brentq(_f, mu_hat, mu_hat + half_width, xtol=1e-8, maxiter=200))
+    except ValueError:
+        ci_hi = wald_hi
+
+    sym_tol = 1e-4
+    symmetric = abs(ci_lo - wald_lo) < sym_tol and abs(ci_hi - wald_hi) < sym_tol
+
+    return ProfileCIResult(
+        ci_low=ci_lo,
+        ci_high=ci_hi,
+        wald_ci_low=wald_lo,
+        wald_ci_high=wald_hi,
+        estimate=mu_hat,
+        conf_level=conf_level,
+        method=result.method,
+        k=es.k,
+        symmetric=symmetric,
     )
