@@ -31,6 +31,9 @@ nav_icons:
     "Sensitivity analysis": flask-conical
     "Subgroup analysis": layers-2
     "Meta-regression": trending-up
+    "Residual plot": trending-up-down
+    "Q-Q plot": align-center
+    "Raw means, variability ratios, and CV ratios": bar-chart-2
     "Cumulative meta-analysis": list-ordered
     "Cumulative forest plot": list-checks
     "Trim-and-fill": scissors
@@ -148,6 +151,8 @@ reference:
     contents:
       - metareg
       - bubble_plot
+      - residual_plot
+      - qq_plot
       - name: MetaRegResult
         members: true
 
@@ -182,6 +187,7 @@ reference:
       and LOO heterogeneity statistics.
     contents:
       - influence
+      - influence_plot
       - name: InfluenceResult
         members: true
 
