@@ -2074,6 +2074,58 @@ class MetaRegResult:
             height=height,
         )
 
+    def residual_plot(
+        self,
+        es: EffectSizeResult,
+        *,
+        width: int = 450,
+        height: int = 350,
+    ) -> Any:
+        """Residual plot for this meta-regression fit.
+
+        Parameters
+        ----------
+        es : EffectSizeResult
+            Effect sizes used to fit this regression.
+        width : int
+            Chart width. Default 450.
+        height : int
+            Chart height. Default 350.
+
+        Returns
+        -------
+        altair.Chart
+        """
+        from glassdelta._render_gt import residual_plot
+
+        return residual_plot(self, es, width=width, height=height)
+
+    def qq_plot(
+        self,
+        es: EffectSizeResult,
+        *,
+        width: int = 400,
+        height: int = 400,
+    ) -> Any:
+        """Normal Q-Q plot of standardized residuals for this regression fit.
+
+        Parameters
+        ----------
+        es : EffectSizeResult
+            Effect sizes used to fit this regression.
+        width : int
+            Chart width. Default 400.
+        height : int
+            Chart height. Default 400.
+
+        Returns
+        -------
+        altair.Chart
+        """
+        from glassdelta._render_gt import qq_plot
+
+        return qq_plot(self, es, width=width, height=height)
+
     def __repr__(self) -> str:
         level_pct = int(self.conf_level * 100)
         lines = [
