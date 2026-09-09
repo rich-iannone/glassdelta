@@ -86,15 +86,9 @@ def _calc_or(
     `ai`/`bi` = events/non-events group 1.
     `ci`/`di` = events/non-events group 2.
 
-    A continuity correction of 0.5 is added to all four cells in any row where at least one cell is
-    zero (Gart & Zweifel, 1967; Woolf, 1955). Borenstein et al. (2009).
+    Borenstein et al. (2009). Apply a continuity correction via `effect_size(cc=...)` before
+    calling this function when any cell may be zero.
     """
-    ai, bi, ci, di = ai.copy(), bi.copy(), ci.copy(), di.copy()
-    zero_rows = (ai == 0) | (bi == 0) | (ci == 0) | (di == 0)
-    ai[zero_rows] += 0.5
-    bi[zero_rows] += 0.5
-    ci[zero_rows] += 0.5
-    di[zero_rows] += 0.5
     yi = np.log(ai * di / (bi * ci))
     vi = 1.0 / ai + 1.0 / bi + 1.0 / ci + 1.0 / di
     return yi, vi
@@ -111,15 +105,9 @@ def _calc_rr(
     `ai`/`bi` = events/non-events group 1.
     `ci`/`di` = events/non-events group 2.
 
-    A continuity correction of 0.5 is added to all four cells when `ai` or `ci` is zero. Borenstein
-    et al. (2009).
+    Borenstein et al. (2009). Apply a continuity correction via `effect_size(cc=...)` before
+    calling this function when any cell may be zero.
     """
-    ai, bi, ci, di = ai.copy(), bi.copy(), ci.copy(), di.copy()
-    zero_rows = (ai == 0) | (ci == 0)
-    ai[zero_rows] += 0.5
-    bi[zero_rows] += 0.5
-    ci[zero_rows] += 0.5
-    di[zero_rows] += 0.5
     n1i = ai + bi
     n2i = ci + di
     yi = np.log(ai / n1i) - np.log(ci / n2i)
@@ -403,6 +391,7 @@ def effect_size(
     data: Any,
     *,
     measure: str,
+    cc: float | None = 0.5,
     labels: str | None = None,
     **col_args: str,
 ) -> EffectSizeResult:
@@ -431,6 +420,11 @@ def effect_size(
         * `"SMCC"`: standardized mean change for pre-post (within-subject) designs
         * `"ROM"`: log ratio of means (back-transforms to ratio m2/m1 via exp)
 
+    cc : float or None
+        Continuity correction added to all four cells of any 2×2 table study where at least one
+        cell is zero. Applies to `"OR"`, `"RR"`, `"RD"`, and `"PETO"`. Default 0.5 (Gart &
+        Zweifel, 1967; Woolf, 1955). Set to `None` to disable — use only when you are certain no
+        zero cells are present, as log-scale measures are undefined otherwise.
     labels : str, optional
         Column name containing study labels.
     **col_args : str
@@ -485,6 +479,22 @@ def effect_size(
     frame = nw.from_native(data, eager_only=True)
 
     cols: dict[str, NDArray[_F64]] = {key: _arr(frame[col_args[key]]) for key in required}
+
+    if cc is not None and measure in {"OR", "RR", "RD", "PETO"}:
+        ai_c = cols["ai"].copy()
+        bi_c = cols["bi"].copy()
+        ci_c = cols["ci"].copy()
+        di_c = cols["di"].copy()
+        zero_mask = (ai_c == 0) | (bi_c == 0) | (ci_c == 0) | (di_c == 0)
+        if zero_mask.any():
+            ai_c[zero_mask] += cc
+            bi_c[zero_mask] += cc
+            ci_c[zero_mask] += cc
+            di_c[zero_mask] += cc
+        cols["ai"] = ai_c
+        cols["bi"] = bi_c
+        cols["ci"] = ci_c
+        cols["di"] = di_c
 
     study_labels: list[str] | None = None
     if labels is not None:
