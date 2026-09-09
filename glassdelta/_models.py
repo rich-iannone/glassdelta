@@ -1976,7 +1976,7 @@ class MetaRegResult:
         self,
         es: EffectSizeResult,
         *,
-        moderator: "str | int | None" = None,
+        moderator: str | int | None = None,
         x_label: str | None = None,
         y_label: str | None = None,
         back_transform: bool | None = None,
@@ -4340,7 +4340,7 @@ class MvmetaResult:
                 f"SE={self.se[j]:.4f}"
             )
         tau_diag = np.sqrt(np.diag(self.T))
-        lines.append(f"  τ (per outcome): " + "  ".join(f"{v:.4f}" for v in tau_diag))
+        lines.append("  τ (per outcome): " + "  ".join(f"{v:.4f}" for v in tau_diag))
         return "\n".join(lines)
 
 
@@ -5318,10 +5318,7 @@ def meta_mh(
         rr_mh = R_sum / S_sum
         log_rr = float(np.log(rr_mh))
         var_log = float(
-            np.sum(
-                (n1i * n2i * (ai_arr + ci_arr) - ai_arr * ci_arr * Ni) / Ni**2
-            )
-            / (R_sum * S_sum)
+            np.sum((n1i * n2i * (ai_arr + ci_arr) - ai_arr * ci_arr * Ni) / Ni**2) / (R_sum * S_sum)
         )
         se_log = float(np.sqrt(var_log))
         z_stat = log_rr / se_log
@@ -5338,8 +5335,7 @@ def meta_mh(
         W_sum = float(W.sum())
         rd_mh = float(np.sum(W * (ai_arr / n1i - ci_arr / n2i)) / W_sum)
         var_rd = float(
-            np.sum(W**2 * (ai_arr * bi_arr / n1i**3 + ci_arr * di_arr / n2i**3))
-            / W_sum**2
+            np.sum(W**2 * (ai_arr * bi_arr / n1i**3 + ci_arr * di_arr / n2i**3)) / W_sum**2
         )
         se_log = float(np.sqrt(var_rd))
         z_stat = rd_mh / se_log
