@@ -1,0 +1,82 @@
+---
+title: "Raw means, variability ratios, and CV ratios"
+---
+
+Three additional effect-size measures are available for single-group means (`MN`), the log variability ratio (`VR`), and the log coefficient of variation ratio (`CVR`). All three integrate directly with `meta()`, `metareg()`, and the plotting functions.
+
+## Raw mean (MN)
+
+Use `MN` when each study reports a single-group mean and its standard error. The effect size is the mean itself (`yi = mi`) and the sampling variance is `vi = sei²`.
+
+```{python}
+import pandas as pd
+import glassdelta as gd
+
+df = pd.DataFrame({
+    "mi":  [12.4, 15.1, 10.9, 13.7, 11.2],
+    "sei": [0.8,  1.1,  0.6,  0.9,  0.7],
+})
+
+es = gd.effect_size(df, measure="MN", mi="mi", sei="sei")
+m = gd.meta(es)
+m
+```
+
+No back-transformation is applied; the pooled estimate is on the original mean scale.
+
+## Variability ratio (VR)
+
+`VR` compares the standard deviations of two groups on the log scale (`yi = log(sd2 / sd1)`). The back-transformed value is the SD ratio. This measure is useful for studying whether an intervention changes within-group variability.
+
+```{python}
+import numpy as np
+import pandas as pd
+import glassdelta as gd
+
+rng = np.random.default_rng(42)
+k = 10
+df = pd.DataFrame({
+    "sd1i": rng.uniform(1.5, 3.0, k),
+    "sd2i": rng.uniform(2.0, 4.0, k),
+    "n1i":  rng.integers(30, 100, k).astype(float),
+    "n2i":  rng.integers(30, 100, k).astype(float),
+})
+
+es = gd.effect_size(df, measure="VR", sd1i="sd1i", sd2i="sd2i", n1i="n1i", n2i="n2i")
+m = gd.meta(es)
+m
+```
+
+The pooled estimate is the log SD ratio. Exponentiate to recover the SD ratio on the natural scale.
+
+## Coefficient of variation ratio (CVR)
+
+`CVR` compares relative variability (CV = SD / mean) between two groups: `yi = log(sd2/m2) − log(sd1/m1)`. The back-transformed value is the ratio of coefficients of variation. Nakagawa et al. (2015) recommend this measure for comparing variability when group means differ.
+
+```{python}
+import numpy as np
+import pandas as pd
+import glassdelta as gd
+
+rng = np.random.default_rng(7)
+k = 8
+df = pd.DataFrame({
+    "m1i":  rng.uniform(10, 20, k),
+    "m2i":  rng.uniform(10, 20, k),
+    "sd1i": rng.uniform(1, 5, k),
+    "sd2i": rng.uniform(2, 6, k),
+    "n1i":  rng.integers(40, 120, k).astype(float),
+    "n2i":  rng.integers(40, 120, k).astype(float),
+})
+
+es = gd.effect_size(
+    df, measure="CVR",
+    m1i="m1i", m2i="m2i",
+    sd1i="sd1i", sd2i="sd2i",
+    n1i="n1i", n2i="n2i",
+)
+m = gd.meta(es)
+m
+```
+
+A positive pooled estimate indicates that the treatment group has a higher CV than the control group.
