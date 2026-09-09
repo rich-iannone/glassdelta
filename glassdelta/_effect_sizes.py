@@ -291,6 +291,68 @@ def _calc_pft(
     return yi, vi
 
 
+def _calc_mn(
+    mi: NDArray[_F64],
+    sei: NDArray[_F64],
+) -> tuple[NDArray[_F64], NDArray[_F64]]:
+    """Raw mean (single group).
+
+    `mi` = group mean, `sei` = standard error of the mean.
+    """
+    yi = np.asarray(mi, dtype=np.float64).copy()
+    vi = np.asarray(sei, dtype=np.float64) ** 2
+    return yi, vi.copy()
+
+
+def _calc_cvr(
+    m1i: NDArray[_F64],
+    m2i: NDArray[_F64],
+    sd1i: NDArray[_F64],
+    sd2i: NDArray[_F64],
+    n1i: NDArray[_F64],
+    n2i: NDArray[_F64],
+) -> tuple[NDArray[_F64], NDArray[_F64]]:
+    """Log coefficient of variation ratio.
+
+    `m1i`/`m2i` = group means, `sd1i`/`sd2i` = standard deviations, `n1i`/`n2i` = sample sizes.
+    Back-transform via `exp` recovers the CV ratio. Nakagawa et al. (2015).
+    """
+    m1 = np.asarray(m1i, dtype=np.float64)
+    m2 = np.asarray(m2i, dtype=np.float64)
+    sd1 = np.asarray(sd1i, dtype=np.float64)
+    sd2 = np.asarray(sd2i, dtype=np.float64)
+    n1 = np.asarray(n1i, dtype=np.float64)
+    n2 = np.asarray(n2i, dtype=np.float64)
+    yi = np.log(sd2 / m2) - np.log(sd1 / m1)
+    vi = (
+        sd1**2 / (n1 * m1**2)
+        + 1.0 / (2.0 * (n1 - 1.0))
+        + sd2**2 / (n2 * m2**2)
+        + 1.0 / (2.0 * (n2 - 1.0))
+    )
+    return yi, vi
+
+
+def _calc_vr(
+    sd1i: NDArray[_F64],
+    sd2i: NDArray[_F64],
+    n1i: NDArray[_F64],
+    n2i: NDArray[_F64],
+) -> tuple[NDArray[_F64], NDArray[_F64]]:
+    """Log variability ratio.
+
+    `sd1i`/`sd2i` = group standard deviations, `n1i`/`n2i` = sample sizes.
+    Back-transform via `exp` recovers the SD ratio (sd2/sd1). Nakagawa et al. (2015).
+    """
+    sd1 = np.asarray(sd1i, dtype=np.float64)
+    sd2 = np.asarray(sd2i, dtype=np.float64)
+    n1 = np.asarray(n1i, dtype=np.float64)
+    n2 = np.asarray(n2i, dtype=np.float64)
+    yi = np.log(sd2 / sd1)
+    vi = 1.0 / (2.0 * (n1 - 1.0)) + 1.0 / (2.0 * (n2 - 1.0))
+    return yi, vi
+
+
 def _calc_smcc(
     m1i: NDArray[_F64],
     m2i: NDArray[_F64],
@@ -334,6 +396,9 @@ _REQUIRED_COLS: dict[str, list[str]] = {
     "ZCOR": ["ri", "ni"],
     "SMCC": ["m1i", "m2i", "sd1i", "ni", "ri"],
     "ROM": ["m1i", "m2i", "sd1i", "sd2i", "n1i", "n2i"],
+    "MN": ["mi", "sei"],
+    "CVR": ["m1i", "m2i", "sd1i", "sd2i", "n1i", "n2i"],
+    "VR": ["sd1i", "sd2i", "n1i", "n2i"],
 }
 
 
@@ -557,6 +622,19 @@ def effect_size(
             cols["n1i"],
             cols["n2i"],
         )
+    elif measure == "MN":
+        yi, vi = _calc_mn(cols["mi"], cols["sei"])
+    elif measure == "CVR":
+        yi, vi = _calc_cvr(
+            cols["m1i"],
+            cols["m2i"],
+            cols["sd1i"],
+            cols["sd2i"],
+            cols["n1i"],
+            cols["n2i"],
+        )
+    elif measure == "VR":
+        yi, vi = _calc_vr(cols["sd1i"], cols["sd2i"], cols["n1i"], cols["n2i"])
     else:
         raise RuntimeError(f"Unhandled measure {measure!r}.")  # pragma: no cover
 
