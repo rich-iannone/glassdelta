@@ -1,0 +1,114 @@
+---
+title: "Mantel-Haenszel pooling"
+---
+
+## Why Mantel-Haenszel?
+
+Standard inverse-variance (IV) pooling first computes a per-study log-OR (or log-RR), then
+weights each estimate by the inverse of its sampling variance. When events are rare, some cells
+of the 2×2 table may be zero, making the log transform undefined and the variance estimate
+unstable.
+
+The **Mantel-Haenszel estimator** pools the raw cell counts directly — no per-study log transform
+is needed. This makes it substantially more stable for sparse, rare-event data. It is the default
+pooling method in many clinical-trial meta-analyses and is the recommended approach when:
+
+- event rates are very low (< 1 %)
+- several studies have zero-cell tables
+- you want a fixed-effects summary that preserves the original 2×2 count structure
+
+`glassdelta` implements MH-OR, MH-RR, and MH-RD with the standard Robins-Breslow-Greenland
+variance for OR, the Greenland-Robins variance for RR, and the inverse-variance formula for RD.
+
+---
+
+## MH-OR
+
+```{python}
+import pandas as pd
+import glassdelta as gd
+
+bcg = pd.DataFrame({
+    "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+    "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+    "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+    "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+})
+
+result_or = gd.meta_mh(bcg, ai="tpos", bi="tneg", ci="cpos", di="cneg", measure="OR")
+result_or
+```
+
+The pooled MH-OR is below 1, indicating that BCG vaccination reduces the risk of tuberculosis.
+The confidence interval excludes 1 and the p-value is very small, confirming a statistically
+significant effect.
+
+The heterogeneity statistics (Q and I²) use the study-level inverse-variance weights as an
+approximation for the per-study contributions.
+
+---
+
+## MH-RR
+
+For the risk ratio, use `measure="RR"`. The Greenland-Robins variance is used.
+
+```{python}
+result_rr = gd.meta_mh(bcg, ai="tpos", bi="tneg", ci="cpos", di="cneg", measure="RR")
+result_rr
+```
+
+The MH-RR is also substantially below 1, consistent with the OR result. For rare events the two
+measures are numerically close; for common events they diverge.
+
+---
+
+## MH-RD
+
+The risk difference pools the absolute treatment effect. Unlike OR and RR, the CI is computed on
+the natural scale (no log transformation).
+
+```{python}
+result_rd = gd.meta_mh(bcg, ai="tpos", bi="tneg", ci="cpos", di="cneg", measure="RD")
+result_rd
+```
+
+---
+
+## Continuity correction
+
+When any cell in a 2×2 table is zero, the MH-OR and MH-RR are still computable (unlike the
+per-study log-OR), but a zero event count in one arm creates a 0/0 indeterminate term in some
+variance formulas. `meta_mh` applies a continuity correction of `cc=0.5` by default, adding 0.5
+to all four cells of any study with a zero cell before pooling.
+
+To disable the correction (for example, when you are confident no zero cells exist or when you
+want exact counts), set `cc=None`:
+
+```{python}
+result_no_cc = gd.meta_mh(
+    bcg, ai="tpos", bi="tneg", ci="cpos", di="cneg", measure="OR", cc=None
+)
+result_no_cc
+```
+
+The BCG data has no zero cells, so the result is identical either way.
+
+---
+
+## Comparing MH and inverse-variance estimates
+
+The MH and IV estimates address the same quantity but use different weighting schemes. For
+well-powered studies with no zero cells they are close; for sparse data they can differ
+meaningfully.
+
+```{python}
+es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+result_iv = gd.meta(es, method="FE")
+
+print(f"MH-OR  = {result_or.estimate:.4f}  95% CI [{result_or.ci_low:.4f}, {result_or.ci_high:.4f}]")
+print(f"IV-OR  = {round(result_iv.estimate, 4):.4f}  95% CI [{result_iv.ci_low:.4f}, {result_iv.ci_high:.4f}]")
+```
+
+For the BCG dataset the two methods agree closely. In sparse-data scenarios the MH estimate is
+generally preferred because it does not require a per-study log transformation and is less
+sensitive to zero-cell continuity corrections.
