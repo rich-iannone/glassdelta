@@ -1,0 +1,96 @@
+---
+title: "Equivalence testing"
+---
+
+## Why test for equivalence?
+
+Standard null-hypothesis significance testing asks whether an effect is *different from zero*. In many applied settings the scientifically meaningful question is different: is the pooled effect small enough to be considered practically negligible?
+
+Regulatory guidelines, pre-registered trials, and replication studies often require demonstrating *equivalence* — that the effect lies within a pre-specified region `[lower, upper]` sometimes called the ROPE (Region Of Practical Equivalence) or equivalence margin. Failing to reject H₀: θ = 0 does not establish equivalence; a formal equivalence test is needed.
+
+## The TOST procedure
+
+Two One-Sided Tests (TOST) decompose the equivalence question into two one-sided hypotheses:
+
+- H₀₁: θ ≤ lower (effect is too small or negative)
+- H₀₂: θ ≥ upper (effect is too large)
+
+Each is tested at level `alpha`. When *both* are rejected, equivalence is established. The combined p-value is the maximum of the two one-sided p-values:
+
+```
+p_TOST = max(p_lower, p_upper)
+```
+
+An equivalent decision rule uses the `(1 − 2·alpha) × 100%` confidence interval: equivalence holds when that interval lies entirely within `[lower, upper]`. For the default `alpha = 0.05` this is the 90% CI.
+
+## Specifying bounds
+
+Equivalence bounds must be chosen on subject-matter grounds *before* seeing the data. Common choices:
+
+- **Standardized mean differences (SMD)**: Cohen's "small" effect Δ = 0.2 as a margin, giving `lower = −0.2`, `upper = 0.2`.
+- **Odds ratios (log scale)**: a ±25% margin on the OR scale gives `lower = log(0.8)`, `upper = log(1.25)`.
+- **Risk differences**: absolute margins such as `lower = −0.05`, `upper = 0.05` (5 percentage points).
+
+## Log-scale vs natural scale
+
+For ratio measures (OR, RR, IRR) `meta()` returns estimates on the *log* scale. Equivalence bounds must therefore also be specified on the log scale. If you prefer to reason on the natural scale, exponentiate your bounds:
+
+```python
+import numpy as np
+lower = np.log(0.8)   # corresponds to OR = 0.80
+upper = np.log(1.25)  # corresponds to OR = 1.25
+```
+
+## Interpreting the result
+
+`equiv_test()` returns an `EquivResult` with:
+
+- `p_tost` — the combined TOST p-value; equivalence is declared when `p_tost < alpha`.
+- `equivalent` — boolean verdict.
+- `ci_low`, `ci_high` — the `(1 − 2·alpha) × 100%` CI for cross-checking with the CI-based rule.
+
+### BCG example on log OR scale
+
+```{python}
+import pandas as pd
+import numpy as np
+import glassdelta as gd
+
+bcg = pd.DataFrame({
+    "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+    "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+    "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+    "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+})
+es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+m = gd.meta(es)
+
+# Narrow bounds: BCG effect (≈ −0.71 log OR) is clearly outside ±0.1
+gd.equiv_test(es, m, lower=-0.1, upper=0.1)
+```
+
+```{python}
+# Wide bounds: ±log(2) ≈ ±0.693 — the BCG effect sits inside these
+gd.equiv_test(es, m, lower=-np.log(2), upper=np.log(2))
+```
+
+The method is also available on the `MetaResult` object directly:
+
+```{python}
+m.equiv_test(es, lower=-np.log(2), upper=np.log(2))
+```
+
+### SMD example with Δ = 0.2 margin
+
+```{python}
+import numpy as np
+
+# Simulate a small SMD meta-analysis
+smd_es = gd.EffectSizeResult(
+    yi=np.array([0.05, 0.08, 0.03, 0.10, 0.06]),
+    vi=np.array([0.02, 0.03, 0.015, 0.025, 0.02]),
+    measure="SMD",
+)
+m_smd = gd.meta(smd_es)
+gd.equiv_test(smd_es, m_smd, lower=-0.2, upper=0.2)
+```
