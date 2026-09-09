@@ -52,6 +52,8 @@ nav_icons:
     "Power analysis": zap
     "p-uniform": filter-x
     "Publication bias": search
+    "Equivalence testing": check-circle-2
+    "Profile likelihood CI": scan-line
     "Bubble plot": circle
     "Ratio of means": divide
     "Rare events and proportion transformations": droplet
@@ -269,4 +271,16 @@ reference:
     contents:
       - rve
       - name: RveResult
+        members: true
+
+  - title: Inference
+    desc: >
+      Profile likelihood confidence intervals for the pooled effect, and
+      equivalence testing via TOST.
+    contents:
+      - equiv_test
+      - name: EquivResult
+        members: true
+      - profile_ci
+      - name: ProfileCIResult
         members: true
