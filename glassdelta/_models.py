@@ -27,6 +27,7 @@ __all__ = [
     "InfluenceResult",
     "LooResult",
     "Meta3Result",
+    "MetaMHResult",
     "MetaPowerResult",
     "MetaRegResult",
     "MetaResult",
@@ -47,6 +48,7 @@ __all__ = [
     "loo",
     "meta",
     "meta3",
+    "meta_mh",
     "meta_power",
     "metareg",
     "mvmeta",
@@ -5113,4 +5115,263 @@ def rve(
         small_sample=small_sample,
         conf_level=conf_level,
         coef_names=list(coef_names),
+    )
+
+
+# ── Mantel-Haenszel pooling ───────────────────────────────────────────────────
+
+
+class MetaMHResult:
+    """Results of a Mantel-Haenszel meta-analysis for 2×2 table data.
+
+    Attributes
+    ----------
+    estimate : float
+        MH pooled estimate on the natural scale (OR, RR, or RD).
+    log_estimate : float
+        MH pooled estimate on the log scale (for OR and RR; equals `estimate` for RD).
+    ci_low : float
+        Lower CI bound on the natural scale.
+    ci_high : float
+        Upper CI bound on the natural scale.
+    se_log : float
+        Standard error of the log-scale estimate (or RD directly).
+    z : float
+        z-statistic.
+    p_value : float
+        Two-tailed p-value.
+    q : float
+        Cochran Q heterogeneity statistic.
+    q_df : int
+        Degrees of freedom for Q (= k − 1).
+    q_pvalue : float
+        p-value for Q.
+    i2 : float
+        I² heterogeneity statistic (%).
+    k : int
+        Number of studies.
+    measure : str
+        Effect-size measure: `'OR'`, `'RR'`, or `'RD'`.
+    conf_level : float
+        Confidence level.
+    """
+
+    def __init__(
+        self,
+        *,
+        estimate: float,
+        log_estimate: float,
+        ci_low: float,
+        ci_high: float,
+        se_log: float,
+        z: float,
+        p_value: float,
+        q: float,
+        q_df: int,
+        q_pvalue: float,
+        i2: float,
+        k: int,
+        measure: str,
+        conf_level: float,
+    ) -> None:
+        self.estimate = estimate
+        self.log_estimate = log_estimate
+        self.ci_low = ci_low
+        self.ci_high = ci_high
+        self.se_log = se_log
+        self.z = z
+        self.p_value = p_value
+        self.q = q
+        self.q_df = q_df
+        self.q_pvalue = q_pvalue
+        self.i2 = i2
+        self.k = k
+        self.measure = measure
+        self.conf_level = conf_level
+
+    def __repr__(self) -> str:
+        pct = int(self.conf_level * 100)
+        p_str = "< 0.0001" if self.p_value < 0.0001 else f"{self.p_value:.4f}"
+        q_p_str = "< 0.0001" if self.q_pvalue < 0.0001 else f"{self.q_pvalue:.4f}"
+        return (
+            f"MetaMHResult(measure={self.measure!r}, k={self.k})\n"
+            f"  MH estimate = {self.estimate:.4f}  "
+            f"{pct}% CI [{self.ci_low:.4f}, {self.ci_high:.4f}]\n"
+            f"  z = {self.z:.4f}  p = {p_str}\n"
+            f"  Q({self.q_df}) = {self.q:.4f}  p(Q) = {q_p_str}  I² = {self.i2:.1f}%"
+        )
+
+
+def meta_mh(
+    data: Any,
+    *,
+    ai: str,
+    bi: str,
+    ci: str,
+    di: str,
+    measure: str = "OR",
+    cc: float | None = 0.5,
+    conf_level: float = 0.95,
+    labels: str | list[str] | None = None,
+) -> MetaMHResult:
+    """Pool 2×2 table studies using the Mantel-Haenszel method.
+
+    The MH estimator is more stable than inverse-variance pooling for sparse data and rare events.
+    It pools the raw cell counts directly, without first computing per-study log-odds ratios or
+    risk ratios.
+
+    Parameters
+    ----------
+    data : DataFrame
+        Study-level data with one row per study.
+    ai : str
+        Column name for events in the treatment group.
+    bi : str
+        Column name for non-events in the treatment group.
+    ci : str
+        Column name for events in the control group.
+    di : str
+        Column name for non-events in the control group.
+    measure : str
+        Effect-size measure: `'OR'` (default), `'RR'`, or `'RD'`.
+    cc : float or None
+        Continuity correction added to all cells of any study with a zero cell. Default 0.5.
+        Set to `None` to disable.
+    conf_level : float
+        Confidence level. Default 0.95.
+    labels : str or list of str, optional
+        Study labels. If a string, treated as a column name in `data`.
+
+    Returns
+    -------
+    MetaMHResult
+
+    Examples
+    --------
+    ```{python}
+    import pandas as pd
+    import glassdelta as gd
+
+    bcg = pd.DataFrame({
+        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+    })
+    gd.meta_mh(bcg, ai="tpos", bi="tneg", ci="cpos", di="cneg", measure="OR")
+    ```
+    """
+    df = data
+    ai_arr = np.asarray(df[ai], dtype=np.float64).copy()
+    bi_arr = np.asarray(df[bi], dtype=np.float64).copy()
+    ci_arr = np.asarray(df[ci], dtype=np.float64).copy()
+    di_arr = np.asarray(df[di], dtype=np.float64).copy()
+    k = len(ai_arr)
+
+    if cc is not None:
+        zero_mask = (ai_arr == 0) | (bi_arr == 0) | (ci_arr == 0) | (di_arr == 0)
+        if zero_mask.any():
+            ai_arr[zero_mask] += cc
+            bi_arr[zero_mask] += cc
+            ci_arr[zero_mask] += cc
+            di_arr[zero_mask] += cc
+
+    n1i = ai_arr + bi_arr
+    n2i = ci_arr + di_arr
+    Ni = n1i + n2i
+
+    measure = measure.upper()
+    if measure not in {"OR", "RR", "RD"}:
+        raise ValueError(f"measure must be 'OR', 'RR', or 'RD'; got {measure!r}.")
+
+    z_crit = float(norm.ppf((1.0 + conf_level) / 2.0))
+
+    if measure == "OR":
+        R = ai_arr * di_arr / Ni
+        S = bi_arr * ci_arr / Ni
+        R_sum = float(R.sum())
+        S_sum = float(S.sum())
+        or_mh = R_sum / S_sum
+        log_or = float(np.log(or_mh))
+        P = (ai_arr + di_arr) / Ni
+        Q = (bi_arr + ci_arr) / Ni
+        var_log = (
+            float(np.sum(P * R)) / (2.0 * R_sum**2)
+            + float(np.sum(P * S + Q * R)) / (2.0 * R_sum * S_sum)
+            + float(np.sum(Q * S)) / (2.0 * S_sum**2)
+        )
+        se_log = float(np.sqrt(var_log))
+        z_stat = log_or / se_log
+        ci_lo = float(np.exp(log_or - z_crit * se_log))
+        ci_hi = float(np.exp(log_or + z_crit * se_log))
+        estimate = float(or_mh)
+        log_estimate = log_or
+        yi_i = np.log(ai_arr * di_arr / (bi_arr * ci_arr))
+        vi_i = 1.0 / ai_arr + 1.0 / bi_arr + 1.0 / ci_arr + 1.0 / di_arr
+        wi_i = 1.0 / vi_i
+
+    elif measure == "RR":
+        R = ai_arr * n2i / Ni
+        S = ci_arr * n1i / Ni
+        R_sum = float(R.sum())
+        S_sum = float(S.sum())
+        rr_mh = R_sum / S_sum
+        log_rr = float(np.log(rr_mh))
+        var_log = float(
+            np.sum(
+                (n1i * n2i * (ai_arr + ci_arr) - ai_arr * ci_arr * Ni) / Ni**2
+            )
+            / (R_sum * S_sum)
+        )
+        se_log = float(np.sqrt(var_log))
+        z_stat = log_rr / se_log
+        ci_lo = float(np.exp(log_rr - z_crit * se_log))
+        ci_hi = float(np.exp(log_rr + z_crit * se_log))
+        estimate = float(rr_mh)
+        log_estimate = log_rr
+        yi_i = np.log((ai_arr / n1i) / (ci_arr / n2i))
+        vi_i = 1.0 / ai_arr - 1.0 / n1i + 1.0 / ci_arr - 1.0 / n2i
+        wi_i = 1.0 / vi_i
+
+    else:  # RD
+        W = n1i * n2i / Ni
+        W_sum = float(W.sum())
+        rd_mh = float(np.sum(W * (ai_arr / n1i - ci_arr / n2i)) / W_sum)
+        var_rd = float(
+            np.sum(W**2 * (ai_arr * bi_arr / n1i**3 + ci_arr * di_arr / n2i**3))
+            / W_sum**2
+        )
+        se_log = float(np.sqrt(var_rd))
+        z_stat = rd_mh / se_log
+        ci_lo = rd_mh - z_crit * se_log
+        ci_hi = rd_mh + z_crit * se_log
+        estimate = rd_mh
+        log_estimate = rd_mh
+        yi_i = ai_arr / n1i - ci_arr / n2i
+        vi_i = ai_arr * bi_arr / n1i**3 + ci_arr * di_arr / n2i**3
+        wi_i = 1.0 / vi_i
+
+    p_val = float(2.0 * norm.sf(abs(z_stat)))
+
+    mu_iv = float((wi_i * yi_i).sum() / wi_i.sum())
+    q_stat = float((wi_i * (yi_i - mu_iv) ** 2).sum())
+    q_df = k - 1
+    q_pval = float(chi2.sf(q_stat, df=q_df))
+    i2 = max(0.0, 100.0 * (q_stat - q_df) / q_stat) if q_stat > 0 else 0.0
+
+    return MetaMHResult(
+        estimate=estimate,
+        log_estimate=log_estimate,
+        ci_low=ci_lo,
+        ci_high=ci_hi,
+        se_log=se_log,
+        z=z_stat,
+        p_value=p_val,
+        q=q_stat,
+        q_df=q_df,
+        q_pvalue=q_pval,
+        i2=i2,
+        k=k,
+        measure=measure,
+        conf_level=conf_level,
     )
