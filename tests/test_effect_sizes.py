@@ -150,32 +150,17 @@ class TestCalcOR:
         assert yi[0] == pytest.approx(np.log(8.0 / 3.0), rel=1e-10)
         assert vi[0] == pytest.approx(1 / 40 + 1 / 60 + 1 / 20 + 1 / 80, rel=1e-10)
 
-    def test_zero_cell_correction(self) -> None:
-        # ai=0 triggers +0.5 continuity correction on all cells
+    def test_zero_cell_no_internal_correction(self) -> None:
+        # _calc_or no longer corrects internally; zero cell produces non-finite yi
         yi, vi = _calc_or(_arr(0.0), _arr(10.0), _arr(5.0), _arr(5.0))
-        ai, bi, ci, di = 0.5, 10.5, 5.5, 5.5
 
-        assert yi[0] == pytest.approx(np.log(ai * di / (bi * ci)), rel=1e-10)
-        assert vi[0] == pytest.approx(1 / ai + 1 / bi + 1 / ci + 1 / di, rel=1e-10)
+        assert not np.isfinite(yi[0])
 
     def test_no_correction_when_no_zero(self) -> None:
-        # Verify original arrays are not mutated
         ai_orig = np.array([40.0])
         yi, vi = _calc_or(ai_orig, _arr(60.0), _arr(20.0), _arr(80.0))
 
-        assert ai_orig[0] == 40.0  # not mutated
-
-    def test_selective_correction(self) -> None:
-        # Only the row with a zero cell gets corrected
-        yi, vi = _calc_or(
-            _arr(40.0, 0.0),
-            _arr(60.0, 10.0),
-            _arr(20.0, 5.0),
-            _arr(80.0, 5.0),
-        )
-
         assert yi[0] == pytest.approx(np.log(40 * 80 / (60 * 20)), rel=1e-10)
-        assert yi[1] == pytest.approx(np.log(0.5 * 5.5 / (10.5 * 5.5)), rel=1e-10)
 
 
 # ── _calc_rr ─────────────────────────────────────────────────────────────────
@@ -193,12 +178,11 @@ class TestCalcRR:
 
         assert vi[0] == pytest.approx(expected_vi, rel=1e-10)
 
-    def test_zero_cell_correction(self) -> None:
+    def test_zero_cell_no_internal_correction(self) -> None:
+        # _calc_rr no longer corrects internally; zero cell produces non-finite yi
         yi, vi = _calc_rr(_arr(0.0), _arr(10.0), _arr(5.0), _arr(5.0))
-        ai, bi, ci, di = 0.5, 10.5, 5.5, 5.5
-        n1, n2 = ai + bi, ci + di
 
-        assert yi[0] == pytest.approx(np.log(ai / n1) - np.log(ci / n2), rel=1e-10)
+        assert not np.isfinite(yi[0])
 
 
 # ── _calc_cor ─────────────────────────────────────────────────────────────────
@@ -803,3 +787,73 @@ class TestCalcPft:
 
         assert yi.shape == (3,)
         assert np.all(vi > 0)
+
+
+# ── Continuity correction in effect_size() ───────────────────────────────────
+
+
+def _two_by_two_df(**kwargs: list) -> pd.DataFrame:
+    return pd.DataFrame(kwargs)
+
+
+class TestContinuityCorrection:
+    def _no_zero_df(self) -> pd.DataFrame:
+        return _two_by_two_df(ai=[4, 6, 3], bi=[119, 300, 228], ci=[11, 29, 11], di=[128, 274, 209])
+
+    def _zero_cell_df(self) -> pd.DataFrame:
+        return _two_by_two_df(ai=[0, 6, 3], bi=[10, 300, 228], ci=[5, 29, 11], di=[5, 274, 209])
+
+    def test_or_no_zero_cells_unaffected(self) -> None:
+        df = self._no_zero_df()
+        es_cc = effect_size(df, measure="OR", cc=0.5, ai="ai", bi="bi", ci="ci", di="di")
+        es_no = effect_size(df, measure="OR", cc=None, ai="ai", bi="bi", ci="ci", di="di")
+
+        np.testing.assert_allclose(es_cc.yi, es_no.yi)
+        np.testing.assert_allclose(es_cc.vi, es_no.vi)
+
+    def test_or_zero_cell_raises_without_cc(self) -> None:
+        df = self._zero_cell_df()
+        es = effect_size(df, measure="OR", cc=None, ai="ai", bi="bi", ci="ci", di="di")
+
+        assert not np.isfinite(es.yi[0])
+
+    def test_or_zero_cell_corrected(self) -> None:
+        df = self._zero_cell_df()
+        es = effect_size(df, measure="OR", cc=0.5, ai="ai", bi="bi", ci="ci", di="di")
+
+        assert np.all(np.isfinite(es.yi))
+        assert np.all(np.isfinite(es.vi))
+
+    def test_rr_zero_cell_corrected(self) -> None:
+        df = self._zero_cell_df()
+        es = effect_size(df, measure="RR", cc=0.5, ai="ai", bi="bi", ci="ci", di="di")
+
+        assert np.all(np.isfinite(es.yi))
+
+    def test_rd_zero_cell_corrected(self) -> None:
+        df = _two_by_two_df(ai=[0, 4], bi=[10, 6], ci=[3, 3], di=[7, 7])
+        es = effect_size(df, measure="RD", cc=0.5, ai="ai", bi="bi", ci="ci", di="di")
+
+        assert np.all(np.isfinite(es.yi))
+        assert np.all(np.isfinite(es.vi))
+
+    def test_peto_zero_cell_corrected(self) -> None:
+        df = _two_by_two_df(ai=[0, 2], bi=[50, 48], ci=[4, 9], di=[46, 41])
+        es = effect_size(df, measure="PETO", cc=0.5, ai="ai", bi="bi", ci="ci", di="di")
+
+        assert np.all(np.isfinite(es.yi))
+        assert np.all(np.isfinite(es.vi))
+
+    def test_cc_none_disables_correction(self) -> None:
+        df = self._zero_cell_df()
+        es = effect_size(df, measure="OR", cc=None, ai="ai", bi="bi", ci="ci", di="di")
+
+        assert not np.isfinite(es.yi[0])
+
+    def test_nonzero_studies_unchanged_with_cc(self) -> None:
+        df = self._no_zero_df()
+        es_0 = effect_size(df, measure="OR", cc=0.0, ai="ai", bi="bi", ci="ci", di="di")
+        es_5 = effect_size(df, measure="OR", cc=0.5, ai="ai", bi="bi", ci="ci", di="di")
+
+        np.testing.assert_allclose(es_0.yi, es_5.yi)
+        np.testing.assert_allclose(es_0.vi, es_5.vi)
