@@ -55,6 +55,7 @@ nav_icons:
     "Bubble plot": circle
     "Ratio of means": divide
     "Rare events and proportion transformations": droplet
+    "Mantel-Haenszel pooling": layers
     "Robust variance estimation": shield-check
     "Summary table": table
     "Glossary": book-open
@@ -73,10 +74,20 @@ reference:
   - title: Effect sizes
     desc: >
       Compute standardized effect sizes and sampling variances from raw
-      study-level summary statistics.
+      study-level summary statistics. The `cc` parameter applies a continuity
+      correction to any 2×2 table study with a zero cell.
     contents:
       - effect_size
       - name: EffectSizeResult
+        members: true
+
+  - title: Mantel-Haenszel pooling
+    desc: >
+      Direct pooling of 2×2 table data using the Mantel-Haenszel estimator,
+      with automatic continuity correction for zero cells.
+    contents:
+      - meta_mh
+      - name: MetaMHResult
         members: true
 
   - title: Pooling
