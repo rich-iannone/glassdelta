@@ -200,6 +200,35 @@ class TestMetareg:
         assert mr.p == 3
         assert "z" in mr.predictor_names
 
+    def test_moderators_as_dataframe(self) -> None:
+        import pandas as pd
+
+        es = _es()
+        m = _result(es)
+        df = pd.DataFrame({"x": X_MOD})
+        mr = metareg(es, m, df)
+        assert isinstance(mr, MetaRegResult)
+        assert "x" in mr.predictor_names
+
+    def test_moderators_as_list(self) -> None:
+        es = _es()
+        m = _result(es)
+        mr = metareg(es, m, list(X_MOD))
+        assert isinstance(mr, MetaRegResult)
+        assert "x" in mr.predictor_names
+
+    def test_moderators_2d_array_raises(self) -> None:
+        es = _es()
+        m = _result(es)
+        with pytest.raises(ValueError, match="dict.*DataFrame"):
+            metareg(es, m, np.column_stack([X_MOD, X_MOD]))
+
+    def test_moderator_length_mismatch_raises(self) -> None:
+        es = _es()
+        m = _result(es)
+        with pytest.raises(ValueError, match="length"):
+            metareg(es, m, {"x": np.array([1.0, 2.0])})
+
 
 # ── MetaRegResult.__repr__() ──────────────────────────────────────────────────
 
