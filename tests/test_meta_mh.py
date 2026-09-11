@@ -118,6 +118,10 @@ class TestMetaMH:
 
         assert np.isfinite(result.estimate)
 
+    def test_invalid_measure_raises(self, bcg: pd.DataFrame) -> None:
+        with pytest.raises(ValueError, match="must be"):
+            meta_mh(bcg, **self._kw(), measure="HR")
+
     def test_accessible_from_top_level(self, bcg: pd.DataFrame) -> None:
         result = gd.meta_mh(bcg, **self._kw(), measure="OR")
 
