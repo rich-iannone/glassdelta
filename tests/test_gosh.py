@@ -96,6 +96,13 @@ class TestGosh:
         assert "GoshResult" in r
         assert "DL" in r
 
+    def test_fe_method_uses_fixed_effect_path(self) -> None:
+        es = _es()
+        m = meta(es, method="FE")
+        gr = gosh(es, m, max_subsets=20)
+        assert isinstance(gr, GoshResult)
+        assert np.all(np.isfinite(gr.estimates))
+
     def test_accessible_from_top_level(self) -> None:
         import glassdelta as gd
 
