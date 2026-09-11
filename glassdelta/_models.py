@@ -5410,9 +5410,10 @@ def meta_mh(
         ci_hi = float(np.exp(log_or + z_crit * se_log))
         estimate = float(or_mh)
         log_estimate = log_or
-        yi_i = np.log(ai_arr * di_arr / (bi_arr * ci_arr))
-        vi_i = 1.0 / ai_arr + 1.0 / bi_arr + 1.0 / ci_arr + 1.0 / di_arr
-        wi_i = 1.0 / vi_i
+        with np.errstate(divide="ignore"):
+            yi_i = np.log(ai_arr * di_arr / (bi_arr * ci_arr))
+            vi_i = 1.0 / ai_arr + 1.0 / bi_arr + 1.0 / ci_arr + 1.0 / di_arr
+            wi_i = 1.0 / vi_i
 
     elif measure == "RR":
         R = ai_arr * n2i / Ni
@@ -5453,8 +5454,9 @@ def meta_mh(
 
     p_val = float(2.0 * norm.sf(abs(z_stat)))
 
-    mu_iv = float((wi_i * yi_i).sum() / wi_i.sum())
-    q_stat = float((wi_i * (yi_i - mu_iv) ** 2).sum())
+    with np.errstate(invalid="ignore"):
+        mu_iv = float((wi_i * yi_i).sum() / wi_i.sum())
+        q_stat = float((wi_i * (yi_i - mu_iv) ** 2).sum())
     q_df = k - 1
     q_pval = float(chi2.sf(q_stat, df=q_df))
     i2 = max(0.0, 100.0 * (q_stat - q_df) / q_stat) if q_stat > 0 else 0.0
