@@ -85,6 +85,10 @@ class TestMvmeta:
         result = gd.mvmeta(_YI, S_arr)
         assert isinstance(result, gd.MvmetaResult)
 
+    def test_1d_yi_raises(self):
+        with pytest.raises(ValueError, match="2-D"):
+            gd.mvmeta(np.array([0.1, 0.2, 0.3]), _S[:3])
+
     def test_accessible_from_top_level(self):
         assert hasattr(gd, "mvmeta")
         assert hasattr(gd, "MvmetaResult")
