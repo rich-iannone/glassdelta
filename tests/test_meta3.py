@@ -96,6 +96,23 @@ class TestMeta3:
         assert isinstance(r, Meta3Result)
         assert r.n_clusters == 4
 
+    def test_heterogeneous_clusters_tau2_between_positive(self) -> None:
+        yi = np.array([0.1, 0.15, 0.12, 2.0, 2.1, 1.9, 4.0, 4.2, 3.8, 6.0, 5.8, 6.2])
+        vi = np.full(12, 0.05)
+        cluster = np.array([1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4])
+        es = EffectSizeResult(yi=yi, vi=vi, measure="SMD")
+        r = meta3(es, cluster)
+        assert r.tau2_between > 0.0
+
+    def test_heterogeneous_clusters_hk(self) -> None:
+        yi = np.array([0.1, 0.15, 0.12, 2.0, 2.1, 1.9, 4.0, 4.2, 3.8, 6.0, 5.8, 6.2])
+        vi = np.full(12, 0.05)
+        cluster = np.array([1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4])
+        es = EffectSizeResult(yi=yi, vi=vi, measure="SMD")
+        r = meta3(es, cluster, hk=True)
+        assert r.tau2_between > 0.0
+        assert r.ci_low < r.estimate < r.ci_high
+
     def test_accessible_from_top_level(self) -> None:
         assert hasattr(gd, "meta3")
         assert hasattr(gd, "Meta3Result")
