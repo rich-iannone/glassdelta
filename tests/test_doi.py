@@ -54,13 +54,15 @@ class TestDoi:
         d = doi(es, m)
         assert d.lfk_interpretation == "no asymmetry"
 
-    def test_lfk_interpretation_major(self) -> None:
-        yi_asym = np.array([-2.0, -1.5, -1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
-        vi_asym = np.full(8, 0.01)
-        es = EffectSizeResult(yi=yi_asym.copy(), vi=vi_asym.copy(), measure="SMD")
-        m = meta(es)
-        d = doi(es, m)
-        assert abs(d.lfk) >= 0.0
+    def test_lfk_interpretation_major_via_property(self) -> None:
+        d = doi(_es(), _result())
+        d.lfk = 2.5
+        assert d.lfk_interpretation == "major asymmetry"
+
+    def test_lfk_interpretation_minor_via_property(self) -> None:
+        d = doi(_es(), _result())
+        d.lfk = 1.5
+        assert d.lfk_interpretation == "minor asymmetry"
 
     def test_lfk_property(self) -> None:
         d = doi(_es(), _result())
