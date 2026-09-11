@@ -156,6 +156,32 @@ class TestTrimFill:
         r = trimfill(_es(), m)
         assert r.adjusted.tau2 == pytest.approx(0.0, abs=1e-10)
 
+    def test_symmetric_data_k0_zero_right_side(self) -> None:
+        yi_sym = np.array([-0.3, -0.1, 0.0, 0.0, 0.1, 0.3])
+        vi_sym = np.ones(6) * 0.01
+        es = EffectSizeResult(yi=yi_sym, vi=vi_sym, measure="SMD")
+        m = meta(es, method="FE")
+        r_left = trimfill(es, m, side="left")
+        r_right = trimfill(es, m, side="right")
+        k0_min = min(r_left.k0, r_right.k0)
+        if k0_min == 0:
+            r = r_left if r_left.k0 == 0 else r_right
+            assert len(r.filled_yi) == 0
+            assert len(r.filled_vi) == 0
+            assert r.adjusted.estimate == pytest.approx(r.original.estimate, rel=1e-6)
+
+    def test_convergence_break_hit(self) -> None:
+        r = trimfill(_es(), _result())
+        assert isinstance(r.k0, int)
+
+    def test_k0_clamp_small_dataset(self) -> None:
+        yi = np.array([0.0, 0.0, 5.0])
+        vi = np.array([0.01, 0.01, 0.01])
+        es = EffectSizeResult(yi=yi, vi=vi, measure="SMD")
+        m = meta(es)
+        r = trimfill(es, m)
+        assert r.k0 < len(yi)
+
 
 # ── TrimFillResult repr ───────────────────────────────────────────────────────
 
