@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import numpy as np
-import pytest
 
 import glassdelta as gd
 from glassdelta._effect_sizes import EffectSizeResult
@@ -80,6 +79,11 @@ class TestRve:
         result = rve(_es(), _CLUSTER, coef_names=["mu"])
         assert result.coef_names[0] == "mu"
         assert "mu" in repr(result)
+
+    def test_1d_x_reshaped(self) -> None:
+        mod = np.random.default_rng(7).normal(0, 1, _K)
+        result = rve(_es(), _CLUSTER, X=mod)
+        assert len(result.coefficients) == 1
 
     def test_accessible_from_top_level(self) -> None:
         assert hasattr(gd, "rve")
