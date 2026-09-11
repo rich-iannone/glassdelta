@@ -131,7 +131,7 @@ def summary_table(
     """
     try:
         import pandas as pd
-    except ImportError as exc:
+    except ImportError as exc:  # pragma: no cover
         raise ImportError("pandas is required for summary_table.") from exc
 
     if back_transform is None:
@@ -232,7 +232,7 @@ def summary_table(
             .tab_options(table_width="400px")
         )
         return tbl
-    except ImportError:
+    except ImportError:  # pragma: no cover
         all_rows = [{"Section": "Pooled estimate", "Statistic": k, "Value": v} for k, v in rows_est]
         all_rows += [{"Section": "Heterogeneity", "Statistic": k, "Value": v} for k, v in rows_het]
         return pd.DataFrame(all_rows)
@@ -2565,7 +2565,7 @@ def cumulative_forest_plot(
         x_pad = max(x_range * 0.08, 1e-6)
         x_min = float(all_x.min()) - x_pad
         x_max = float(all_x.max()) + x_pad
-    else:
+    else:  # pragma: no cover
         x_min, x_max = ref_val - 1.0, ref_val + 1.0
     x_scale = alt.Scale(domain=[x_min, x_max])
 
@@ -3699,11 +3699,11 @@ def doi_plot(
     """
     try:
         import altair as alt
-    except ImportError as exc:
+    except ImportError as exc:  # pragma: no cover
         raise ImportError("Altair is required for doi_plot.") from exc
     try:
         import pandas as pd
-    except ImportError as exc:
+    except ImportError as exc:  # pragma: no cover
         raise ImportError("pandas is required for doi_plot.") from exc
 
     measure = doi_result.measure
@@ -3842,11 +3842,11 @@ def gosh_plot(
     """
     try:
         import altair as alt
-    except ImportError as exc:
+    except ImportError as exc:  # pragma: no cover
         raise ImportError("Altair is required for gosh_plot.") from exc
     try:
         import pandas as pd
-    except ImportError as exc:
+    except ImportError as exc:  # pragma: no cover
         raise ImportError("pandas is required for gosh_plot.") from exc
 
     measure = gosh_result.measure
@@ -3981,7 +3981,7 @@ def residual_plot(
     try:
         import altair as alt
         import pandas as pd
-    except ImportError as exc:
+    except ImportError as exc:  # pragma: no cover
         raise ImportError("altair and pandas are required for residual_plot.") from exc
 
     yi_arr = es.yi
@@ -4101,7 +4101,7 @@ def qq_plot(
     try:
         import altair as alt
         import pandas as pd
-    except ImportError as exc:
+    except ImportError as exc:  # pragma: no cover
         raise ImportError("altair and pandas are required for qq_plot.") from exc
 
     yi_arr = es.yi
