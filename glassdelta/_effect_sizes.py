@@ -89,8 +89,9 @@ def _calc_or(
     Borenstein et al. (2009). Apply a continuity correction via `effect_size(cc=...)` before
     calling this function when any cell may be zero.
     """
-    yi = np.log(ai * di / (bi * ci))
-    vi = 1.0 / ai + 1.0 / bi + 1.0 / ci + 1.0 / di
+    with np.errstate(divide="ignore"):
+        yi = np.log(ai * di / (bi * ci))
+        vi = 1.0 / ai + 1.0 / bi + 1.0 / ci + 1.0 / di
     return yi, vi
 
 
@@ -110,8 +111,9 @@ def _calc_rr(
     """
     n1i = ai + bi
     n2i = ci + di
-    yi = np.log(ai / n1i) - np.log(ci / n2i)
-    vi = bi / (ai * n1i) + di / (ci * n2i)
+    with np.errstate(divide="ignore"):
+        yi = np.log(ai / n1i) - np.log(ci / n2i)
+        vi = bi / (ai * n1i) + di / (ci * n2i)
     return yi, vi
 
 
