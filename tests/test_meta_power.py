@@ -1,6 +1,7 @@
 import pytest
-from glassdelta._models import MetaPowerResult, meta_power
+
 import glassdelta as gd
+from glassdelta._models import MetaPowerResult, meta_power
 
 
 class TestMetaPower:
@@ -62,6 +63,14 @@ class TestMetaPower:
     def test_repr_contains_k(self):
         result = meta_power(k=20, avg_vi=0.05, mu=0.5, tau2=0.02)
         assert "k=20" in repr(result)
+
+    def test_one_tailed_hk_power(self):
+        result = meta_power(k=10, avg_vi=0.05, mu=0.5, hk=True, two_tailed=False)
+        assert 0.0 < result.power < 1.0
+
+    def test_target_power_not_achievable_raises(self):
+        with pytest.raises(ValueError, match="not achievable"):
+            meta_power(avg_vi=10.0, mu=0.001, tau2=5.0, target_power=0.99, k_max=10)
 
     def test_accessible_from_top_level(self):
         result = gd.meta_power(k=20, avg_vi=0.05, mu=0.5, tau2=0.02)
