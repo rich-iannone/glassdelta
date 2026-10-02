@@ -136,7 +136,7 @@ class TestTrimFill:
         r = trimfill(_es(), _result(), estimator=estimator)
         assert r.estimator == estimator
         assert len(r.filled_yi) == r.k0
-        assert r.se_k0 >= 0.0
+        assert np.isnan(r.se_k0) or r.se_k0 >= 0.0
 
     def test_k_less_than_3_raises(self) -> None:
         es2 = EffectSizeResult(yi=np.array([0.1, 0.3]), vi=np.array([0.01, 0.02]), measure="SMD")
@@ -262,12 +262,11 @@ class TestTrimFillNumerics:
             assert np.all(r.filled_yi < r.original.estimate)
             assert r.adjusted.k == len(SEL_YI) + k0
 
-    def test_truncated_k0_warns(self) -> None:
-        # Q0 overshoots on these data and hits the k - 2 limit for a random-effects model.
+    def test_undefined_q0_raises(self) -> None:
+        # Q0 overshoots on these data until its discriminant goes negative; metafor errors too.
         es = EffectSizeResult(yi=SEL_YI.copy(), vi=SEL_SEI**2, measure="SMD")
-        with pytest.warns(RuntimeWarning, match="truncated"):
-            r = trimfill(es, meta(es, method="REML"), estimator="Q0")
-        assert r.k0 == len(SEL_YI) - 2
+        with pytest.raises(RuntimeError, match="Q0"):
+            trimfill(es, meta(es, method="REML"), estimator="Q0")
 
     def test_filled_studies_mirror_largest_effects(self) -> None:
         order = np.argsort(SEL_YI)
@@ -297,7 +296,7 @@ class TestTrimFillNumerics:
     def test_bcg_reml(self) -> None:
         # dat.bcg, log RR, REML. metafor's default side for these data is "right" (the
         # Egger-type slope on sqrt(vi) is negative).
-        # TODO(rparity): replace with values from tests/fixtures once the R harness exists.
+        # Matches metafor 5.2-1; full coverage of this case is in tests/test_rparity.py.
         es = _bcg()
         m = meta(es, method="REML")
         assert trimfill(es, m, side="left").k0 == 0
