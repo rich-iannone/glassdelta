@@ -68,8 +68,10 @@ estimate; the dashed orange line is the adjusted estimate.
 tf.plot(es)
 ```
 
-The imputed studies appear on the right side, pulling the adjusted estimate
-slightly toward the null.
+For the BCG odds ratios, the estimators find no missing studies (`k0 = 0`), so the original
+and adjusted estimates coincide and no imputed studies are drawn. The asymmetry in this funnel is
+better explained by heterogeneity (trial latitude) than by suppressed studies. When `k0 > 0`, the
+imputed studies appear on the `side` being examined and pull the adjusted estimate toward it.
 
 ## Choosing the side
 
@@ -80,14 +82,22 @@ For the BCG data, where all effects are protective (negative log OR), missing
 studies would more likely have weak effects closer to the null (use
 `side="right"`).
 
-Egger's test can inform this choice: a positive intercept suggests the funnel
-leans right (use `side="left"`), a negative intercept suggests it leans left
-(use `side="right"`).
+Egger's test can inform this choice, and it is the rule metafor uses to pick a side
+automatically: a positive `bias` coefficient means small studies report larger effects, so
+studies are presumably missing on the left (use `side="left"`); a negative one suggests they
+are missing on the right (use `side="right"`).
 
 ```{python}
 eg = gd.egger_test(es)
-print(f"Egger's intercept = {eg.intercept:.3f}  (p = {eg.pval:.3f})")
+print(f"Egger's bias = {eg.bias:.3f}  (p = {eg.pval:.3f})")
 ```
+
+## Choosing the estimator
+
+`estimator="L0"` (the default) and `"R0"` are the two rank-based estimators of Duval & Tweedie
+(2000); `"Q0"` is a third variant. `tf.se_k0` gives the standard error of the k0 estimate.
+L0 is the usual choice and metafor's default. If an estimate of k0 would leave too few studies to
+fit the model, it is truncated and a `RuntimeWarning` is issued; treat such results as unreliable.
 
 ## Accessing results numerically
 
