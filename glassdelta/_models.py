@@ -5,6 +5,7 @@ All formulae follow Viechtbauer (2010; metafor) and Borenstein et al. (2009).
 
 from __future__ import annotations
 
+import warnings
 from typing import Any
 
 import numpy as np
@@ -1088,22 +1089,38 @@ def meta(
 
 
 class EggerResult:
-    """Result of Egger's weighted regression test for funnel-plot asymmetry.
+    """Result of Egger's regression test for funnel-plot asymmetry.
+
+    The test regresses the observed effects on their standard errors,
+    `y_i = b_0 + b_1 se_i`, and tests H₀: b₁ = 0. The coefficient b₁ is the asymmetry (bias)
+    term; it equals the intercept of Egger's original regression of `y_i / se_i` on `1 / se_i`.
+    The coefficient b₀ is the *limit estimate*, the expected effect as `se_i → 0`.
 
     Attributes
     ----------
-    intercept : float
-        Regression intercept (the bias term). Non-zero under asymmetry.
-    slope : float
-        Regression slope (precision coefficient).
+    bias : float
+        Asymmetry coefficient b₁ (coefficient on the standard error).
     se : float
-        Standard error of the intercept.
-    tval : float
-        t-statistic for H₀: intercept = 0.
+        Standard error of `bias`.
+    stat : float
+        Test statistic for H₀: b₁ = 0. A z-statistic when `df` is `None`, otherwise a
+        t-statistic on `df` degrees of freedom.
     pval : float
         Two-sided p-value for the asymmetry test.
-    df : int
-        Degrees of freedom (k - 2).
+    df : int or None
+        Degrees of freedom (k - 2) for t-based tests; `None` for z-based tests.
+    limit_estimate : float
+        Limit estimate b₀ (the effect as `se_i → 0`).
+    limit_ci_low, limit_ci_high : float
+        Confidence interval for the limit estimate.
+    model : str
+        `"rma"` (mixed-effects meta-regression) or `"lm"` (classic Egger regression).
+    method : str
+        τ² estimator for `model="rma"` (`"FE"` when τ² is fixed at 0); `"lm"` for the classic test.
+    tau2 : float
+        Residual heterogeneity τ² of the regression model (0 for `model="lm"` and FE).
+    conf_level : float
+        Confidence level for the limit-estimate interval.
     k : int
         Number of studies.
     """
@@ -1111,46 +1128,90 @@ class EggerResult:
     def __init__(
         self,
         *,
-        intercept: float,
-        slope: float,
+        bias: float,
         se: float,
-        tval: float,
+        stat: float,
         pval: float,
-        df: int,
+        df: int | None,
+        limit_estimate: float,
+        limit_ci_low: float,
+        limit_ci_high: float,
+        model: str,
+        method: str,
+        tau2: float,
+        conf_level: float,
         k: int,
     ) -> None:
-        self.intercept = intercept
-        self.slope = slope
+        self.bias = bias
         self.se = se
-        self.tval = tval
+        self.stat = stat
         self.pval = pval
         self.df = df
+        self.limit_estimate = limit_estimate
+        self.limit_ci_low = limit_ci_low
+        self.limit_ci_high = limit_ci_high
+        self.model = model
+        self.method = method
+        self.tau2 = tau2
+        self.conf_level = conf_level
         self.k = k
+
+    @property
+    def stat_label(self) -> str:
+        """Label for the test statistic, e.g. `"z"` or `"t(11)"`."""
+        return "z" if self.df is None else f"t({self.df})"
 
     def __repr__(self) -> str:
         return (
-            f"EggerResult(k={self.k}, intercept={self.intercept:.4f}, "
-            f"se={self.se:.4f}, t({self.df})={self.tval:.4f}, p={self.pval:.4f})"
+            f"EggerResult(model={self.model!r}, k={self.k}, bias={self.bias:.4f}, "
+            f"se={self.se:.4f}, {self.stat_label}={self.stat:.4f}, p={self.pval:.4f}, "
+            f"limit_estimate={self.limit_estimate:.4f})"
         )
 
 
-def egger_test(es: EffectSizeResult) -> EggerResult:
-    """Egger's weighted regression test for funnel-plot asymmetry.
+def egger_test(
+    es: EffectSizeResult,
+    *,
+    model: str = "rma",
+    method: str = "REML",
+    hartung_knapp: bool = False,
+    conf_level: float = 0.95,
+) -> EggerResult:
+    """Egger's regression test for funnel-plot asymmetry.
 
-    Fits the weighted linear regression
+    Regresses the observed effects on their standard errors,
 
-    .. math::
+    $$
+    y_i = b_0 + b_1 \\, se_i + \\varepsilon_i,
+    $$
 
-        y_i = b_0 + b_1 \\cdot se_i + \\varepsilon_i, \\quad w_i = 1/v_i
+    and tests H₀: b₁ = 0 (no asymmetry). A significant b₁ suggests the funnel plot is asymmetric,
+    which may indicate publication bias or other small-study effects. The intercept b₀ is the
+    limit estimate: the expected effect for a hypothetical study with `se_i → 0`. Requires k ≥ 3.
 
-    and tests H₀: b₀ = 0 (no asymmetry). A significant intercept suggests
-    that the funnel plot is asymmetric, which may indicate publication bias.
-    Requires k ≥ 3.
+    Two variants are available, matching `regtest()` in metafor (Viechtbauer, 2010):
+
+    * `model="rma"` (default) fits a mixed-effects meta-regression with weights
+      `1 / (v_i + τ²)`, τ² estimated by `method`, and a z-test (or a t(k - 2) test with the
+      Knapp-Hartung adjustment when `hartung_knapp=True`). This is the version recommended by
+      Sterne & Egger (2005) when heterogeneity is present.
+    * `model="lm"` is the classic test of Egger et al. (1997): weighted least squares with
+      weights `1 / v_i`, a multiplicative residual variance, and a t(k - 2) test.
 
     Parameters
     ----------
     es : EffectSizeResult
         Effect sizes and sampling variances from `effect_size()`.
+    model : str
+        `"rma"` (default) or `"lm"`. See above.
+    method : str
+        τ² estimator for `model="rma"`: `"REML"` (default), `"ML"`, `"DL"`, `"PM"`, or `"FE"` /
+        `"CE"` (τ² = 0). Ignored when `model="lm"`.
+    hartung_knapp : bool
+        Use the Knapp-Hartung adjustment and a t(k - 2) reference distribution for
+        `model="rma"`. Default `False` (z-test). Ignored when `model="lm"`.
+    conf_level : float
+        Confidence level for the limit-estimate interval. Default 0.95.
 
     Returns
     -------
@@ -1173,39 +1234,73 @@ def egger_test(es: EffectSizeResult) -> EggerResult:
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     gd.egger_test(es)
     ```
+
+    The classic Egger regression:
+
+    ```{python}
+    gd.egger_test(es, model="lm")
+    ```
     """
     k = es.k
     if k < 3:
         raise ValueError(f"egger_test requires k ≥ 3 studies; got k={k}.")
+    if model not in ("rma", "lm"):
+        raise ValueError(f"`model` must be 'rma' or 'lm'; got {model!r}.")
+    if model == "rma" and method not in _METHODS_FE | _MIXED_TAU2_METHODS:
+        raise ValueError(
+            f"Unsupported method {method!r} for egger_test(); use one of "
+            f"{sorted(_METHODS_FE | _MIXED_TAU2_METHODS)}."
+        )
 
     yi = es.yi
-    sei = es.sei
     vi = es.vi
-    wi = 1.0 / vi
+    X = np.column_stack([np.ones(k), np.sqrt(vi)])
+    df_resid = k - 2
+    alpha = 1.0 - conf_level
 
-    # WLS: yi = b0 + b1*sei, weights = wi
-    # X = [1 | sei]
-    X = np.column_stack([np.ones(k), sei])
-    XtW = X.T * wi  # (2, k) — each column scaled by wi
-    XtWX = XtW @ X  # (2, 2)
-    XtWy = XtW @ yi  # (2,)
-    beta = np.linalg.solve(XtWX, XtWy)
-    cov = np.linalg.inv(XtWX)
+    if model == "lm":
+        tau2 = 0.0
+        beta, cov, resid = _wls_fit(yi, X, 1.0 / vi)
+        sigma2 = float(np.sum(resid**2 / vi)) / df_resid
+        cov = cov * sigma2
+        df: int | None = df_resid
+        method_used = "lm"
+    else:
+        tau2 = 0.0 if method in _METHODS_FE else _tau2_mixed(yi, vi, X, method)
+        wi = 1.0 / (vi + tau2)
+        beta, cov, resid = _wls_fit(yi, X, wi)
+        if hartung_knapp:
+            cov = cov * (float(np.sum(wi * resid**2)) / df_resid)
+            df = df_resid
+        else:
+            df = None
+        method_used = "FE" if method in _METHODS_FE else method
 
-    intercept = float(beta[0])
-    slope = float(beta[1])
-    se_int = float(np.sqrt(cov[0, 0]))
-    tval = intercept / se_int
-    df = k - 2
-    pval = float(2.0 * t_dist.sf(abs(tval), df=df))
+    se_all = np.sqrt(np.diag(cov))
+    bias = float(beta[1])
+    se_bias = float(se_all[1])
+    stat = bias / se_bias
+    if df is None:
+        pval = float(2.0 * norm.sf(abs(stat)))
+        crit = float(norm.ppf(1.0 - alpha / 2.0))
+    else:
+        pval = float(2.0 * t_dist.sf(abs(stat), df=df))
+        crit = float(t_dist.ppf(1.0 - alpha / 2.0, df=df))
 
+    limit = float(beta[0])
     return EggerResult(
-        intercept=intercept,
-        slope=slope,
-        se=se_int,
-        tval=tval,
+        bias=bias,
+        se=se_bias,
+        stat=stat,
         pval=pval,
         df=df,
+        limit_estimate=limit,
+        limit_ci_low=limit - crit * float(se_all[0]),
+        limit_ci_high=limit + crit * float(se_all[0]),
+        model=model,
+        method=method_used,
+        tau2=tau2,
+        conf_level=conf_level,
         k=k,
     )
 
@@ -1888,24 +1983,79 @@ def _build_design_matrix(moderators: Any, k: int) -> tuple[NDArray[_F64], list[s
     return np.column_stack(cols), names
 
 
+def _wls_fit(
+    yi: NDArray[_F64], X: NDArray[_F64], wi: NDArray[_F64]
+) -> tuple[NDArray[_F64], NDArray[_F64], NDArray[_F64]]:
+    """Weighted least squares: returns `(beta, inv(X'WX), residuals)`."""
+    XtWX = (X.T * wi) @ X
+    beta = np.linalg.solve(XtWX, (X.T * wi) @ yi)
+    return beta, np.linalg.inv(XtWX), yi - X @ beta
+
+
+_MIXED_TAU2_METHODS: frozenset[str] = frozenset({"DL", "REML", "ML", "PM"})
+
+
+def _tau2_mixed(
+    yi: NDArray[_F64], vi: NDArray[_F64], X: NDArray[_F64], method: str = "REML"
+) -> float:
+    """τ² for a mixed-effects meta-regression model with design matrix X.
+
+    Supports the generalized DerSimonian-Laird moment estimator, REML, ML, and the generalized
+    Paule-Mandel estimator, following metafor's `rma.uni()` (Viechtbauer, 2005, 2010).
+    """
+    k, p = X.shape
+    if method not in _MIXED_TAU2_METHODS:
+        raise NotImplementedError(
+            f"τ² method {method!r} is not yet supported for mixed-effects models. "
+            f"Use one of {sorted(_MIXED_TAU2_METHODS)}."
+        )
+
+    if method == "DL":
+        wi = 1.0 / vi
+        _, cov, resid = _wls_fit(yi, X, wi)
+        q_e = float(np.sum(wi * resid**2))
+        # tr(P) with P = W - W X (X'WX)^-1 X' W
+        tr_p = float(wi.sum() - np.trace(cov @ ((X.T * wi**2) @ X)))
+        return max(0.0, (q_e - (k - p)) / tr_p)
+
+    # Upper bound scaled to the data rather than a fixed constant, so that raw-unit
+    # outcomes with large τ² are not silently capped.
+    upper = 10.0 * (float(np.var(yi)) + float(vi.max())) + 1e-8
+
+    if method == "PM":
+
+        def q_gen(tau2: float) -> float:
+            wi = 1.0 / (vi + tau2)
+            _, _, resid = _wls_fit(yi, X, wi)
+            return float(np.sum(wi * resid**2)) - (k - p)
+
+        if q_gen(0.0) <= 0.0:
+            return 0.0
+        while q_gen(upper) > 0.0:  # pragma: no cover - guard; unreachable with an intercept
+            upper *= 10.0
+        return float(brentq(q_gen, 0.0, upper, xtol=1e-12))  # pyright: ignore[reportArgumentType]
+
+    use_reml = method == "REML"
+
+    def neg_ll(tau2: float) -> float:
+        wi = 1.0 / (vi + tau2)
+        _, cov, resid = _wls_fit(yi, X, wi)
+        val = float(np.sum(np.log(vi + tau2))) + float(np.sum(wi * resid**2))
+        if use_reml:
+            val -= float(np.linalg.slogdet(cov)[1])  # + log|X'WX|
+        return 0.5 * val
+
+    opt = minimize_scalar(neg_ll, bounds=(0.0, upper), method="bounded", options={"xatol": 1e-10})
+    tau2_hat = max(0.0, float(opt.x))  # type: ignore[union-attr]
+    # The bounded optimizer never evaluates the endpoint exactly; check τ² = 0 directly.
+    if neg_ll(0.0) <= neg_ll(tau2_hat):
+        return 0.0
+    return tau2_hat
+
+
 def _tau2_reml_mixed(yi: NDArray[_F64], vi: NDArray[_F64], X: NDArray[_F64]) -> float:
     """REML τ² for a mixed-effects meta-regression model with design matrix X."""
-
-    def neg_reml(tau2: float) -> float:
-        wi = 1.0 / (vi + tau2)
-        XtWX = (X.T * wi) @ X
-        XtWy = X.T @ (wi * yi)
-        beta = np.linalg.solve(XtWX, XtWy)
-        residuals = yi - X @ beta
-        q_star = float(np.sum(wi * residuals**2))
-        sign, log_det_XtWX = np.linalg.slogdet(XtWX)
-        log_det_V = float(np.sum(np.log(vi + tau2)))
-        return 0.5 * (log_det_V + log_det_XtWX + q_star)
-
-    upper = max(100.0, float(vi.max()) * len(yi) * 10)
-    from scipy.optimize import minimize_scalar as _ms
-
-    return max(0.0, float(_ms(neg_reml, bounds=(0.0, upper), method="bounded").x))
+    return _tau2_mixed(yi, vi, X, "REML")
 
 
 class MetaRegResult:
@@ -2569,16 +2719,43 @@ def cumulative(
 # ── Trim-and-fill ─────────────────────────────────────────────────────────────
 
 
-def _tf_estimate_k0(yi: NDArray[_F64], mu: float, estimator: str) -> int:
-    """Estimate k0 (missing studies) via the L0 linear rank statistic."""
-    di = yi - mu
-    k = len(yi)
-    ranks = rankdata(np.abs(di))
-    T_n = float(np.sum(ranks[di > 0]))
+_TF_ESTIMATORS: tuple[str, ...] = ("L0", "R0", "Q0")
+
+
+def _tf_estimate_k0(yi_c: NDArray[_F64], estimator: str) -> tuple[float, float]:
+    """Estimate k0 (missing studies) from centred effects; returns `(k0, se_k0)` unrounded.
+
+    Duval & Tweedie (2000a, 2000b). `yi_c` must be sorted by the uncentred effect, with missing
+    studies assumed on the left. Ties in |yi_c| are ranked in order of appearance, as in metafor.
+    """
+    k = len(yi_c)
+    ranks = rankdata(np.abs(yi_c), method="ordinal")
+    signed = np.sign(yi_c) * ranks
+    if estimator == "R0":
+        neg = -signed[signed < 0]
+        k0 = (k - (float(neg.max()) if neg.size else 0.0)) - 1.0
+        return k0, float(np.sqrt(2.0 * max(0.0, k0) + 2.0))
+    s_r = float(signed[signed > 0].sum())
     if estimator == "L0":
-        val = (4.0 * T_n - k * (k + 1) / 2.0) / (2 * k - 1)
-        return max(0, int(np.ceil(val - 0.5)))
-    raise ValueError(f"Unknown estimator {estimator!r}. Use 'L0'.")  # pragma: no cover
+        k0 = (4.0 * s_r - k * (k + 1)) / (2 * k - 1)
+    else:  # Q0
+        k0 = k - 0.5 - float(np.sqrt(max(0.0, 2.0 * k**2 - 4.0 * s_r + 0.25)))
+    var_sr = (
+        k * (k + 1) * (2 * k + 1)
+        + 10 * k0**3
+        + 27 * k0**2
+        + 17 * k0
+        - 18 * k * k0**2
+        - 18 * k * k0
+        + 6 * k**2 * k0
+    ) / 24.0
+    var_sr = max(0.0, var_sr)
+    if estimator == "L0":
+        se = 4.0 * np.sqrt(var_sr) / (2 * k - 1)
+    else:
+        denom = (k - 0.5) ** 2 - k0 * (2 * k - k0 - 1)
+        se = 2.0 * np.sqrt(var_sr) / np.sqrt(denom) if denom > 0 else float("nan")
+    return k0, float(se)
 
 
 class TrimFillResult:
@@ -2588,10 +2765,12 @@ class TrimFillResult:
     ----------
     k0 : int
         Estimated number of missing studies.
+    se_k0 : float
+        Standard error of the k0 estimate (Duval & Tweedie, 2000a).
     side : str
         Side on which studies are assumed missing (`"left"` or `"right"`).
     estimator : str
-        k0 estimator used (`"L0"`).
+        k0 estimator used (`"L0"`, `"R0"`, or `"Q0"`).
     adjusted : MetaResult
         Pooled result after imputing the k0 missing studies.
     original : MetaResult
@@ -2616,6 +2795,7 @@ class TrimFillResult:
         self,
         *,
         k0: int,
+        se_k0: float,
         side: str,
         estimator: str,
         adjusted: MetaResult,
@@ -2629,6 +2809,7 @@ class TrimFillResult:
         filled_vi: NDArray[_F64],
     ) -> None:
         self.k0 = k0
+        self.se_k0 = se_k0
         self.side = side
         self.estimator = estimator
         self.adjusted = adjusted
@@ -2712,10 +2893,11 @@ def trimfill(
         assumes small studies with null or negative effects are unpublished. `"right"` reverses the
         direction.
     estimator : str
-        Estimator for k0. Currently only `"L0"` (the linear rank statistic of Duval & Tweedie, 2000)
-        is supported.
+        Estimator for k0: `"L0"` (default), `"R0"`, or `"Q0"` (Duval & Tweedie, 2000a, 2000b).
+        Estimates are rounded to the nearest integer and truncated at zero.
     maxiter : int
-        Maximum number of iterations. Default 100.
+        Maximum number of iterations. Default 100. A `RuntimeError` is raised if the k0 estimate
+        has not stabilized by then.
 
     Returns
     -------
@@ -2748,72 +2930,68 @@ def trimfill(
         raise ValueError("trimfill requires k >= 3 studies.")
     if side not in ("left", "right"):
         raise ValueError("`side` must be 'left' or 'right'.")
-    if estimator != "L0":
-        raise ValueError("Only estimator='L0' is currently supported.")
+    if estimator not in _TF_ESTIMATORS:
+        raise ValueError(f"`estimator` must be one of {list(_TF_ESTIMATORS)}; got {estimator!r}.")
 
-    # Work on the negated problem for side="right"
-    yi = -yi_orig if side == "right" else yi_orig.copy()
-    mu = -result.estimate if side == "right" else result.estimate
-
-    k0 = 0
-    for _ in range(maxiter):
-        k0_new = _tf_estimate_k0(yi, mu, estimator)
-        if k0_new == k0:
-            break
-        k0 = k0_new
-
-        # Trim the k0 rightmost (most positive) studies, re-pool the rest
-        if k0 >= k:  # pragma: no cover
-            k0 = k - 1
-        if k - k0 < 2:
-            break
-        sort_asc = np.argsort(yi)
-        keep_idx = sort_asc[: k - k0]
-        yi_trim = yi[keep_idx]
-        vi_trim = vi_orig[keep_idx]
-        es_trim = EffectSizeResult(yi=yi_trim, vi=vi_trim, measure=es.measure)
-        m_trim = meta(
-            es_trim,
+    def _fit(yi_sub: NDArray[_F64], vi_sub: NDArray[_F64]) -> MetaResult:
+        return meta(
+            EffectSizeResult(yi=yi_sub, vi=vi_sub, measure=es.measure),
             method=result.method,
             conf_level=result.conf_level,
             hartung_knapp=result.hartung_knapp,
         )
-        mu = m_trim.estimate
 
-    # Impute k0 mirror images of the rightmost studies
+    # Work with missing studies on the left: flip the data for side="right", then sort by
+    # increasing effect so the studies to trim are always the last k0.
+    yi = -yi_orig if side == "right" else yi_orig.copy()
+    order = np.argsort(yi, kind="stable")
+    yi = yi[order]
+    vi = vi_orig[order]
+
+    # The truncated data must still support the pooling model.
+    max_k0 = k - (1 if result.method in _METHODS_FE else 2)
+
+    k0 = 0
+    k0_prev = -1
+    se_k0 = float("nan")
+    mu = float("nan")
+    iteration = 0
+    truncated = False
+    while k0 != k0_prev:
+        k0_prev = k0
+        iteration += 1
+        if iteration > maxiter:
+            raise RuntimeError(
+                f"Trim-and-fill did not converge within maxiter={maxiter} iterations."
+            )
+        mu = _fit(yi[: k - k0], vi[: k - k0]).estimate
+        k0_raw, se_k0 = _tf_estimate_k0(yi - mu, estimator)
+        k0 = max(0, int(np.round(k0_raw)))
+        se_k0 = max(0.0, se_k0)
+        truncated = k0 > max_k0  # only the final iteration's truncation matters
+        k0 = min(k0, max_k0)
+
+    if truncated:
+        warnings.warn(
+            f"The {estimator} estimate of k0 exceeded the {max_k0} studies that can be trimmed "
+            f"while still fitting the model and was truncated; the result is unreliable.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+
+    # Impute mirror images (about the trimmed centre) of the k0 largest effects, then flip back.
+    yi_fill_internal = 2.0 * mu - yi[k - k0 :]
+    vi_fill = vi[k - k0 :].copy()
+    yi_fill = -yi_fill_internal if side == "right" else yi_fill_internal
+
     if k0 > 0:
-        sort_asc = np.argsort(yi)
-        fill_src = sort_asc[k - k0 :]
-        yi_fill_internal = 2.0 * mu - yi[fill_src]
-        vi_fill = vi_orig[fill_src]
-    else:  # pragma: no cover
-        yi_fill_internal = np.empty(0, dtype=float)
-        vi_fill = np.empty(0, dtype=float)
-
-    # Undo negation: restore to original scale
-    if side == "right":
-        yi_fill = -yi_fill_internal
+        m_adj = _fit(np.concatenate([yi_orig, yi_fill]), np.concatenate([vi_orig, vi_fill]))
     else:
-        yi_fill = yi_fill_internal
-
-    # Adjusted pooling: original + imputed
-    if k0 > 0:
-        yi_adj = np.concatenate([yi_orig, yi_fill])
-        vi_adj = np.concatenate([vi_orig, vi_fill])
-    else:  # pragma: no cover
-        yi_adj = yi_orig
-        vi_adj = vi_orig
-
-    es_adj = EffectSizeResult(yi=yi_adj, vi=vi_adj, measure=es.measure)
-    m_adj = meta(
-        es_adj,
-        method=result.method,
-        conf_level=result.conf_level,
-        hartung_knapp=result.hartung_knapp,
-    )
+        m_adj = result
 
     return TrimFillResult(
         k0=k0,
+        se_k0=se_k0,
         side=side,
         estimator=estimator,
         adjusted=m_adj,
