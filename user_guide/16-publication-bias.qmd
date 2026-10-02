@@ -69,9 +69,11 @@ m.funnel(es, add_contours=False)
 
 ## Egger's test
 
-`egger_test()` regresses each study's standardized effect ($y_i / \text{se}_i$)
-on its precision ($1/\text{se}_i$) with weights $w_i = 1/v_i$. A non-zero
-intercept indicates asymmetry.
+`egger_test()` regresses the effects on their standard errors ($y_i = b_0 + b_1 \text{se}_i$)
+and tests whether the `bias` coefficient b₁ is zero. This is equivalent to the intercept of
+Egger's original regression of the standardized effect ($y_i / \text{se}_i$) on precision
+($1/\text{se}_i$). A non-zero b₁ indicates asymmetry. The default (`model="rma"`) allows for
+residual heterogeneity, as metafor's `regtest()` does; `model="lm"` gives the classic test.
 
 ```{python}
 eg = gd.egger_test(es)
@@ -102,7 +104,7 @@ substantial heterogeneity drives the imprecision, not missing studies.
 | Property | Egger's test | Begg's test |
 |---|---|---|
 | Method | Weighted linear regression | Kendall rank correlation |
-| Statistic | t-statistic on intercept | Kendall's τ |
+| Statistic | z (or t) on the bias coefficient | Kendall's τ |
 | Sensitivity to heterogeneity | Higher | Lower |
 | Power | Higher | Lower |
 | Recommended when | Continuous moderators available | Heterogeneity is high |
@@ -113,6 +115,6 @@ screening tools, not definitive evidence of bias.
 ## Accessing results numerically
 
 ```{python}
-print(f"Egger p = {eg.pval:.3f}, intercept = {eg.intercept:.3f}")
+print(f"Egger p = {eg.pval:.3f}, bias = {eg.bias:.3f}")
 print(f"Begg  p = {bg.pvalue:.3f}, tau = {bg.tau:.4f}")
 ```
