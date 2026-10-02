@@ -157,7 +157,7 @@ class TestEggerTest:
 
     def test_bcg_rma_reml_values(self) -> None:
         # dat.bcg, log RR, regtest(rma(yi, vi)) — mixed-effects model, REML, z-test.
-        # TODO(rparity): replace with values from tests/fixtures once the R harness exists.
+        # Matches metafor 5.2-1; full coverage of this case is in tests/test_rparity.py.
         eg = egger_test(_bcg())
         assert eg.stat == pytest.approx(-0.8033, abs=5e-4)
         assert eg.pval == pytest.approx(0.4218, abs=5e-4)
