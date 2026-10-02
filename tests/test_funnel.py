@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from scipy.stats import norm
 from scipy.stats import t as t_dist
 
 from glassdelta._effect_sizes import EffectSizeResult
@@ -19,6 +20,21 @@ K = 5
 YI6 = np.array([0.1, 0.3, 0.5, 0.2, 0.4, 0.6])
 VI6 = np.array([0.01, 0.02, 0.015, 0.025, 0.012, 0.018])
 K6 = 6
+
+
+# dat.bcg (Colditz et al., 1994), log risk ratios as computed by metafor::escalc("RR").
+_BCG_A = np.array([4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27], dtype=float)
+_BCG_N1 = np.array(
+    [123, 306, 231, 13598, 5069, 1541, 2545, 88391, 7499, 1716, 50634, 2498, 16913.0]
+)
+_BCG_C = np.array([11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29], dtype=float)
+_BCG_N2 = np.array([139, 303, 220, 12867, 5808, 1451, 629, 88391, 7277, 1665, 27338, 2341, 17854.0])
+BCG_YI = np.log((_BCG_A / _BCG_N1) / (_BCG_C / _BCG_N2))
+BCG_VI = 1 / _BCG_A - 1 / _BCG_N1 + 1 / _BCG_C - 1 / _BCG_N2
+
+
+def _bcg() -> EffectSizeResult:
+    return EffectSizeResult(yi=BCG_YI.copy(), vi=BCG_VI.copy(), measure="RR")
 
 
 def _es(measure: str = "SMD") -> EffectSizeResult:
@@ -46,53 +62,148 @@ class TestEggerTest:
     def test_k_stored(self) -> None:
         assert egger_test(_es()).k == K
 
-    def test_df_is_k_minus_2(self) -> None:
-        assert egger_test(_es()).df == K - 2
+    def test_default_is_rma_z_test(self) -> None:
+        eg = egger_test(_es())
+        assert eg.model == "rma"
+        assert eg.method == "REML"
+        assert eg.df is None
+        assert eg.stat_label == "z"
+
+    def test_lm_df_is_k_minus_2(self) -> None:
+        eg = egger_test(_es(), model="lm")
+        assert eg.df == K - 2
+        assert eg.stat_label == f"t({K - 2})"
 
     def test_k2_raises(self) -> None:
         es2 = EffectSizeResult(yi=np.array([0.1, 0.3]), vi=np.array([0.01, 0.02]), measure="SMD")
         with pytest.raises(ValueError, match="k ≥ 3"):
             egger_test(es2)
 
+    def test_bad_model_raises(self) -> None:
+        with pytest.raises(ValueError, match="model"):
+            egger_test(_es(), model="glm")
+
+    def test_unsupported_method_raises(self) -> None:
+        with pytest.raises(ValueError, match="Unsupported method"):
+            egger_test(_es(), method="SJ")
+
     def test_pval_in_range(self) -> None:
         eg = egger_test(_es())
         assert 0.0 <= eg.pval <= 1.0
 
-    def test_tval_matches_formula(self) -> None:
+    def test_stat_is_bias_over_se(self) -> None:
         eg = egger_test(_es())
-        assert eg.tval == pytest.approx(eg.intercept / eg.se, rel=1e-10)
+        assert eg.stat == pytest.approx(eg.bias / eg.se, rel=1e-10)
 
-    def test_pval_matches_t_distribution(self) -> None:
+    def test_rma_pval_matches_normal(self) -> None:
         eg = egger_test(_es())
-        expected = float(2.0 * t_dist.sf(abs(eg.tval), df=eg.df))
+        assert eg.pval == pytest.approx(float(2.0 * norm.sf(abs(eg.stat))), rel=1e-10)
+
+    def test_lm_pval_matches_t_distribution(self) -> None:
+        eg = egger_test(_es(), model="lm")
+        expected = float(2.0 * t_dist.sf(abs(eg.stat), df=eg.df))
         assert eg.pval == pytest.approx(expected, rel=1e-10)
 
-    def test_symmetric_data_intercept_near_zero(self) -> None:
-        # Symmetric, homogeneous data should yield intercept close to 0
+    def test_homogeneous_data_bias_zero(self) -> None:
+        # Identical effects carry no small-study signal: the bias coefficient is exactly 0.
         yi = np.full(8, 0.3)
         vi = np.array([0.01, 0.02, 0.015, 0.025, 0.012, 0.018, 0.022, 0.014])
         es = EffectSizeResult(yi=yi, vi=vi, measure="SMD")
-        eg = egger_test(es)
-        assert abs(eg.intercept) < 0.5
+        for model in ("rma", "lm"):
+            eg = egger_test(es, model=model)
+            assert eg.bias == pytest.approx(0.0, abs=1e-10)
+            assert eg.limit_estimate == pytest.approx(0.3, rel=1e-10)
 
-    def test_wls_coefficients_manually(self) -> None:
-        # Verify against manual WLS computation
-        yi = YI
-        sei = np.sqrt(VI)
-        vi = VI
-        wi = 1.0 / vi
-        X = np.column_stack([np.ones(K), sei])
-        XtW = X.T * wi
-        beta = np.linalg.solve(XtW @ X, XtW @ yi)
-        eg = egger_test(_es())
-        assert eg.intercept == pytest.approx(float(beta[0]), rel=1e-8)
-        assert eg.slope == pytest.approx(float(beta[1]), rel=1e-8)
+    def test_lm_matches_classic_egger_regression(self) -> None:
+        # Classic Egger (1997): OLS of y/se on 1/se; the *intercept* of that regression is the
+        # bias term, and its SE uses the residual variance.
+        sei = np.sqrt(BCG_VI)
+        z = BCG_YI / sei
+        X = np.column_stack([np.ones(len(z)), 1.0 / sei])
+        beta = np.linalg.solve(X.T @ X, X.T @ z)
+        resid = z - X @ beta
+        df = len(z) - 2
+        cov = (resid @ resid / df) * np.linalg.inv(X.T @ X)
+        eg = egger_test(_bcg(), model="lm")
+        assert eg.bias == pytest.approx(float(beta[0]), rel=1e-8)
+        assert eg.se == pytest.approx(float(np.sqrt(cov[0, 0])), rel=1e-8)
+        assert eg.limit_estimate == pytest.approx(float(beta[1]), rel=1e-8)
+        assert eg.df == df
+
+    def test_fe_has_same_coefficients_as_lm_but_unscaled_se(self) -> None:
+        eg_lm = egger_test(_bcg(), model="lm")
+        eg_fe = egger_test(_bcg(), method="FE")
+        assert eg_fe.bias == pytest.approx(eg_lm.bias, rel=1e-10)
+        assert eg_fe.tau2 == 0.0
+        assert eg_fe.df is None
+        assert eg_fe.se != pytest.approx(eg_lm.se, rel=1e-3)
+
+    def test_rma_reml_tau2_is_residual_reml(self) -> None:
+        # Brute-force REML for the model y ~ 1 + sei, evaluated on a fine grid.
+        sei = np.sqrt(BCG_VI)
+        X = np.column_stack([np.ones(len(sei)), sei])
+
+        def neg_reml(t: float) -> float:
+            w = 1.0 / (BCG_VI + t)
+            A = (X.T * w) @ X
+            b = np.linalg.solve(A, (X.T * w) @ BCG_YI)
+            r = BCG_YI - X @ b
+            return float(np.sum(np.log(BCG_VI + t)) + np.sum(w * r * r) + np.linalg.slogdet(A)[1])
+
+        grid = np.linspace(0.0, 1.0, 100_001)
+        t_grid = float(grid[np.argmin([neg_reml(t) for t in grid])])
+        eg = egger_test(_bcg())
+        assert eg.tau2 == pytest.approx(t_grid, abs=2e-5)
+
+    def test_bcg_rma_reml_values(self) -> None:
+        # dat.bcg, log RR, regtest(rma(yi, vi)) — mixed-effects model, REML, z-test.
+        # TODO(rparity): replace with values from tests/fixtures once the R harness exists.
+        eg = egger_test(_bcg())
+        assert eg.stat == pytest.approx(-0.8033, abs=5e-4)
+        assert eg.pval == pytest.approx(0.4218, abs=5e-4)
+        assert eg.limit_estimate == pytest.approx(-0.5104, abs=5e-4)
+
+    def test_hartung_knapp_uses_t_and_scales_se(self) -> None:
+        eg_z = egger_test(_bcg())
+        eg_t = egger_test(_bcg(), hartung_knapp=True)
+        assert eg_t.df == 11
+        assert eg_t.bias == pytest.approx(eg_z.bias, rel=1e-10)
+        assert eg_t.se != pytest.approx(eg_z.se, rel=1e-6)
+
+    def test_limit_ci_contains_estimate(self) -> None:
+        for kw in ({}, {"model": "lm"}, {"method": "DL"}, {"method": "PM"}, {"method": "ML"}):
+            eg = egger_test(_bcg(), **kw)
+            assert eg.limit_ci_low < eg.limit_estimate < eg.limit_ci_high
+
+    @pytest.mark.parametrize("method", ["DL", "REML", "ML", "PM"])
+    def test_homogeneous_data_tau2_zero(self, method: str) -> None:
+        yi = np.full(8, 0.3)
+        vi = np.array([0.01, 0.02, 0.015, 0.025, 0.012, 0.018, 0.022, 0.014])
+        es = EffectSizeResult(yi=yi, vi=vi, measure="SMD")
+        assert egger_test(es, method=method).tau2 == 0.0
+
+    def test_pm_tau2_solves_generalized_q(self) -> None:
+        # PM: residual generalized Q equals its expectation k - p at the estimate.
+        eg = egger_test(_bcg(), method="PM")
+        X = np.column_stack([np.ones(len(BCG_YI)), np.sqrt(BCG_VI)])
+        w = 1.0 / (BCG_VI + eg.tau2)
+        beta = np.linalg.solve((X.T * w) @ X, (X.T * w) @ BCG_YI)
+        q = float(np.sum(w * (BCG_YI - X @ beta) ** 2))
+        assert q == pytest.approx(len(BCG_YI) - 2, abs=1e-8)
+
+    def test_mixed_tau2_unsupported_method(self) -> None:
+        from glassdelta._models import _tau2_mixed
+
+        X = np.column_stack([np.ones(len(BCG_YI)), np.sqrt(BCG_VI)])
+        with pytest.raises(NotImplementedError, match="SJ"):
+            _tau2_mixed(BCG_YI, BCG_VI, X, "SJ")
 
     def test_repr_contains_key_info(self) -> None:
         eg = egger_test(_es())
         r = repr(eg)
         assert f"k={K}" in r
-        assert "intercept=" in r
+        assert "bias=" in r
+        assert "limit_estimate=" in r
         assert "p=" in r
 
     def test_accessible_from_top_level(self) -> None:

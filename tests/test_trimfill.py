@@ -128,8 +128,15 @@ class TestTrimFill:
             trimfill(_es(), _result(), side="middle")
 
     def test_unknown_estimator_raises(self) -> None:
-        with pytest.raises(ValueError):
-            trimfill(_es(), _result(), estimator="R0")
+        with pytest.raises(ValueError, match="estimator"):
+            trimfill(_es(), _result(), estimator="L1")
+
+    @pytest.mark.parametrize("estimator", ["L0", "R0", "Q0"])
+    def test_all_estimators_run(self, estimator: str) -> None:
+        r = trimfill(_es(), _result(), estimator=estimator)
+        assert r.estimator == estimator
+        assert len(r.filled_yi) == r.k0
+        assert r.se_k0 >= 0.0
 
     def test_k_less_than_3_raises(self) -> None:
         es2 = EffectSizeResult(yi=np.array([0.1, 0.3]), vi=np.array([0.01, 0.02]), measure="SMD")
@@ -181,6 +188,127 @@ class TestTrimFill:
         m = meta(es)
         r = trimfill(es, m)
         assert r.k0 < len(yi)
+
+
+# ── Numerical behaviour ───────────────────────────────────────────────────────
+
+# dat.bcg (Colditz et al., 1994), log risk ratios as computed by metafor::escalc("RR").
+_BCG_A = np.array([4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27], dtype=float)
+_BCG_N1 = np.array(
+    [123, 306, 231, 13598, 5069, 1541, 2545, 88391, 7499, 1716, 50634, 2498, 16913.0]
+)
+_BCG_C = np.array([11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29], dtype=float)
+_BCG_N2 = np.array([139, 303, 220, 12867, 5808, 1451, 629, 88391, 7277, 1665, 27338, 2341, 17854.0])
+
+
+def _bcg() -> EffectSizeResult:
+    yi = np.log((_BCG_A / _BCG_N1) / (_BCG_C / _BCG_N2))
+    vi = 1 / _BCG_A - 1 / _BCG_N1 + 1 / _BCG_C - 1 / _BCG_N2
+    return EffectSizeResult(yi=yi, vi=vi, measure="RR")
+
+
+SEL_YI = np.array(
+    [0.396, 0.198, 0.571, 0.221, 0.211, 0.576, 0.628, 1.19, 0.312, 0.054, 0.24, 0.188, 0.393]
+    + [0.509, 0.679]
+)
+SEL_SEI = np.array(
+    [0.185, 0.052, 0.42, 0.186, 0.175, 0.277, 0.498, 0.495, 0.147, 0.122, 0.07, 0.066, 0.282]
+    + [0.463, 0.333]
+)
+
+
+class TestTrimFillNumerics:
+    def test_l0_formula(self) -> None:
+        # Duval & Tweedie (2000): L0 = (4 S_r - k(k + 1)) / (2k - 1), with S_r the sum of the
+        # ranks of |y_i - mu| over studies with y_i > mu.
+        from glassdelta._models import _tf_estimate_k0
+
+        yc = np.array([-0.5, -0.2, 0.1, 0.3, 0.6, 0.9])  # ranks of |yc|: 4, 2, 1, 3, 5, 6
+        s_r = 1 + 3 + 5 + 6
+        k = 6
+        k0, se = _tf_estimate_k0(yc, "L0")
+        assert k0 == pytest.approx((4 * s_r - k * (k + 1)) / (2 * k - 1))
+        assert se > 0.0
+
+    def test_r0_formula(self) -> None:
+        # R0 = gamma* - 1, where gamma* is the length of the rightmost run of positive ranks.
+        from glassdelta._models import _tf_estimate_k0
+
+        yc = np.array([-0.5, -0.2, 0.1, 0.3, 0.6, 0.9])  # largest negative rank is 4
+        k0, se = _tf_estimate_k0(yc, "R0")
+        assert k0 == pytest.approx((6 - 4) - 1)
+        assert se == pytest.approx(np.sqrt(2 * 1 + 2))
+
+    @pytest.mark.parametrize("estimator", ["L0", "R0", "Q0"])
+    @pytest.mark.parametrize("side", ["left", "right"])
+    def test_perfectly_symmetric_data_k0_zero(self, estimator: str, side: str) -> None:
+        yi = np.array([-0.3, -0.2, -0.1, 0.0, 0.1, 0.2, 0.3])
+        es = EffectSizeResult(yi=yi, vi=np.full(7, 0.02), measure="SMD")
+        r = trimfill(es, meta(es, method="FE"), side=side, estimator=estimator)
+        assert r.k0 == 0
+        assert len(r.filled_yi) == 0
+        assert r.adjusted.estimate == pytest.approx(r.original.estimate)
+
+    def test_missing_left_tail_is_detected(self) -> None:
+        # Simulated funnel (true effect 0.2) in which imprecise studies with z <= 1 were
+        # suppressed, leaving the lower-left of the funnel empty.
+        es = EffectSizeResult(yi=SEL_YI.copy(), vi=SEL_SEI**2, measure="SMD")
+        m = meta(es, method="REML")
+        expected = {"L0": 6, "R0": 7}
+        for estimator, k0 in expected.items():
+            r = trimfill(es, m, side="left", estimator=estimator)
+            assert r.k0 == k0
+            assert r.adjusted.estimate < r.original.estimate
+            assert np.all(r.filled_yi < r.original.estimate)
+            assert r.adjusted.k == len(SEL_YI) + k0
+
+    def test_truncated_k0_warns(self) -> None:
+        # Q0 overshoots on these data and hits the k - 2 limit for a random-effects model.
+        es = EffectSizeResult(yi=SEL_YI.copy(), vi=SEL_SEI**2, measure="SMD")
+        with pytest.warns(RuntimeWarning, match="truncated"):
+            r = trimfill(es, meta(es, method="REML"), estimator="Q0")
+        assert r.k0 == len(SEL_YI) - 2
+
+    def test_filled_studies_mirror_largest_effects(self) -> None:
+        order = np.argsort(SEL_YI)
+        yi, vi = SEL_YI[order], SEL_SEI[order] ** 2
+        es = EffectSizeResult(yi=SEL_YI.copy(), vi=SEL_SEI**2, measure="SMD")
+        r = trimfill(es, meta(es, method="FE"), side="left")
+        k0 = r.k0
+        assert k0 > 0
+        # Mirror images about the estimate from the trimmed data (largest k0 effects removed).
+        mu_trim = meta(
+            EffectSizeResult(yi=yi[: len(yi) - k0], vi=vi[: len(yi) - k0], measure="SMD"),
+            method="FE",
+        ).estimate
+        np.testing.assert_allclose(r.filled_yi, 2 * mu_trim - yi[-k0:])
+        np.testing.assert_allclose(r.filled_vi, vi[-k0:])
+
+    def test_side_right_is_mirror_of_side_left(self) -> None:
+        es = EffectSizeResult(yi=SEL_YI.copy(), vi=SEL_SEI**2, measure="SMD")
+        es_neg = EffectSizeResult(yi=-SEL_YI, vi=SEL_SEI**2, measure="SMD")
+        left = trimfill(es, meta(es, method="REML"), side="left")
+        right = trimfill(es_neg, meta(es_neg, method="REML"), side="right")
+        assert left.k0 > 0
+        assert right.k0 == left.k0
+        np.testing.assert_allclose(right.filled_yi, -left.filled_yi)
+        assert right.adjusted.estimate == pytest.approx(-left.adjusted.estimate)
+
+    def test_bcg_reml(self) -> None:
+        # dat.bcg, log RR, REML. metafor's default side for these data is "right" (the
+        # Egger-type slope on sqrt(vi) is negative).
+        # TODO(rparity): replace with values from tests/fixtures once the R harness exists.
+        es = _bcg()
+        m = meta(es, method="REML")
+        assert trimfill(es, m, side="left").k0 == 0
+        right = trimfill(es, m, side="right")
+        assert right.k0 == 1
+        assert right.adjusted.estimate == pytest.approx(-0.6571, abs=5e-4)
+
+    def test_maxiter_exceeded_raises(self) -> None:
+        es = EffectSizeResult(yi=SEL_YI.copy(), vi=SEL_SEI**2, measure="SMD")
+        with pytest.raises(RuntimeError, match="did not converge"):
+            trimfill(es, meta(es, method="FE"), maxiter=1)
 
 
 # ── TrimFillResult repr ───────────────────────────────────────────────────────
