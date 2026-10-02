@@ -2739,7 +2739,13 @@ def _tf_estimate_k0(yi_c: NDArray[_F64], estimator: str) -> tuple[float, float]:
     if estimator == "L0":
         k0 = (4.0 * s_r - k * (k + 1)) / (2 * k - 1)
     else:  # Q0
-        k0 = k - 0.5 - float(np.sqrt(max(0.0, 2.0 * k**2 - 4.0 * s_r + 0.25)))
+        disc = 2.0 * k**2 - 4.0 * s_r + 0.25
+        if disc < 0.0:
+            raise RuntimeError(
+                "The Q0 estimator of k0 is undefined for these data (negative discriminant); "
+                "use estimator='L0' or 'R0'."
+            )
+        k0 = k - 0.5 - float(np.sqrt(disc))
     var_sr = (
         k * (k + 1) * (2 * k + 1)
         + 10 * k0**3
@@ -2749,7 +2755,9 @@ def _tf_estimate_k0(yi_c: NDArray[_F64], estimator: str) -> tuple[float, float]:
         - 18 * k * k0
         + 6 * k**2 * k0
     ) / 24.0
-    var_sr = max(0.0, var_sr)
+    if var_sr < 0.0:
+        # The variance approximation can go negative; the SE is then undefined (as in metafor).
+        return k0, float("nan")
     if estimator == "L0":
         se = 4.0 * np.sqrt(var_sr) / (2 * k - 1)
     else:
@@ -2766,7 +2774,8 @@ class TrimFillResult:
     k0 : int
         Estimated number of missing studies.
     se_k0 : float
-        Standard error of the k0 estimate (Duval & Tweedie, 2000a).
+        Standard error of the k0 estimate (Duval & Tweedie, 2000a). `nan` when the variance
+        approximation is negative.
     side : str
         Side on which studies are assumed missing (`"left"` or `"right"`).
     estimator : str
@@ -2967,11 +2976,10 @@ def trimfill(
         mu = _fit(yi[: k - k0], vi[: k - k0]).estimate
         k0_raw, se_k0 = _tf_estimate_k0(yi - mu, estimator)
         k0 = max(0, int(np.round(k0_raw)))
-        se_k0 = max(0.0, se_k0)
         truncated = k0 > max_k0  # only the final iteration's truncation matters
         k0 = min(k0, max_k0)
 
-    if truncated:
+    if truncated:  # pragma: no cover - defensive; only Q0 can approach k
         warnings.warn(
             f"The {estimator} estimate of k0 exceeded the {max_k0} studies that can be trimmed "
             f"while still fitting the model and was truncated; the result is unreliable.",
