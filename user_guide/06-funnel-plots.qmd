@@ -99,12 +99,20 @@ m.funnel(es, width=400)
 
 ## Egger's test
 
-`egger_test()` fits the weighted linear regression
+`egger_test()` regresses the effects on their standard errors,
 
-$$y_i = b_0 + b_1 \cdot se_i + \varepsilon_i, \quad w_i = 1/v_i$$
+$$y_i = b_0 + b_1 \cdot se_i + \varepsilon_i,$$
 
-and tests H₀: b₀ = 0. A non-zero intercept indicates asymmetry. The test
-requires k ≥ 3 studies.
+and tests H₀: b₁ = 0. A non-zero `bias` coefficient b₁ indicates asymmetry: smaller (less
+precise) studies report systematically different effects. b₁ is the same quantity as the
+intercept in Egger's original regression of $y_i / se_i$ on $1 / se_i$. The intercept b₀ is
+the *limit estimate*, the expected effect for a study with $se_i \to 0$. The test requires
+k ≥ 3 studies.
+
+By default (`model="rma"`) the regression is a mixed-effects meta-regression with weights
+$1 / (v_i + \tau^2)$ and a z-test, matching `regtest()` in metafor. `model="lm"` gives the
+classic Egger et al. (1997) test: weights $1 / v_i$, a multiplicative residual variance, and a
+t-test on k − 2 degrees of freedom.
 
 ```{python}
 eg = gd.egger_test(es)
@@ -114,9 +122,16 @@ eg
 The result object exposes:
 
 ```{python}
-print(f"Intercept:  {eg.intercept:.4f}  (SE {eg.se:.4f})")
-print(f"t({eg.df})  =  {eg.tval:.3f}")
-print(f"p-value:    {eg.pval:.3f}")
+print(f"Bias:            {eg.bias:.4f}  (SE {eg.se:.4f})")
+print(f"{eg.stat_label} =  {eg.stat:.3f}")
+print(f"p-value:         {eg.pval:.3f}")
+print(f"Limit estimate:  {eg.limit_estimate:.4f}")
+```
+
+The classic version:
+
+```{python}
+gd.egger_test(es, model="lm")
 ```
 
 A significant p-value (typically < 0.1, given the low power with few studies)
