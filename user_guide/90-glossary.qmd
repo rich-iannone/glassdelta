@@ -50,14 +50,15 @@ A moment estimator of τ²: $\max(0,\,(Q - (k-1)) / c)$, where $c = \sum w_i - \
 Fast and closed-form but can be biased downward when k is small.
 
 **Egger's test**
-A weighted linear regression of each study's effect size on its standard error ($w_i = 1/v_i$),
-testing whether the intercept is zero. A non-zero intercept indicates funnel-plot asymmetry.
+A weighted regression of each study's effect size on its standard error, testing whether the
+coefficient on the standard error (the bias term) is zero. A non-zero bias term indicates
+funnel-plot asymmetry. The default is a mixed-effects version, as in metafor's `regtest()`.
 Low power when k < 10; inflated Type I error in the presence of heterogeneity. Implemented by
 `egger_test()`.
 
 **EggerResult**
-The return type of `egger_test()`. Holds the intercept, slope, standard error, t-statistic,
-p-value, degrees of freedom, and study count.
+The return type of `egger_test()`. Holds the bias coefficient and its standard error, the test
+statistic and p-value, the limit estimate with its confidence interval, and the model settings.
 
 **Empirical Bayes (EB)**
 A τ² estimator that finds the fixed point of the DL-like shrinkage function $g(\tau^2)$. GlassDelta
