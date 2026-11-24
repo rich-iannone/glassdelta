@@ -83,8 +83,8 @@ GlassDelta implements six random-effects τ² estimators:
 | `"REML"` | Restricted maximum likelihood (default). Better finite-sample properties than ML. |
 | `"ML"` | Maximum likelihood. Biased downward relative to REML. Useful for LRT comparisons. |
 | `"PM"` | Paule-Mandel generalized Q-statistic (1982). Finds τ² so that Q\* equals its expectation k−1. |
-| `"EB"` | Empirical Bayes (Morris 1983). Fixed-point equation solved via root-finding. |
-| `"SJ"` | Sidik-Jonkman iterative estimator (2005). Good behavior when τ² is large relative to vi. |
+| `"EB"` | Empirical Bayes (Morris 1983). Its estimating equation has the same root as Paule-Mandel's, so it returns the PM estimate (as in metafor). |
+| `"SJ"` | Sidik-Jonkman (2005). One step from the sample variance of the effects. Always positive; good behavior when τ² is large relative to vi. |
 
 ```{python}
 for method in ("DL", "REML", "ML", "PM", "EB", "SJ"):
