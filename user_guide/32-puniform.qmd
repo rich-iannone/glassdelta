@@ -2,40 +2,33 @@
 title: "p-uniform"
 ---
 
-```{python}
-#| echo: false
-import warnings
-warnings.filterwarnings("ignore")
-import pandas as pd
-
-bcg = pd.DataFrame({
-    "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
-    "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
-    "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
-    "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
-})
-```
-
 ## The p-uniform approach
 
-p-uniform (van Aert, Wicherts & van Assen, 2014) corrects for publication bias by
-exploiting the distribution of p-values from statistically significant studies.
-The key insight: if only significant studies are published, the p-values of those
-studies should be *uniformly distributed on (0, 1)* under the true pooled effect μ.
-p-uniform finds the μ for which this holds, providing a bias-corrected estimate.
+p-uniform (van Assen, van Aert & Wicherts, 2015) corrects for publication bias
+using only the statistically significant studies. Suppose that only significant
+studies get published, and that all studies share one true effect δ. Take a
+significant study's p-value and divide it by the significance threshold. Under
+the true δ, this *conditional p-value* q_i(δ) is uniformly distributed on (0, 1).
+p-uniform estimates δ as the value at which the conditional p-values look most
+uniform.
+
+The implementation follows `puniform()` in the R package puniform and matches it
+numerically.
 
 ## Assumptions
 
-1. **Selection on significance** — studies are published only when their one-sided
-   z-score exceeds the critical value at `alpha` (default 0.05).
-2. **Positive effects only** — the current implementation uses studies with
-   z_i = y_i / √v_i > z_{α/2}.
-3. **At least two significant studies** are required.
-
-When publication bias is severe the corrected estimate will be smaller (or even
-negative) compared to the naive pooled estimate.
+1. **Selection on significance.** Significant studies on one side are published,
+   and how significant they are doesn't matter. A study counts as significant if
+   its one-sided p-value is below `alpha / 2` (two-sided `alpha`, default 0.05).
+2. **One true effect.** p-uniform is a fixed-effect method. With substantial
+   heterogeneity its estimate can be badly biased, usually upward.
+3. **At least one significant study** on the chosen side; with only a few, the
+   CI is very wide.
 
 ## Fitting with `puniform()`
+
+The BCG tuberculosis vaccine trials serve as an example. The vaccine lowers the
+risk of tuberculosis, so the log odds ratios of interest are negative:
 
 ```{python}
 import pandas as pd
@@ -55,48 +48,99 @@ pu
 
 The output shows:
 
-- **unadjusted** — the naive REML pooled estimate
-- **adjusted** — the p-uniform bias-corrected estimate with CI
-- **bias test** — p-value for H₀: no publication bias (uniform q_i at μ = 0)
+- **unadjusted**: the pooled estimate of the `MetaResult`.
+- **fixed effect**: the fixed-effect estimate from all studies, which the bias
+  test uses.
+- **adjusted**: the p-uniform estimate, with its CI, from the `k_sig`
+  significant studies.
+- **effect test**: a test of whether the true effect is 0.
+- **bias test**: a test for publication bias.
 
 `puniform()` can also be called as a method on `MetaResult`:
 
 ```{python}
-pu2 = m.puniform(es)
-pu2
+m.puniform(es)
 ```
 
-## The publication-bias test
+## The direction of selection
 
-The L-statistic at μ = 0 tests whether the conditional p-values of significant
-studies are consistent with no selection bias. The standardised statistic is:
+p-uniform needs to know on which side significant studies are taken to be
+selected. Set it with `side`:
 
-```
-L₀ = Σ Φ⁻¹(q_i(0)) / √k_sig
-```
+- `"right"`: significant positive effects are selected.
+- `"left"`: significant negative effects are selected.
 
-Under H₀ this is approximately standard normal. A large positive L₀ indicates that
-p-values are concentrated near the significance threshold — a signature of bias.
+The R package requires `side`. In glassdelta, by default, it follows the sign of
+the unadjusted estimate, so the BCG example above used `"left"`. Set it
+explicitly when the expected direction is known in advance:
 
 ```{python}
-print(f"p-value for bias test: {pu.p_bias:.4f}")
-print(f"Significant studies used: {pu.k_sig} of {pu.k}")
+pu = gd.puniform(es, m, side="left")
+print(f"Side: {pu.side}; significant studies used: {pu.k_sig} of {pu.k}")
 ```
+
+## Estimators
+
+`method` sets how uniformity is measured:
+
+- `"P"` (the default, as in puniform) sets the sum of the conditional p-values
+  to its expectation, k/2. The CI comes from the Irwin–Hall distribution of a
+  sum of uniforms.
+- `"LNP"` and `"LN1MINP"` use the sums of −log q_i and −log(1 − q_i), which are
+  gamma distributed.
+- `"ML"` maximizes the likelihood of the significant studies, each a normal
+  truncated at the significance threshold. The CI and both tests are
+  likelihood-ratio based.
+
+```{python}
+rows = []
+for method in ["P", "LNP", "LN1MINP", "ML"]:
+    r = gd.puniform(es, m, method=method)
+    rows.append({"method": method, "estimate": r.estimate, "ci_low": r.ci_low,
+                 "ci_high": r.ci_high, "p_effect": r.p_effect, "p_bias": r.p_bias})
+pd.DataFrame(rows)
+```
+
+The estimators differ a lot here. The BCG trials are very heterogeneous, which
+violates p-uniform's fixed-effect assumption, so the results should not be taken
+at face value.
+
+## The tests
+
+The **effect test** evaluates the statistic at δ = 0: if the true effect were
+0, the conditional p-values there would be uniform. Its p-value is
+`pu.p_effect`.
+
+The **publication-bias test** evaluates the statistic at the fixed-effect
+estimate of all studies. If selection has inflated that estimate, the
+conditional p-values at it are too large, as studies cluster just past the
+threshold. Its one-sided p-value is `pu.p_bias`:
+
+```{python}
+pu = gd.puniform(es, m)
+print(f"Effect test: L = {pu.effect_stat:.4f}, p = {pu.p_effect:.4f}")
+print(f"Bias test:   L = {pu.bias_stat:.4f}, p = {pu.p_bias:.4f}")
+```
+
+For `method="ML"` the two tests are likelihood-ratio tests, and so two-sided.
+Compare the estimate with `pu.fe_estimate` to see in which direction the
+fixed-effect estimate is off.
 
 ## Comparing with other bias corrections
 
-It is good practice to triangulate across multiple methods. Here we compare the
-p-uniform estimate with trim-and-fill and the Vevea-Hedges selection model:
+It is good practice to triangulate across several methods. Here we compare the
+p-uniform estimate with trim-and-fill and the step-function selection model:
 
 ```{python}
 tf = gd.trimfill(es, m)
 sm = gd.selection_model(es, m, alternative="less")
+adj = tf.adjusted
 
 print(f"Unadjusted (REML) : {m.estimate:.4f}")
 print(f"p-uniform         : {pu.estimate:.4f}  95% CI [{pu.ci_low:.4f}, {pu.ci_high:.4f}]")
-print(f"Trim-and-fill     : {tf.estimate:.4f}  95% CI [{tf.ci_low:.4f}, {tf.ci_high:.4f}]")
+print(f"Trim-and-fill     : {adj.estimate:.4f}  95% CI [{adj.ci_low:.4f}, {adj.ci_high:.4f}]")
 print(f"Selection model   : {sm.estimate:.4f}  95% CI [{sm.ci_low:.4f}, {sm.ci_high:.4f}]")
 ```
 
-Convergence across methods strengthens the conclusion; divergence signals that
-assumptions differ in important ways and warrants closer inspection.
+When the methods agree, the conclusion is stronger. When they diverge, their
+assumptions differ in ways that matter, and that calls for a closer look.
