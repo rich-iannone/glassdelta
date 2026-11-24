@@ -892,12 +892,10 @@ def funnel_plot(
 
     k = es.k
     if k >= 3:
-        from glassdelta._models import _METHODS_FE, _MIXED_TAU2_METHODS, begg_test, egger_test
+        from glassdelta._models import begg_test, egger_test
 
-        # Use the fitted model's settings, as metafor's `regtest(res)` does; τ² estimators
-        # without a mixed-effects implementation fall back to REML.
-        eg_method = result.method if result.method in _METHODS_FE | _MIXED_TAU2_METHODS else "REML"
-        eg = egger_test(es, method=eg_method, hartung_knapp=result.hartung_knapp)
+        # Use the fitted model's settings, as metafor's `regtest(res)` does.
+        eg = egger_test(es, method=result.method, hartung_knapp=result.hartung_knapp)
         bg = begg_test(es)
         footer = (
             f"Egger: bias = {eg.bias:.4f} (SE {eg.se:.4f}), "
