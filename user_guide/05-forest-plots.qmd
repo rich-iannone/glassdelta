@@ -80,8 +80,8 @@ m.forest(es, back_transform=False)
 On the log scale the null line moves to 0 and the x-axis label changes to "Log Odds Ratio".
 
 For measures that are already on a natural scale (`SMD`, `MD`, `COR`), `back_transform` defaults to
-`False` and has no effect even when set to `True`. For SMD there is no log transformation to undo,
-and for COR you would apply `np.tanh` manually.
+`False` and has no effect even when set to `True`, because there is no transformation to undo.
+Fisher's z (`ZCOR`) is back-transformed to a correlation with `tanh`.
 
 ## Custom x-axis label
 
