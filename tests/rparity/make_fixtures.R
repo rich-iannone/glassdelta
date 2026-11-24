@@ -388,6 +388,144 @@ for (rc in rve_cases) {
 
 write_fixture("rve")
 
+# ── Fail-safe N: fsn() ───────────────────────────────────────────────────────
+#
+# Closed form. Datasets: bcg_or above, those in metafor_data.csv, and `null` below (not
+# significant, so Rosenthal's and Rosenberg's N are 0). Orwin's default target est/2 always gives
+# N = k up to rounding error, which checks the near-integer rounding. The other Orwin cases pass
+# `target_in` explicitly: 0.3 times the unweighted mean (weighted = FALSE), -0.37 times the
+# weighted mean (opposite sign, which fsn() flips) and twice the weighted mean (beyond it, N = 0).
+
+add("meta", metafor_version = as.character(packageVersion("metafor")))
+
+fsn_null <- data.frame(yi = c(0.12, -0.20, 0.05, -0.08, 0.15, 0.02),
+                       vi = c(0.04, 0.05, 0.03, 0.06, 0.04, 0.05))
+fsn_data <- c(list(bcg_or = datasets$bcg_or), all_data, list(null = fsn_null))
+for (d in names(fsn_data)) {
+  dat <- fsn_data[[d]]
+  for (a in c(0.05, 0.01)) {
+    f <- fsn(dat$yi, dat$vi, type = "Rosenthal", alpha = a)
+    add(paste("fsn_rosenthal", d, a, sep = "|"), fsnum = f$fsnum, pval = f$pval)
+    f <- fsn(dat$yi, dat$vi, type = "Rosenberg", alpha = a)
+    add(paste("fsn_rosenberg", d, a, sep = "|"), fsnum = f$fsnum, pval = f$pval, est = f$est)
+  }
+  f <- fsn(dat$yi, dat$vi, type = "Orwin")
+  add(paste("fsn_orwin", d, "default", sep = "|"), fsnum = f$fsnum, est = f$est, target = f$target)
+  est <- f$est
+  t_in <- 0.3 * mean(dat$yi)
+  f <- fsn(dat$yi, dat$vi, type = "Orwin", target = t_in, weighted = FALSE)
+  add(paste("fsn_orwin", d, "unweighted", sep = "|"),
+      target_in = t_in, fsnum = f$fsnum, est = f$est, target = f$target)
+  for (nm in c("flipped", "beyond")) {
+    t_in <- if (nm == "flipped") -0.37 * est else 2 * est
+    f <- fsn(dat$yi, dat$vi, type = "Orwin", target = t_in)
+    add(paste("fsn_orwin", d, nm, sep = "|"),
+        target_in = t_in, fsnum = f$fsnum, est = f$est, target = f$target)
+  }
+}
+write_fixture("fsn")
+
+# ── Equivalence (TOST) ───────────────────────────────────────────────────────
+#
+# metafor has no TOST function, so the reference is rma() itself. The (1 − 2α) CI is rma()'s CI
+# at level 100(1 − 2α). The one-sided p-values come from the z or t(k − 1) statistic, and are
+# checked against rma()'s own test of the shifted data yi − bound. The bounds are est − 2.5·se
+# and est + 3·se ("inside"), or est − 1.2·se and est + 4·se ("outside"), to 3 significant digits.
+# meta() ignores Hartung-Knapp for FE (metafor does not), so FE is only fitted with test = "z".
+
+add("meta", metafor_version = as.character(packageVersion("metafor")))
+
+one_sided <- function(fit, greater) {  # one-sided p-value of rma()'s test of θ = 0
+  p <- fit$pval / 2
+  if ((fit$zval > 0) == greater) p else 1 - p
+}
+
+equiv_data <- c(list(bcg_or = datasets$bcg_or), all_data)
+for (d in names(equiv_data)) {
+  dat <- equiv_data[[d]]
+  ctl <- tight_for(dat)
+  for (meth in c("FE", "DL", "REML")) {
+    for (test in c("z", "knha")) {
+      if (meth == "FE" && test == "knha") next
+      for (a in c(0.05, 0.025)) {
+        fit <- suppressWarnings(rma(yi, vi, data = dat, method = meth, test = test,
+                                    level = 100 * (1 - 2 * a), control = ctl))
+        est <- c(fit$beta)
+        df <- if (test == "knha") fit$ddf else Inf
+        for (b in c("inside", "outside")) {
+          mult <- if (b == "inside") c(2.5, 3) else c(1.2, 4)
+          lower <- signif(est - mult[1] * fit$se, 3)
+          upper <- signif(est + mult[2] * fit$se, 3)
+          stat_lo <- (est - lower) / fit$se
+          stat_hi <- (est - upper) / fit$se
+          p_lo <- pt(stat_lo, df, lower.tail = FALSE)
+          p_hi <- pt(stat_hi, df)
+          f_lo <- suppressWarnings(rma(yi - lower, vi, data = dat, method = meth, test = test,
+                                       control = ctl))
+          f_hi <- suppressWarnings(rma(yi - upper, vi, data = dat, method = meth, test = test,
+                                       control = ctl))
+          stopifnot(isTRUE(all.equal(p_lo, one_sided(f_lo, TRUE), tolerance = 1e-6)),
+                    isTRUE(all.equal(p_hi, one_sided(f_hi, FALSE), tolerance = 1e-6)))
+          add(paste("equiv", d, meth, test, a, b, sep = "|"),
+              lower = lower, upper = upper, est = est, se = fit$se, df = df,
+              stat_lo = stat_lo, stat_hi = stat_hi, p_lo = p_lo, p_hi = p_hi,
+              ci_lb = fit$ci.lb, ci_ub = fit$ci.ub,
+              equivalent = as.integer(max(p_lo, p_hi) < a))
+        }
+      }
+    }
+  }
+}
+write_fixture("equiv")
+
+# ── Profile-likelihood CI for μ ──────────────────────────────────────────────
+#
+# metafor has no profile-likelihood CI for μ (and rma() can't fit a model without an intercept),
+# so this is an independent implementation of Hardy & Thompson (1996). At each fixed μ, the ML
+# log-likelihood is maximized over τ² ∈ [0, max (yᵢ − μ)²] (a grid uniform in τ, then optimize()).
+# The CI is where that profile drops by qchisq(level, 1) / 2 from its maximum, found by uniroot().
+# The maximum is anchored at rma(method = "ML"): its estimate is the maximizer, and the profile
+# there must equal its logLik(). FE cases are rma(method = "FE"), whose profile is the Wald CI.
+
+add("meta", metafor_version = as.character(packageVersion("metafor")))
+
+ml_ll <- function(tau2, yi, vi, mu) -0.5 * sum(log(2 * pi * (vi + tau2)) + (yi - mu)^2 / (vi + tau2))
+prof_ll <- function(mu, yi, vi) {
+  r2max <- max((yi - mu)^2)
+  grid <- r2max * seq(0, 1, length.out = 101)^2
+  vals <- vapply(grid, ml_ll, numeric(1), yi = yi, vi = vi, mu = mu)
+  i <- which.max(vals)
+  if (r2max == 0) return(vals[i])
+  opt <- optimize(ml_ll, grid[c(max(1, i - 1), min(101, i + 1))], yi = yi, vi = vi, mu = mu,
+                  maximum = TRUE, tol = 1e-14 * r2max)
+  max(opt$objective, vals[i])
+}
+prof_root <- function(f, est, dir, step) {
+  h <- step
+  while (f(est + dir * h) >= 0) h <- 2 * h
+  uniroot(f, sort(c(est, est + dir * h)), tol = 1e-13 * step, maxiter = 1000)$root
+}
+
+for (d in names(equiv_data)) {
+  dat <- equiv_data[[d]]
+  ctl <- tight_for(dat)
+  fit <- suppressWarnings(rma(yi, vi, data = dat, method = "ML", control = ctl))
+  est <- c(fit$beta)
+  llmax <- prof_ll(est, dat$yi, dat$vi)
+  stopifnot(isTRUE(all.equal(llmax, c(logLik(fit)), tolerance = 1e-10)))
+  for (lev in c(0.95, 0.90)) {
+    f <- function(mu) prof_ll(mu, dat$yi, dat$vi) - (llmax - qchisq(lev, 1) / 2)
+    z <- qnorm(1 - (1 - lev) / 2)
+    add(paste("profile", d, lev, sep = "|"),
+        est = est, se = fit$se, tau2 = fit$tau2, ll = llmax,
+        ci_lb = prof_root(f, est, -1, z * fit$se), ci_ub = prof_root(f, est, 1, z * fit$se),
+        wald_lb = est - z * fit$se, wald_ub = est + z * fit$se)
+    fe <- rma(yi, vi, data = dat, method = "FE", level = 100 * lev)
+    add(paste("profile_fe", d, lev, sep = "|"), est = c(fe$beta), ci_lb = fe$ci.lb, ci_ub = fe$ci.ub)
+  }
+}
+write_fixture("profile")
+
 # ── Effect sizes: escalc() ───────────────────────────────────────────────────
 #
 # One row per study, in tests/fixtures/metafor_es.csv: `case` (glassdelta measure|dataset),
