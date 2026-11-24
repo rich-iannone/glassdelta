@@ -82,16 +82,23 @@ sample sizes are large.
 
 ### Back-transform caveat
 
-The back-transform `sin(y / 2)^2` is an approximation that recovers the true proportion exactly
+The back-transform `sin(y)^2` is an approximation that recovers the true proportion exactly
 only as n → ∞. For small samples the pooled estimate on the PFT scale is more reliable than its
 back-transformed value; report the back-transformed result as an approximate proportion.
+(metafor's `transf.ipft.hm()` refines the back-transform with the harmonic mean of the sample
+sizes; GlassDelta's tables and plots use the simple `sin(y)^2`.)
 
 ### Formula
 
-$$y_i = \arcsin\!\sqrt{\frac{x_i}{n_i + 1}} + \arcsin\!\sqrt{\frac{x_i + 1}{n_i + 1}},
-  \qquad v_i = \frac{1}{n_i + 0.5}$$
+GlassDelta uses metafor's scale, which halves the sum of the two arcsines so that $y_i$ is on the
+same scale as $\arcsin\sqrt{p}$:
 
-Back-transform: $\hat{p} = \sin(y / 2)^2$.
+$$y_i = \frac{1}{2}\left(\arcsin\!\sqrt{\frac{x_i}{n_i + 1}}
+  + \arcsin\!\sqrt{\frac{x_i + 1}{n_i + 1}}\right),
+  \qquad v_i = \frac{1}{4 n_i + 2}$$
+
+Back-transform: $\hat{p} = \sin(y)^2$. The transform is defined at $x_i = 0$ and $x_i = n_i$, so no
+continuity correction is applied.
 
 ### Example: pooling prevalence estimates
 
@@ -113,16 +120,16 @@ print(es)
 import numpy as np
 
 for label, yi, vi in zip(es.labels, es.yi, es.vi):
-    p_hat = np.sin(yi / 2.0) ** 2
+    p_hat = np.sin(yi) ** 2
     print(f"{label}: FT = {yi:.3f}, approx proportion = {p_hat:.3f}, SE = {np.sqrt(vi):.3f}")
 ```
 
 Pool the PFT estimates with a random-effects model and back-transform the pooled result:
 
 ```{python}
-meta = gd.pool(es, method="REML")
-pooled_ft = meta.estimate
-pooled_p = float(np.sin(pooled_ft / 2.0) ** 2)
+m = gd.meta(es, method="REML")
+pooled_ft = m.estimate
+pooled_p = float(np.sin(pooled_ft) ** 2)
 print(f"Pooled proportion (approx): {pooled_p:.3f}")
-print(f"95% CI: [{np.sin(meta.ci_low / 2.0)**2:.3f}, {np.sin(meta.ci_high / 2.0)**2:.3f}]")
+print(f"95% CI: [{np.sin(m.ci_low)**2:.3f}, {np.sin(m.ci_high)**2:.3f}]")
 ```
