@@ -63,6 +63,9 @@ $$
 \hat v_i = \frac{x_i (n_i - x_i)}{n_i^3}
 $$
 
+The variance is zero when $x_i$ is 0 or $n_i$, so for those studies 0.5 is added to both the
+events and the non-events, as in metafor. Pass `cc=None` to keep the uncorrected proportion.
+
 ```{python}
 prev = pd.DataFrame({
     "x": [120, 200, 85, 310, 50],
@@ -93,7 +96,8 @@ $$
 \hat v_i = \frac{1}{x_{1i}}
 $$
 
-To compare two groups use `IRR` (log incidence rate ratio) instead.
+A zero count gets 0.5 added, which keeps the log rate finite. This is metafor's `"IRLN"`
+measure. To compare two groups use `IRR` (log incidence rate ratio) instead.
 
 ```{python}
 rates = pd.DataFrame({
