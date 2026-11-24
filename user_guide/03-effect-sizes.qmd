@@ -22,7 +22,7 @@ import glassdelta as gd
 
 ## Choosing a measure
 
-The `measure` argument selects the effect-size type. GlassDelta supports seven measures:
+The `measure` argument selects the effect-size type. The most common measures are:
 
 | Code | Measure | Input columns |
 |---|---|---|
@@ -30,19 +30,27 @@ The `measure` argument selects the effect-size type. GlassDelta supports seven m
 | `"MD"` | Raw (unstandardized) mean difference | `m1, sd1, n1, m2, sd2, n2` |
 | `"OR"` | Log odds ratio (2×2 table) | `ai, bi, ci, di` |
 | `"RR"` | Log risk ratio (2×2 table) | `ai, bi, ci, di` |
-| `"COR"` | Fisher's z-transformed correlation | `ri, ni` |
+| `"COR"` | Raw correlation coefficient | `ri, ni` |
+| `"ZCOR"` | Fisher's z-transformed correlation | `ri, ni` |
 | `"PLO"` | Logit-transformed proportion | `xi, ni` |
 | `"IRR"` | Log incidence rate ratio | `x1i, t1i, x2i, t2i` |
 
 All column names are passed as keyword arguments, which lets you use your own column names
-without renaming.
+without renaming. The `effect_size()` reference lists the rest: `"RD"`, `"PETO"`, `"PRAW"`,
+`"PFT"`, `"IR"`, `"SMCR"`, `"SMCC"`, `"ROM"`, `"MN"`, `"CVR"`, and `"VR"`.
+
+The formulas and defaults (bias corrections, variances, and zero-count corrections) match
+metafor's `escalc()`, and the test suite checks every measure against metafor. Two-group measures compare group 1 with group 2 (`m1 - m2`, or
+`log(m1/m2)` for ratios), as metafor does.
 
 ## Standardized mean difference (Hedges' g)
 
 `"SMD"` computes Hedges' g, the bias-corrected standardized mean difference. It requires group means
 (`m1`, `m2`), standard deviations (`sd1`, `sd2`), and sample sizes (`n1`, `n2`). The pooled SD uses
-the within-group (equal-variance) formula, and the small-sample correction
-$J(m) = 1 - 3/(4m-1)$ is applied to the Cohen's d to get Hedges' g.
+the within-group (equal-variance) formula. Cohen's d is multiplied by the exact small-sample
+correction $J(m) = \Gamma(m/2) / \left(\sqrt{m/2}\,\Gamma((m-1)/2)\right)$, with
+$m = n_1 + n_2 - 2$, to give Hedges' g. The familiar $1 - 3/(4m-1)$ approximates this. The
+sampling variance is the large-sample $v_i = 1/n_1 + 1/n_2 + g^2 / (2(n_1 + n_2))$.
 
 ```{python}
 smd_data = pd.DataFrame({
@@ -138,13 +146,16 @@ es_rr = gd.effect_size(
 es_rr
 ```
 
-The zero-cell correction for `"RR"` is applied only when `ai` or `ci` is zero (not `bi` or `di`),
-because only the event counts appear in the numerator of the risk ratio.
+The zero-cell correction for `"RR"` is the same as for `"OR"`: 0.5 is added to all four cells of
+any row with a zero cell, as metafor's `escalc()` does by default.
 
-## Correlation (Fisher's z)
+## Correlations
 
-`"COR"` applies the Fisher arctanh transformation to Pearson correlations `ri`, with sampling
-variance $v_i = 1 / (n_i - 3)$.
+Pearson correlations `ri` with sample sizes `ni` can be pooled on two scales.
+
+`"ZCOR"` applies Fisher's arctanh transformation, $z_i = \operatorname{arctanh}(r_i)$, with
+sampling variance $v_i = 1 / (n_i - 3)$. The variance does not depend on $r_i$, and the
+transformed values are closer to normal, so this is usually the better choice.
 
 ```{python}
 cor_data = pd.DataFrame({
@@ -153,6 +164,22 @@ cor_data = pd.DataFrame({
     "study": ["A", "B", "C", "D", "E"],
 })
 
+es_zcor = gd.effect_size(
+    cor_data,
+    measure="ZCOR",
+    ri="r", ni="n",
+    labels="study",
+)
+es_zcor
+```
+
+The pooled estimate is on the Fisher's z scale. Tables and plots back-transform it to a
+correlation with `tanh`.
+
+`"COR"` keeps the raw correlations, with the large-sample variance
+$v_i = (1 - r_i^2)^2 / (n_i - 1)$:
+
+```{python}
 es_cor = gd.effect_size(
     cor_data,
     measure="COR",
@@ -162,14 +189,12 @@ es_cor = gd.effect_size(
 es_cor
 ```
 
-The pooled estimate is on the Fisher's z scale. To convert back, apply `np.tanh()` to
-`result.estimate`, `result.ci_low`, and `result.ci_high`.
-
 ## Logit proportion
 
 `"PLO"` converts proportions (event counts `xi` out of totals `ni`) to the logit scale, where
-sampling variance is approximately $1/x_i + 1/(n_i - x_i)$. A continuity correction of 0.5 is
-applied when `xi == 0` (add) or `xi == ni` (subtract) to avoid boundary issues.
+sampling variance is approximately $1/x_i + 1/(n_i - x_i)$. When `xi` is 0 or `ni`, 0.5 is added
+to both the events and the non-events of that study (so `ni` grows by 1), which keeps the logit
+finite. Set `cc=` to change the amount, or `cc=None` to turn the correction off.
 
 ```{python}
 plo_data = pd.DataFrame({
@@ -187,7 +212,8 @@ es_plo
 
 ## Incidence rate ratio
 
-`"IRR"` computes the log incidence rate ratio from event counts and person-time in two groups.
+`"IRR"` computes the log incidence rate ratio from event counts and person-time in two groups. If
+either count in a study is zero, 0.5 is added to both counts.
 
 ```{python}
 irr_data = pd.DataFrame({
