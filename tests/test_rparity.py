@@ -3,12 +3,14 @@
 The fixtures are generated with tight convergence settings (a τ² change of 1e-12 rather than
 metafor's default 1e-5), so they hold the exact solutions. Closed-form results must match to
 1e-10; results that depend on an iteratively estimated τ² must match to 1e-9, absolute or
-relative, whichever is larger.
+relative, whichever is larger. Selection models are fitted by numerical optimization in both
+libraries, and their fixtures are stable to only ~1e-8 (see `TOL_SEL`).
 """
 
 from __future__ import annotations
 
 import csv
+import warnings
 from collections import defaultdict
 from pathlib import Path
 
@@ -46,6 +48,7 @@ def _load_data() -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]]:
 
 REF = _load("pubbias")
 TAU2 = _load("tau2")
+SEL = _load("selmodel")
 DATA = _load_data()
 
 _BCG = pd.DataFrame(
@@ -245,6 +248,57 @@ def test_effect_size(case: str) -> None:
     np.testing.assert_allclose(es.vi, df["vi"], rtol=TOL_EXACT, atol=TOL_EXACT)
 
 
+# ── Selection models ──────────────────────────────────────────────────────────
+
+# metafor fits selmodel() with optim(), whose estimates and finite-difference SEs are good to
+# ~1e-8 even at the tight settings of the fixtures.
+TOL_SEL = 1e-7
+# metafor optimizes τ² on the log scale and the weights through a logistic map, so it can only
+# approach a boundary solution (τ² = 0 or a weight of 0), and its log-likelihood falls short of
+# the supremum by up to ~3e-7.
+TOL_SEL_BOUNDARY = 1e-6
+
+_SEL_CUTS = {"3psm": None, "4step": (0.025, 0.10, 0.50)}
+
+
+@pytest.mark.parametrize("case", _cases("selmodel", SEL))
+def test_selection_model(case: str) -> None:
+    _, dname, alternative, model, method = case.split("|")
+    yi, vi, _ = DATA[dname]
+    es = EffectSizeResult(yi=yi.copy(), vi=vi.copy(), measure="GEN")
+    cuts = _SEL_CUTS[model] or (0.05 if alternative == "two.sided" else 0.025)
+    ref = SEL[case]
+    n_ref = [int(n) for n in ref["n"].split(";")]
+    with warnings.catch_warnings():
+        if 0 in n_ref:  # the empty interval's weight runs to 0
+            warnings.simplefilter("ignore", RuntimeWarning)
+        sm = gd.selection_model(es, gd.meta(es, method=method), cuts=cuts, alternative=alternative)
+
+    assert sm.converged
+    assert list(sm.n_per_interval) == n_ref
+    assert sm.lrt_df == int(ref["lrt_df"])
+    _check(case, "estimate", sm.estimate, TOL_SEL, SEL)
+    _check(case, "se", sm.se, TOL_SEL, SEL)
+    _check(case, "tau2", sm.tau2, TOL_SEL, SEL)
+    _check(case, "ll0", sm.loglik0, TOL_ITER, SEL)
+    boundary = (method != "FE" and float(ref["tau2"]) < 1e-6) or 0 in n_ref
+    tol_ll = TOL_SEL_BOUNDARY if boundary else TOL_SEL
+    _check(case, "ll", sm.loglik, tol_ll, SEL)
+    _check(case, "lrt", sm.lrt, tol_ll, SEL)
+    _check(case, "lrt_pval", sm.lrt_pval, tol_ll, SEL)
+    for key, actual in [("se_tau2", sm.se_tau2), ("lrt_tau2", sm.lrt_tau2)]:
+        if ref[key] == "NA":
+            assert actual is None or np.isnan(actual), f"{case} {key}"
+        else:
+            _check(case, key, actual, tol_ll, SEL)
+    for j in range(len(n_ref)):
+        _check(case, f"delta{j + 1}", sm.weights[j], TOL_SEL, SEL)
+        if ref[f"se_delta{j + 1}"] == "NA":
+            assert np.isnan(sm.weights_se[j]), f"{case} se_delta{j + 1}"
+        else:
+            _check(case, f"se_delta{j + 1}", sm.weights_se[j], TOL_SEL, SEL)
+
+
 def test_fixture_is_complete() -> None:
     assert REF["meta"]["metafor_version"]
     assert len(_cases("trimfill")) == 3 * 7 * 2 * 3
@@ -255,3 +309,5 @@ def test_fixture_is_complete() -> None:
     assert len(_cases("tau2_ci", TAU2)) == 6
     assert {case.split("|")[0] for case in ES} == set(_ES_ARGS)
     assert len(ES) == 33
+    assert SEL["meta"]["metafor_version"]
+    assert len(_cases("selmodel", SEL)) == 8 * 2
