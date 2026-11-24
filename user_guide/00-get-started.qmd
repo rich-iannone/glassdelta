@@ -21,7 +21,7 @@ Every GlassDelta analysis follows the same three-step workflow:
 ## What GlassDelta provides
 
 - **Seven effect-size measures**: Hedges' g (SMD), raw mean difference (MD), log odds ratio (OR),
-  log risk ratio (RR), Fisher's z-transformed correlation (COR), logit proportion (PLO), and log
+  log risk ratio (RR), correlation (COR, or Fisher's z as ZCOR), logit proportion (PLO), and log
   incidence rate ratio (IRR)
 - **Fixed and random effects**: inverse-variance pooling under fixed/common effects or six τ²
   estimators: DerSimonian-Laird (DL), REML, ML, Paule-Mandel (PM), Empirical Bayes (EB), and
