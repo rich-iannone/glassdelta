@@ -5,7 +5,9 @@ The fixtures are generated with tight convergence settings (a τ² change of 1e-
 metafor's default 1e-5), so they hold the exact solutions. Closed-form results must match to
 1e-10; results that depend on an iteratively estimated τ² must match to 1e-9, absolute or
 relative, whichever is larger. Selection models are fitted by numerical optimization in both
-libraries, and their fixtures are stable to only ~1e-8 (see `TOL_SEL`).
+libraries, and their fixtures are stable to only ~1e-8 (see `TOL_SEL`). Where the R package has
+no equivalent (TOST and the profile-likelihood CI for μ), the fixtures are computed in R from
+metafor's fits, and the comments in make_fixtures.R say how.
 """
 
 from __future__ import annotations
@@ -52,6 +54,9 @@ TAU2 = _load("tau2")
 SEL = _load("selmodel")
 PU = _load("puniform")
 RVE = _load("rve")
+FSN = _load("fsn")
+EQUIV = _load("equiv")
+PROFILE = _load("profile")
 DATA = _load_data()
 
 
@@ -385,6 +390,111 @@ def test_rve(case: str) -> None:
             _check(case, f"{key}{j + 1}", values[j], TOL_EXACT, RVE)
 
 
+# ── Fail-safe N ─────────────────────────────────────────────────────────────
+
+
+# The non-significant `null` dataset of the fsn section in make_fixtures.R.
+_FSN_NULL = EffectSizeResult(
+    yi=np.array([0.12, -0.20, 0.05, -0.08, 0.15, 0.02]),
+    vi=np.array([0.04, 0.05, 0.03, 0.06, 0.04, 0.05]),
+    measure="MD",
+)
+
+
+def _fsn_es(dname: str) -> EffectSizeResult:
+    if dname == "null":
+        return _FSN_NULL
+    return _dataset(dname) if dname in ("bcg_or", "bcg_rr", "sel") else _data_es(dname)
+
+
+@pytest.mark.parametrize(
+    "case", _cases("fsn_rosenthal", FSN) + _cases("fsn_rosenberg", FSN) + _cases("fsn_orwin", FSN)
+)
+def test_fsn(case: str) -> None:
+    prefix, dname, variant = case.split("|")
+    ref = FSN[case]
+    es = _fsn_es(dname)
+    if prefix == "fsn_orwin":
+        kwargs = {} if variant == "default" else {"d_target": float(ref["target_in"])}
+        fs = gd.failsafe(es, weighted=variant != "unweighted", **kwargs)
+        assert fs.n_orwin == int(ref["fsnum"])
+        _check(case, "est", fs.orwin_estimate, TOL_EXACT, FSN)
+        _check(case, "target", fs.d_target, TOL_EXACT, FSN)
+        return
+    fs = gd.failsafe(es, alpha=float(variant))
+    if prefix == "fsn_rosenthal":
+        assert fs.n_rosenthal == int(ref["fsnum"])
+        _check(case, "pval", fs.p_rosenthal, TOL_EXACT, FSN)
+    else:
+        assert fs.n_rosenberg == int(ref["fsnum"])
+        _check(case, "pval", fs.p_rosenberg, TOL_EXACT, FSN)
+
+
+# ── Equivalence (TOST) ──────────────────────────────────────────────────────
+
+
+# The p-values were checked in R against rma()'s own tests of the shifted data yi − bound.
+@_IGNORE_LOCAL_MAX
+@pytest.mark.parametrize("case", _cases("equiv", EQUIV))
+def test_equiv(case: str) -> None:
+    _, dname, method, test, alpha, _bounds = case.split("|")
+    ref = EQUIV[case]
+    es = _fsn_es(dname)
+    m = gd.meta(es, method=method, hartung_knapp=test == "knha")
+    eq = gd.equiv_test(
+        es, m, lower=float(ref["lower"]), upper=float(ref["upper"]), alpha=float(alpha)
+    )
+    assert eq.df == (None if test == "z" else int(float(ref["df"])))
+    assert eq.equivalent == bool(int(ref["equivalent"]))
+    for key, value in [
+        ("est", eq.estimate),
+        ("se", eq.se),
+        ("stat_lo", eq.stat_lower),
+        ("stat_hi", eq.stat_upper),
+        ("p_lo", eq.p_lower),
+        ("p_hi", eq.p_upper),
+        ("ci_lb", eq.ci_low),
+        ("ci_ub", eq.ci_high),
+    ]:
+        _check(case, key, value, TOL_ITER, EQUIV)
+
+
+# ── Profile-likelihood CI ─────────────────────────────────────────────────────
+
+
+# metafor has no profile CI for μ: the fixtures come from an independent R implementation whose
+# maximum reproduces rma(method = "ML")'s estimate and logLik().
+@_IGNORE_LOCAL_MAX
+@pytest.mark.parametrize("case", _cases("profile", PROFILE))
+def test_profile_ci(case: str) -> None:
+    _, dname, level = case.split("|")
+    es = _fsn_es(dname)
+    pc = gd.profile_ci(es, gd.meta(es, method="REML"), conf_level=float(level))
+    assert pc.method == "ML"
+    for key, value in [
+        ("est", pc.estimate),
+        ("se", pc.se),
+        ("tau2", pc.tau2),
+        ("ll", pc.loglik),
+        ("ci_lb", pc.ci_low),
+        ("ci_ub", pc.ci_high),
+        ("wald_lb", pc.wald_ci_low),
+        ("wald_ub", pc.wald_ci_high),
+    ]:
+        _check(case, key, value, TOL_ITER, PROFILE)
+
+
+@pytest.mark.parametrize("case", _cases("profile_fe", PROFILE))
+def test_profile_ci_fe(case: str) -> None:
+    _, dname, level = case.split("|")
+    es = _fsn_es(dname)
+    pc = gd.profile_ci(es, gd.meta(es, method="FE"), conf_level=float(level))
+    assert pc.method == "FE"
+    _check(case, "est", pc.estimate, TOL_EXACT, PROFILE)
+    _check(case, "ci_lb", pc.ci_low, TOL_EXACT, PROFILE)
+    _check(case, "ci_ub", pc.ci_high, TOL_EXACT, PROFILE)
+
+
 def test_fixture_is_complete() -> None:
     assert REF["meta"]["metafor_version"]
     assert len(_cases("trimfill")) == 3 * 7 * 2 * 3
@@ -403,3 +513,10 @@ def test_fixture_is_complete() -> None:
     assert RVE["meta"]["clubSandwich_version"]
     assert len(_cases("rve", RVE)) == 14
     assert set(RVE_DATA) == {"corr", "corr_only1", "hier", "hedges", "sm", "osw"}
+    assert FSN["meta"]["metafor_version"]
+    assert len(_cases("fsn_rosenthal", FSN)) == len(_cases("fsn_rosenberg", FSN)) == 9 * 2
+    assert len(_cases("fsn_orwin", FSN)) == 9 * 4
+    assert EQUIV["meta"]["metafor_version"]
+    assert len(_cases("equiv", EQUIV)) == 8 * 5 * 2 * 2
+    assert PROFILE["meta"]["metafor_version"]
+    assert len(_cases("profile", PROFILE)) == len(_cases("profile_fe", PROFILE)) == 8 * 2
