@@ -309,7 +309,7 @@ def _tau2_ci_qprofile(
 
 # ── Result object ─────────────────────────────────────────────────────────────
 
-_DEFAULT_CUTS = (0.005, 0.01, 0.05, 0.10, 0.25, 0.50, 1.00)
+_DEFAULT_CUTS = (0.025, 1.00)  # the three-parameter selection model
 
 
 class MetaResult:
@@ -811,17 +811,20 @@ class MetaResult:
         self,
         es: EffectSizeResult,
         *,
-        cuts: tuple = _DEFAULT_CUTS,
+        cuts: float | tuple[float, ...] = _DEFAULT_CUTS,
+        alternative: str = "greater",
         conf_level: float = 0.95,
     ) -> Any:
-        """Fit the Vevea-Hedges step-function selection model.
+        """Fit a step-function selection model; see `selection_model()`.
 
         Parameters
         ----------
         es : EffectSizeResult
             Effect sizes and sampling variances used to fit this result.
-        cuts : tuple of float
-            P-value cutpoints. Default `(0.005, 0.01, 0.05, 0.10, 0.25, 0.50, 1.00)`.
+        cuts : float or tuple of float
+            Upper bounds of the p-value intervals. Default `(0.025, 1.0)`.
+        alternative : str
+            Direction of the p-values: `"greater"` (default), `"less"` or `"two.sided"`.
         conf_level : float
             Confidence level. Default 0.95.
 
@@ -829,7 +832,7 @@ class MetaResult:
         -------
         SelectionResult
         """
-        return selection_model(es, self, cuts=cuts, conf_level=conf_level)
+        return selection_model(es, self, cuts=cuts, alternative=alternative, conf_level=conf_level)
 
     def puniform(
         self,
@@ -4214,96 +4217,197 @@ def meta3(
     )
 
 
-# ── Selection model (Vevea-Hedges) ────────────────────────────────────────────
+# ── Selection model (step function) ───────────────────────────────────────────
+
+_SEL_ALTERNATIVES = ("greater", "less", "two.sided")
+_SEL_DELTA_MAX = 100.0  # metafor's default upper bound for the step-function weights
 
 
-def _sel_normalizing(
-    mu: float,
-    tau2: float,
-    vi: float,
-    z_thresholds: np.ndarray,
-    weights: np.ndarray,
-) -> float:
-    sigma_i = np.sqrt(vi + tau2)
-    total = 0.0
-    K = len(weights)
-    thresholds_ext = np.concatenate([[np.inf], z_thresholds, [0.0]])
-    for k in range(K):
-        z_lo = thresholds_ext[k + 1]
-        z_hi = thresholds_ext[k]
-        if z_hi == np.inf:
-            p_pos = 1.0 - float(norm.cdf((z_lo * np.sqrt(vi) - mu) / sigma_i))
-            p_neg = float(norm.cdf((-z_lo * np.sqrt(vi) - mu) / sigma_i))
-        elif z_lo == 0.0:
-            p_pos = float(norm.cdf((z_hi * np.sqrt(vi) + mu) / sigma_i)) - float(
-                norm.cdf(mu / sigma_i)
-            )
-            p_neg = float(norm.cdf((-mu) / sigma_i)) - float(
-                norm.cdf((-z_hi * np.sqrt(vi) + mu) / sigma_i)
-            )
-        else:
-            p_pos = float(norm.cdf((z_hi * np.sqrt(vi) + mu) / sigma_i)) - float(
-                norm.cdf((z_lo * np.sqrt(vi) + mu) / sigma_i)
-            )
-            p_neg = float(norm.cdf((-z_lo * np.sqrt(vi) + mu) / sigma_i)) - float(
-                norm.cdf((-z_hi * np.sqrt(vi) + mu) / sigma_i)
-            )
-        total += weights[k] * (p_pos + p_neg)
-    return max(total, 1e-300)
+def _sel_pvalues(yi: NDArray[_F64], vi: NDArray[_F64], alternative: str) -> NDArray[_F64]:
+    """P-values of the individual studies, one- or two-sided, as in metafor `selmodel()`."""
+    zi = yi / np.sqrt(vi)
+    if alternative == "two.sided":
+        return 2.0 * norm.sf(np.abs(zi))
+    if alternative == "less":
+        return norm.cdf(zi)
+    return norm.sf(zi)
 
 
-def _sel_interval(zi_abs: float, z_thresholds: np.ndarray) -> int:
-    for k, zt in enumerate(z_thresholds):
-        if zi_abs >= zt:
-            return k
-    return len(z_thresholds)
+def _sel_ranges(
+    vi: NDArray[_F64], steps: NDArray[_F64], alternative: str
+) -> tuple[NDArray[_F64], NDArray[_F64]]:
+    """Effect-size ranges whose p-values fall in each interval `(steps[j-1], steps[j]]`.
+
+    Returns `(lo, hi)`, each of shape `(r, k, len(steps))`. Interval `j` of study `i` is the union
+    over the first axis of `[lo, hi]`: one range for one-sided p-values, two for two-sided ones.
+    """
+    sd = np.sqrt(vi)[:, None]
+    s_hi = steps[None, :]
+    s_lo = np.concatenate([[0.0], steps[:-1]])[None, :]
+    if alternative == "greater":
+        return (sd * norm.isf(s_hi))[None], (sd * norm.isf(s_lo))[None]
+    if alternative == "less":
+        return (sd * norm.ppf(s_lo))[None], (sd * norm.ppf(s_hi))[None]
+    a_lo, a_hi = sd * norm.isf(s_hi / 2.0), sd * norm.isf(s_lo / 2.0)
+    return np.stack([a_lo, -a_hi]), np.stack([a_hi, -a_lo])
 
 
-def _sel_loglik(
-    params: np.ndarray,
-    yi: np.ndarray,
-    vi: np.ndarray,
-    z_thresholds: np.ndarray,
-    zi_abs: np.ndarray,
-) -> float:
-    eps = 1e-8
-    mu = params[0]
-    tau2 = max(0.0, float(np.exp(params[1])) - eps)
-    log_w_raw = params[2:]
-    weights = np.concatenate([[1.0], np.exp(log_w_raw)])
+def _norm_mass(ua: NDArray[_F64], ub: NDArray[_F64]) -> NDArray[_F64]:
+    """Φ(ub) − Φ(ua), taken in the upper tail when `ua > 0` to avoid cancellation."""
+    return np.where(ua > 0.0, norm.sf(ua) - norm.sf(ub), norm.cdf(ub) - norm.cdf(ua))
 
-    ll = 0.0
-    for i in range(len(yi)):
-        sigma2_i = vi[i] + tau2
-        ll += -0.5 * np.log(2 * np.pi * sigma2_i) - (yi[i] - mu) ** 2 / (2 * sigma2_i)
-        k = _sel_interval(zi_abs[i], z_thresholds)
-        ll += np.log(weights[k])
-        A_i = _sel_normalizing(mu, tau2, vi[i], z_thresholds, weights)
-        ll -= np.log(A_i)
-    return -float(ll)
+
+def _sel_negll(
+    x: NDArray[_F64],
+    yi: NDArray[_F64],
+    vi: NDArray[_F64],
+    lo: NDArray[_F64],
+    hi: NDArray[_F64],
+    grp: NDArray[np.intp],
+    counts: NDArray[np.intp],
+    tau2_fixed: float | None,
+) -> tuple[float, NDArray[_F64]]:
+    """Negative log-likelihood of the step-function selection model, and its gradient.
+
+    `x` is `(mu, tau2, delta_2, ..., delta_n)`, without `tau2` when `tau2_fixed` is given; the
+    weight of the first interval is fixed at 1. The likelihood is metafor's
+    `.selmodel.ll.stepfun`: study `i`, whose p-value falls in interval `g_i`, contributes
+    `log(delta[g_i]) + log N(y_i; mu, v_i + tau2) - log(A_i)`, where `A_i` is the sum over
+    intervals of `delta_j` times the probability that the study's p-value falls in interval `j`.
+    """
+    mu = float(x[0])
+    if tau2_fixed is None:
+        tau2, delta_free = float(x[1]), x[2:]
+    else:
+        tau2, delta_free = tau2_fixed, x[1:]
+    delta = np.concatenate([[1.0], delta_free])
+    s2 = vi + tau2
+    s = np.sqrt(s2)[:, None]
+    ua = (lo - mu) / s
+    ub = (hi - mu) / s
+    prob = _norm_mass(ua, ub).sum(axis=0)  # (k, n): P(p-value of study i in interval j)
+    a = prob @ delta
+    r = yi - mu
+    ll = float(
+        np.sum(np.log(delta[grp]) - 0.5 * np.log(2.0 * np.pi * s2) - r**2 / (2.0 * s2) - np.log(a))
+    )
+
+    # d/dθ Φ((b − mu)/s): −φ/s for mu and −φ·u/(2s²) for tau2 (zero at infinite bounds).
+    pa, pb = norm.pdf(ua), norm.pdf(ub)
+    ua_f = np.where(np.isfinite(ua), ua, 0.0)
+    ub_f = np.where(np.isfinite(ub), ub, 0.0)
+    d_mu = ((pa - pb) / s).sum(axis=0) @ delta
+    grad = [float(np.sum(r / s2 - d_mu / a))]
+    if tau2_fixed is None:
+        d_tau2 = ((pa * ua_f - pb * ub_f) / (2.0 * s**2)).sum(axis=0) @ delta
+        grad.append(float(np.sum(-0.5 / s2 + r**2 / (2.0 * s2**2) - d_tau2 / a)))
+    n_j = counts[1:].astype(float)
+    g_delta = np.divide(n_j, delta_free, out=np.zeros_like(n_j), where=n_j > 0)
+    g_delta -= (prob[:, 1:] / a[:, None]).sum(axis=0)
+    return -ll, -np.concatenate([grad, g_delta])
+
+
+def _sel_hessian(x: NDArray[_F64], free: NDArray[np.bool_], args: tuple) -> NDArray[_F64]:
+    """Hessian of `_sel_negll` over the parameters in `free`, by central differences of the
+    analytic gradient."""
+    idx = np.flatnonzero(free)
+    hess = np.empty((idx.size, idx.size))
+    for col, i in enumerate(idx):
+        h = 1e-6 * max(abs(float(x[i])), 1.0)
+        xp, xm = x.copy(), x.copy()
+        xp[i] += h
+        xm[i] -= h
+        hess[:, col] = (_sel_negll(xp, *args)[1][idx] - _sel_negll(xm, *args)[1][idx]) / (2.0 * h)
+    return (hess + hess.T) / 2.0
+
+
+def _sel_optimize(
+    x0: NDArray[_F64], bounds: list, args: tuple
+) -> tuple[NDArray[_F64], float, bool]:
+    """Maximize the selection-model likelihood; returns `(x, loglik, converged)`."""
+    from scipy.optimize import minimize
+
+    res = minimize(
+        _sel_negll,
+        x0,
+        args=args,
+        jac=True,
+        method="L-BFGS-B",
+        bounds=bounds,
+        options={"maxiter": 10000, "ftol": 1e-15, "gtol": 1e-10},
+    )
+    x = np.asarray(res.x, dtype=float)
+    # L-BFGS-B can stop on a failed line search once it is within rounding of the optimum, so
+    # judge convergence by the projected gradient rather than by `res.success`.
+    _, g = _sel_negll(x, *args)
+    lower = np.array([-np.inf if b[0] is None else b[0] for b in bounds])
+    upper = np.array([np.inf if b[1] is None else b[1] for b in bounds])
+    pg = np.where(((x <= lower) & (g > 0)) | ((x >= upper) & (g < 0)), 0.0, g)
+    converged = bool(res.success) or float(np.max(np.abs(pg))) < 1e-6
+    return x, -float(res.fun), converged
+
+
+def _norm_loglik(yi: NDArray[_F64], vi: NDArray[_F64], mu: float, tau2: float) -> float:
+    """Log-likelihood of the normal random-effects model at `(mu, tau2)`."""
+    s2 = vi + tau2
+    return float(-0.5 * np.sum(np.log(2.0 * np.pi * s2) + (yi - mu) ** 2 / s2))
 
 
 class SelectionResult:
-    """Results of the Vevea-Hedges step-function selection model.
+    """Results of the step-function selection model.
 
     Attributes
     ----------
     estimate : float
-        Bias-corrected pooled estimate.
+        Pooled estimate adjusted for selection (the MLE of μ under the selection model).
     se : float
-        Standard error of the pooled estimate.
+        Standard error of the adjusted estimate.
+    zval : float
+        Wald z statistic for the adjusted estimate.
+    pval : float
+        Two-sided p-value for the adjusted estimate.
     ci_low : float
         Lower confidence-interval bound.
     ci_high : float
         Upper confidence-interval bound.
     tau2 : float
-        Between-study variance.
+        Between-study variance under the selection model (0 for fixed-effects input).
+    se_tau2 : float
+        Standard error of `tau2`; `nan` when τ² is fixed or estimated as (nearly) zero.
     weights : ndarray
-        Estimated selection weights (one per p-value interval). The first
-        weight is fixed at 1.0; subsequent weights < 1.0 indicate that
-        studies with p-values in that interval are less likely to be published.
+        Estimated selection weights, one per p-value interval. The first is fixed at 1; a weight
+        below 1 means studies with p-values in that interval are less likely to be published
+        than those in the first.
+    weights_se : ndarray
+        Standard errors of the weights (`nan` for the fixed first weight, and for weights
+        estimated as (nearly) zero).
+    weights_ci_low : ndarray
+        Lower confidence bounds of the weights, truncated at 0.
+    weights_ci_high : ndarray
+        Upper confidence bounds of the weights, truncated at 100.
+    weights_pval : ndarray
+        Two-sided p-values of Wald tests that each weight equals 1.
+    n_per_interval : ndarray
+        Number of studies whose p-value falls in each interval.
     cuts : tuple of float
-        P-value cutpoints used to define the selection intervals.
+        Upper bounds of the p-value intervals; the last is 1.
+    alternative : str
+        Direction of the p-values used for selection: `"greater"`, `"less"` or `"two.sided"`.
+    loglik : float
+        Log-likelihood of the selection model.
+    loglik0 : float
+        Log-likelihood of the model without selection, fitted by ML.
+    lrt : float
+        Likelihood-ratio statistic for selection (all weights equal to 1).
+    lrt_df : int
+        Degrees of freedom of `lrt`.
+    lrt_pval : float
+        P-value of `lrt`.
+    lrt_tau2 : float or None
+        Likelihood-ratio statistic for τ² = 0 under the selection model; `None` for
+        fixed-effects input.
+    lrt_tau2_pval : float or None
+        P-value of `lrt_tau2`.
     k : int
         Number of studies.
     measure : str
@@ -4313,7 +4417,7 @@ class SelectionResult:
     converged : bool
         Whether the optimizer converged.
     original : MetaResult
-        The unadjusted pooled result (for comparison).
+        The unadjusted pooled result passed in.
     """
 
     def __init__(
@@ -4321,11 +4425,27 @@ class SelectionResult:
         *,
         estimate,
         se,
+        zval,
+        pval,
         ci_low,
         ci_high,
         tau2,
+        se_tau2,
         weights,
+        weights_se,
+        weights_ci_low,
+        weights_ci_high,
+        weights_pval,
+        n_per_interval,
         cuts,
+        alternative,
+        loglik,
+        loglik0,
+        lrt,
+        lrt_df,
+        lrt_pval,
+        lrt_tau2,
+        lrt_tau2_pval,
         k,
         measure,
         conf_level,
@@ -4334,11 +4454,27 @@ class SelectionResult:
     ):
         self.estimate = estimate
         self.se = se
+        self.zval = zval
+        self.pval = pval
         self.ci_low = ci_low
         self.ci_high = ci_high
         self.tau2 = tau2
+        self.se_tau2 = se_tau2
         self.weights = weights
+        self.weights_se = weights_se
+        self.weights_ci_low = weights_ci_low
+        self.weights_ci_high = weights_ci_high
+        self.weights_pval = weights_pval
+        self.n_per_interval = n_per_interval
         self.cuts = cuts
+        self.alternative = alternative
+        self.loglik = loglik
+        self.loglik0 = loglik0
+        self.lrt = lrt
+        self.lrt_df = lrt_df
+        self.lrt_pval = lrt_pval
+        self.lrt_tau2 = lrt_tau2
+        self.lrt_tau2_pval = lrt_tau2_pval
         self.k = k
         self.measure = measure
         self.conf_level = conf_level
@@ -4349,14 +4485,17 @@ class SelectionResult:
         pct = int(self.conf_level * 100)
         conv = "" if self.converged else " [did not converge]"
         w_str = "  ".join(f"{w:.3f}" for w in self.weights)
+        n_str = "  ".join(str(int(n)) for n in self.n_per_interval)
         unadj = float(self.original.estimate)
         return (
-            f"SelectionResult(method={self.original.method!r}, k={self.k}){conv}\n"
+            f"SelectionResult(alternative={self.alternative!r}, k={self.k}){conv}\n"
             f"  unadjusted  = {unadj:.4f}\n"
             f"  adjusted    = {self.estimate:.4f}  "
             f"{pct}% CI [{self.ci_low:.4f}, {self.ci_high:.4f}]\n"
             f"  τ²          = {self.tau2:.4f}\n"
-            f"  weights     = [{w_str}]  (p-value intervals: {self.cuts})"
+            f"  weights     = [{w_str}]  (p-value cuts: {self.cuts})\n"
+            f"  studies     = [{n_str}]\n"
+            f"  LRT         = {self.lrt:.4f}  df = {self.lrt_df}  p = {self.lrt_pval:.4f}"
         )
 
 
@@ -4364,42 +4503,67 @@ def selection_model(
     es: EffectSizeResult,
     result: MetaResult,
     *,
-    cuts: tuple[float, ...] = _DEFAULT_CUTS,
+    cuts: float | tuple[float, ...] = _DEFAULT_CUTS,
+    alternative: str = "greater",
     conf_level: float = 0.95,
 ) -> SelectionResult:
-    """Fit the Vevea-Hedges step-function selection model.
+    """Fit a step-function selection model (Hedges, 1992; Vevea and Hedges, 1995).
 
-    Models publication bias as a step function of the study p-value:
-    studies falling in more significant p-value intervals are assumed to
-    have a higher probability of being published. The model simultaneously
-    estimates the true pooled effect, between-study variance, and the
-    relative selection weights for each p-value interval.
+    Models publication bias as a step function of the study p-value: the probability that a
+    study is published is taken to be constant within each p-value interval, and relative to the
+    first (most significant) interval. The model jointly estimates the pooled effect, the
+    between-study variance and the selection weights by maximum likelihood. It follows metafor's
+    `selmodel(type="stepfun")`.
 
     Parameters
     ----------
     es : EffectSizeResult
         Effect sizes and sampling variances from `effect_size()`.
     result : MetaResult
-        Unadjusted pooled result from `meta()`; provides starting values.
-    cuts : tuple of float
-        Ordered p-value cutpoints defining the selection intervals.
-        Default `(0.005, 0.01, 0.05, 0.10, 0.25, 0.50, 1.00)`.
+        Unadjusted pooled result from `meta()`. Fixed-effects input (`"FE"`/`"CE"`) fixes τ² at
+        0; otherwise τ² is estimated. The model without selection is refitted by ML for the
+        likelihood-ratio test, as metafor does.
+    cuts : float or tuple of float
+        Upper bounds of the p-value intervals, in (0, 1]; 1 is appended if missing. The default
+        `(0.025, 1.0)` is the three-parameter selection model, which separates studies that are
+        significant at the one-sided 0.025 level (two-sided 0.05) from the rest.
+    alternative : str
+        Direction of the p-values. `"greater"` (default, as in metafor) assumes that significant
+        positive effects are favoured, and `"less"` that significant negative effects are. With
+        `"two.sided"`, selection depends only on significance, not on direction.
     conf_level : float
-        Confidence level for the adjusted estimate CI. Default 0.95.
+        Confidence level for the Wald intervals. Default 0.95.
 
     Returns
     -------
     SelectionResult
 
+    Raises
+    ------
+    ValueError
+        If `cuts` or `alternative` is invalid, a sampling variance is not positive, or there
+        are fewer studies than model parameters.
+
+    Warns
+    -----
+    RuntimeWarning
+        If an interval contains no p-values, a weight ends at its bound (0 or 100), the
+        optimizer does not converge, or the Hessian cannot be inverted. These match metafor's
+        warnings and errors.
+
     Notes
     -----
-    The first weight is fixed at 1.0 (reference: most significant interval).
-    Estimated weights near 1.0 indicate little selection in that interval;
-    weights near 0.0 indicate near-complete suppression. The bias-corrected
-    estimate is the MLE of μ under the selection model.
+    The weights are bounded to [0, 100]. Standard errors come from the inverse Hessian of the
+    log-likelihood with respect to μ, τ² and the weights. As in metafor, τ² is held fixed in the
+    Hessian when it is below `min(min(vi)/10, 1e-4)`, and so is any weight below 1e-4. Inference
+    on μ uses the normal distribution (any Hartung-Knapp adjustment of `result` is not carried
+    over).
 
     Examples
     --------
+    In the BCG trials, vaccination lowers the risk of tuberculosis (negative log risk ratios), so
+    `alternative="less"` places significant benefits in the first interval:
+
     ```{python}
     import pandas as pd
     import glassdelta as gd
@@ -4410,87 +4574,153 @@ def selection_model(
         "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
         "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
     })
-    es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+    es = gd.effect_size(bcg, measure="RR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es)
-    gd.selection_model(es, m)
+    gd.selection_model(es, m, alternative="less")
     ```
     """
-    try:
-        from scipy.optimize import minimize
-    except ImportError as exc:  # pragma: no cover
-        raise ImportError("scipy is required for selection_model().") from exc
+    if alternative not in _SEL_ALTERNATIVES:
+        valid = ", ".join(f'"{a}"' for a in _SEL_ALTERNATIVES)
+        raise ValueError(f"Unknown alternative {alternative!r}. Valid: {valid}.")
+    steps = np.unique(np.atleast_1d(np.asarray(cuts, dtype=float)))
+    if steps.size == 0 or not np.all(np.isfinite(steps)) or steps[0] <= 0.0 or steps[-1] > 1.0:
+        raise ValueError("`cuts` must be p-values in (0, 1].")
+    if steps[-1] != 1.0:
+        steps = np.append(steps, 1.0)
+    n_int = steps.size
+    if n_int < 2:
+        raise ValueError("`cuts` needs at least one cutpoint below 1.")
 
-    yi = es.yi.copy()
-    vi = es.vi.copy()
+    yi = np.asarray(es.yi, dtype=float)
+    vi = np.asarray(es.vi, dtype=float)
     k = es.k
-
-    cuts_arr = np.array(sorted(cuts))
-    z_thresholds = np.array(
-        sorted([float(norm.ppf(1.0 - c / 2.0)) for c in cuts_arr[:-1]], reverse=True)
-    )
-    zi_abs = np.abs(yi / np.sqrt(vi))
-
-    K = len(cuts_arr)
-    eps = 1e-8
-    mu0 = float(result.estimate)
-    tau2_0 = max(eps, float(getattr(result, "tau2", 0.0) or eps))
-
-    x0 = np.zeros(2 + K - 1)
-    x0[0] = mu0
-    x0[1] = np.log(tau2_0 + eps)
-
-    res = minimize(
-        _sel_loglik,
-        x0,
-        args=(yi, vi, z_thresholds, zi_abs),
-        method="L-BFGS-B",
-        options={"maxiter": 2000, "ftol": 1e-12, "gtol": 1e-8},
-    )
-
-    mu_hat = float(res.x[0])
-    tau2_hat = max(0.0, float(np.exp(res.x[1])) - eps)
-    weights_hat = np.concatenate([[1.0], np.exp(res.x[2:])])
-
-    try:
-        from scipy.linalg import inv as linv
-
-        h = 1e-5
-        n_params = len(res.x)
-        hess = np.zeros((n_params, n_params))
-        for i_p in range(n_params):
-            for j_p in range(i_p, n_params):
-                ei = np.zeros(n_params)
-                ei[i_p] = h
-                ej = np.zeros(n_params)
-                ej[j_p] = h
-                f00 = _sel_loglik(res.x, yi, vi, z_thresholds, zi_abs)
-                fi = _sel_loglik(res.x + ei, yi, vi, z_thresholds, zi_abs)
-                fj = _sel_loglik(res.x + ej, yi, vi, z_thresholds, zi_abs)
-                fij = _sel_loglik(res.x + ei + ej, yi, vi, z_thresholds, zi_abs)
-                hess[i_p, j_p] = hess[j_p, i_p] = (fij - fi - fj + f00) / (h * h)
-        cov = linv(hess)
-        se_mu = float(np.sqrt(max(0.0, cov[0, 0])))
-    except Exception:  # pragma: no cover
-        se_mu = float(
-            1.0 / np.sqrt(max(1e-10, sum(1.0 / (vi[i] + tau2_hat) for i in range(len(vi)))))
+    if np.any(vi <= 0.0):
+        raise ValueError("selection_model() needs positive sampling variances.")
+    fe = result.method.upper() in _METHODS_FE
+    n_par = 1 + (0 if fe else 1) + (n_int - 1)
+    if k < n_par:
+        raise ValueError(
+            f"Too few studies (k={k}) to fit a selection model with {n_par} parameters."
         )
 
+    grp = np.searchsorted(steps, _sel_pvalues(yi, vi, alternative), side="left")
+    counts = np.bincount(grp, minlength=n_int)
+    if np.any(counts == 0):
+        warnings.warn(
+            "One or more p-value intervals contain no studies; the weights of empty intervals "
+            "are not identified.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+
+    # The model without selection, fitted by ML.
+    tau2_ml = 0.0 if fe else _tau2(yi, vi, "ML")
+    mu_ml, _, _ = _pool(yi, 1.0 / (vi + tau2_ml))
+    loglik0 = _norm_loglik(yi, vi, mu_ml, tau2_ml)
+
+    lo, hi = _sel_ranges(vi, steps, alternative)
+    # Starting values and bounds as in metafor; a weight is kept off 0 if its interval is used.
+    delta0 = list(np.linspace(1.0, 0.8, n_int)[1:])
+    delta_bounds = [(0.0 if c == 0 else 1e-10, _SEL_DELTA_MAX) for c in counts[1:]]
+    tau2_fixed = 0.0 if fe else None
+    args = (yi, vi, lo, hi, grp, counts, tau2_fixed)
+    if fe:
+        x0 = np.array([mu_ml, *delta0])
+        bounds = [(None, None), *delta_bounds]
+    else:
+        x0 = np.array([mu_ml, tau2_ml + 0.001, *delta0])
+        bounds = [(None, None), (0.0, None), *delta_bounds]
+    x, loglik, converged = _sel_optimize(x0, bounds, args)
+    if not converged:
+        warnings.warn(
+            "selection_model() did not converge; treat the results with caution.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+
+    mu_hat = float(x[0])
+    tau2_hat = 0.0 if fe else float(x[1])
+    n_fixed = 1 if fe else 2
+    delta_hat = np.concatenate([[1.0], x[n_fixed:]])
+    near = np.finfo(float).eps ** 0.25
+    if np.any(delta_hat[1:] <= near) or np.any(delta_hat[1:] >= _SEL_DELTA_MAX - 100.0 * near):
+        warnings.warn(
+            f"One or more selection weights are at (or near) their bound of 0 or "
+            f"{_SEL_DELTA_MAX:g}; treat the results with caution.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+
+    # Hessian over the parameters that are not (nearly) zero, as in metafor.
+    tau2_tol = min(float(np.min(vi)) / 10.0, 1e-4)
+    free = np.concatenate(
+        [[True], [] if fe else [tau2_hat >= tau2_tol], delta_hat[1:] >= 1e-4]
+    ).astype(bool)
+    cov = np.full((x.size, x.size), np.nan)
+    try:
+        hess = _sel_hessian(x, free, args)
+        chol = np.linalg.cholesky(hess)
+        inv_chol = np.linalg.inv(chol)
+        cov[np.ix_(free, free)] = inv_chol.T @ inv_chol
+    except np.linalg.LinAlgError:
+        warnings.warn(
+            "Could not invert the Hessian of the selection model; standard errors are not "
+            "available.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+    var = np.diag(cov)
+    se_mu = float(np.sqrt(var[0]))
+    se_tau2 = float("nan") if fe else float(np.sqrt(var[1]))
+    weights_se = np.concatenate([[np.nan], np.sqrt(var[n_fixed:])])
+
     z_crit = float(norm.ppf((1.0 + conf_level) / 2.0))
-    ci_low = mu_hat - z_crit * se_mu
-    ci_high = mu_hat + z_crit * se_mu
+    zval = mu_hat / se_mu
+    with np.errstate(invalid="ignore"):
+        weights_pval = 2.0 * norm.sf(np.abs((delta_hat - 1.0) / weights_se))
+    weights_ci_low = np.maximum(delta_hat - z_crit * weights_se, 0.0)
+    weights_ci_high = np.minimum(delta_hat + z_crit * weights_se, _SEL_DELTA_MAX)
+
+    lrt = max(0.0, 2.0 * (loglik - loglik0))
+    lrt_df = n_int - 1
+    lrt_tau2: float | None = None
+    lrt_tau2_pval: float | None = None
+    if not fe:
+        args0 = (yi, vi, lo, hi, grp, counts, 0.0)
+        _, loglik_tau0, _ = _sel_optimize(
+            np.array([mu_ml, *delta0]), [(None, None), *delta_bounds], args0
+        )
+        lrt_tau2 = max(0.0, 2.0 * (loglik - loglik_tau0))
+        lrt_tau2_pval = float(chi2.sf(lrt_tau2, df=1))
 
     return SelectionResult(
         estimate=mu_hat,
         se=se_mu,
-        ci_low=ci_low,
-        ci_high=ci_high,
+        zval=float(zval),
+        pval=float(2.0 * norm.sf(abs(zval))),
+        ci_low=mu_hat - z_crit * se_mu,
+        ci_high=mu_hat + z_crit * se_mu,
         tau2=tau2_hat,
-        weights=weights_hat,
-        cuts=tuple(float(c) for c in cuts_arr),
+        se_tau2=se_tau2,
+        weights=delta_hat,
+        weights_se=weights_se,
+        weights_ci_low=weights_ci_low,
+        weights_ci_high=weights_ci_high,
+        weights_pval=weights_pval,
+        n_per_interval=counts,
+        cuts=tuple(float(c) for c in steps),
+        alternative=alternative,
+        loglik=loglik,
+        loglik0=loglik0,
+        lrt=lrt,
+        lrt_df=lrt_df,
+        lrt_pval=float(chi2.sf(lrt, df=lrt_df)),
+        lrt_tau2=lrt_tau2,
+        lrt_tau2_pval=lrt_tau2_pval,
         k=k,
         measure=es.measure,
         conf_level=conf_level,
-        converged=bool(res.success),
+        converged=converged,
         original=result,
     )
 
