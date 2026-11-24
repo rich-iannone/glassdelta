@@ -1,12 +1,20 @@
-"""Tests for profile_ci / ProfileCIResult."""
+"""Tests for profile_ci / ProfileCIResult.
+
+Numeric parity with an R implementation anchored at metafor's ML fit is tested in
+tests/test_rparity.py.
+"""
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 import pytest
+from scipy.stats import chi2
 
 import glassdelta as gd
 from glassdelta import ProfileCIResult, profile_ci
+from glassdelta._effect_sizes import EffectSizeResult
+from glassdelta._models import _ml_profile_loglik
 
 
 @pytest.fixture(scope="module")
@@ -28,67 +36,126 @@ def reml_result(bcg_es):
 
 
 @pytest.fixture(scope="module")
+def ml_result(bcg_es):
+    return gd.meta(bcg_es, method="ML")
+
+
+@pytest.fixture(scope="module")
 def fe_result(bcg_es):
     return gd.meta(bcg_es, method="FE")
 
 
-@pytest.fixture(scope="module")
-def dl_result(bcg_es):
-    return gd.meta(bcg_es, method="DL")
-
-
 class TestProfileCI:
-    def test_returns_profile_ci_result(self, bcg_es, reml_result):
-        out = profile_ci(bcg_es, reml_result)
-        assert isinstance(out, ProfileCIResult)
+    def test_returns_profile_ci_result(self, bcg_es, ml_result):
+        assert isinstance(profile_ci(bcg_es, ml_result), ProfileCIResult)
 
-    def test_ci_ordered(self, bcg_es, reml_result):
-        out = profile_ci(bcg_es, reml_result)
+    def test_ci_contains_estimate(self, bcg_es, ml_result):
+        out = profile_ci(bcg_es, ml_result)
         assert out.ci_low < out.estimate < out.ci_high
 
-    def test_ci_contains_estimate(self, bcg_es, reml_result):
-        out = profile_ci(bcg_es, reml_result)
-        assert out.ci_low <= out.estimate <= out.ci_high
+    def test_anchored_at_ml_estimate(self, bcg_es, ml_result):
+        out = profile_ci(bcg_es, ml_result)
+        assert out.method == "ML"
+        assert out.estimate == pytest.approx(ml_result.estimate, rel=1e-10)
+        assert out.tau2 == pytest.approx(ml_result.tau2, rel=1e-8)
+        assert out.se == pytest.approx(ml_result.se, rel=1e-8)
 
-    def test_wald_ci_stored(self, bcg_es, reml_result):
-        out = profile_ci(bcg_es, reml_result)
-        assert abs(out.wald_ci_low - reml_result.ci_low) < 1e-8
-        assert abs(out.wald_ci_high - reml_result.ci_high) < 1e-8
+    def test_estimate_is_the_profile_maximum(self, bcg_es, ml_result):
+        out = profile_ci(bcg_es, ml_result)
+        for shift in (-1e-3, 1e-3):
+            assert _ml_profile_loglik(out.estimate + shift, bcg_es.yi, bcg_es.vi) < out.loglik
 
-    def test_fe_returns_wald_ci(self, bcg_es, fe_result):
-        out = profile_ci(bcg_es, fe_result)
-        assert abs(out.ci_low - fe_result.ci_low) < 1e-8
-        assert abs(out.ci_high - fe_result.ci_high) < 1e-8
+    def test_limits_are_at_the_chi2_drop(self, bcg_es, ml_result):
+        out = profile_ci(bcg_es, ml_result)
+        drop = chi2.ppf(0.95, 1) / 2.0
+        for limit in (out.ci_low, out.ci_high):
+            ll = _ml_profile_loglik(limit, bcg_es.yi, bcg_es.vi)
+            assert ll == pytest.approx(out.loglik - drop, abs=1e-9)
+
+    @pytest.mark.parametrize("method", ["REML", "DL", "PM", "EB", "SJ"])
+    def test_every_re_method_profiles_ml(self, bcg_es, ml_result, method):
+        ref = profile_ci(bcg_es, ml_result)
+        out = profile_ci(bcg_es, gd.meta(bcg_es, method=method))
+        assert out.method == "ML"
+        assert out.estimate == pytest.approx(ref.estimate, rel=1e-12)
+        assert out.ci_low == pytest.approx(ref.ci_low, rel=1e-12)
+        assert out.ci_high == pytest.approx(ref.ci_high, rel=1e-12)
+
+    def test_wald_ci_is_of_the_ml_fit(self, bcg_es, ml_result):
+        out = profile_ci(bcg_es, ml_result)
+        assert out.wald_ci_low == pytest.approx(ml_result.ci_low, rel=1e-8)
+        assert out.wald_ci_high == pytest.approx(ml_result.ci_high, rel=1e-8)
+
+    def test_bcg_wider_than_wald(self, bcg_es, ml_result):
+        out = profile_ci(bcg_es, ml_result)
+        assert out.ci_low < out.wald_ci_low
+        assert out.ci_high > out.wald_ci_high
+        assert not out.symmetric
+
+    def test_custom_conf_level(self, bcg_es, ml_result):
+        out_90 = profile_ci(bcg_es, ml_result, conf_level=0.90)
+        out_95 = profile_ci(bcg_es, ml_result)
+        assert out_90.conf_level == 0.90
+        assert out_95.conf_level == ml_result.conf_level
+        assert out_90.ci_high - out_90.ci_low < out_95.ci_high - out_95.ci_low
+
+    def test_homogeneous_data_gives_wald(self):
+        es = EffectSizeResult(
+            yi=np.array([0.30, 0.31, 0.29, 0.30]),
+            vi=np.array([0.04, 0.05, 0.03, 0.04]),
+            measure="SMD",
+        )
+        out = profile_ci(es, gd.meta(es, method="ML"))
+        assert out.tau2 == 0.0
+        # τ² stays at 0 near the estimate, so the profile is the fixed-effect quadratic.
         assert out.symmetric
 
-    def test_reml_ci_close_to_wald(self, bcg_es, reml_result):
-        out = profile_ci(bcg_es, reml_result)
-        assert abs(out.ci_low - out.wald_ci_low) < 0.05
-        assert abs(out.ci_high - out.wald_ci_high) < 0.05
 
-    def test_dl_method_works(self, bcg_es, dl_result):
-        out = profile_ci(bcg_es, dl_result)
-        assert isinstance(out, ProfileCIResult)
-        assert out.ci_low < out.ci_high
+class TestFixedEffect:
+    def test_fe_returns_wald_ci(self, bcg_es, fe_result):
+        out = profile_ci(bcg_es, fe_result)
+        assert out.method == "FE"
+        assert out.tau2 == 0.0
+        assert out.ci_low == pytest.approx(fe_result.ci_low, rel=1e-12)
+        assert out.ci_high == pytest.approx(fe_result.ci_high, rel=1e-12)
+        assert out.symmetric
 
-    def test_custom_conf_level(self, bcg_es, reml_result):
-        out_90 = profile_ci(bcg_es, reml_result, conf_level=0.90)
-        out_95 = profile_ci(bcg_es, reml_result, conf_level=0.95)
-        width_90 = out_90.ci_high - out_90.ci_low
-        width_95 = out_95.ci_high - out_95.ci_low
-        assert width_90 < width_95
+    def test_fe_uses_the_requested_level(self, bcg_es, fe_result):
+        out = profile_ci(bcg_es, fe_result, conf_level=0.90)
+        fe90 = gd.meta(bcg_es, method="FE", conf_level=0.90)
+        assert out.ci_low == pytest.approx(fe90.ci_low, rel=1e-12)
+        assert out.ci_high == pytest.approx(fe90.ci_high, rel=1e-12)
 
-    def test_repr_contains_profile(self, bcg_es, reml_result):
-        out = profile_ci(bcg_es, reml_result)
-        assert "profile CI" in repr(out)
 
-    def test_repr_contains_wald(self, bcg_es, reml_result):
-        out = profile_ci(bcg_es, reml_result)
-        assert "Wald CI" in repr(out)
+class TestValidation:
+    @pytest.mark.parametrize("level", [0.0, 1.0, 1.5])
+    def test_conf_level_out_of_range(self, bcg_es, ml_result, level):
+        with pytest.raises(ValueError, match="conf_level"):
+            profile_ci(bcg_es, ml_result, conf_level=level)
+
+    def test_es_must_match_result(self, bcg_es, ml_result):
+        other = EffectSizeResult(yi=bcg_es.yi[:5], vi=bcg_es.vi[:5], measure="OR")
+        with pytest.raises(ValueError, match="fitted to"):
+            profile_ci(other, ml_result)
+
+
+class TestReprAndAccess:
+    def test_repr(self, bcg_es, ml_result, reml_result):
+        r = repr(profile_ci(bcg_es, ml_result))
+        assert r.startswith("ProfileCIResult(method='ML', k=13)")
+        assert "profile CI = [-1.1318, -0.3728]  (95%)" in r
+        assert "Wald CI" in r
+        assert "REML estimate" not in r
+        r_reml = repr(profile_ci(bcg_es, reml_result))
+        assert "(ML profile; the REML estimate is -0.7452)" in r_reml
+
+    def test_repr_fe(self, bcg_es, fe_result):
+        assert "(≈ Wald)" in repr(profile_ci(bcg_es, fe_result))
 
     def test_method_on_meta_result(self, bcg_es, reml_result):
         out = reml_result.profile_ci(bcg_es)
         assert isinstance(out, ProfileCIResult)
+        assert out.original is reml_result
 
     def test_accessible_from_top_level(self, bcg_es, reml_result):
         out = gd.profile_ci(bcg_es, reml_result)
