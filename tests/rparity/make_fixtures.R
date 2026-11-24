@@ -290,6 +290,104 @@ for (pc in pu_cases) {
 assignInNamespace("bisect", pu_bisect, ns = "puniform")
 write_fixture("puniform")
 
+# ── Robust variance estimation: robumeta::robu() ─────────────────────────────
+#
+# robumeta >= 2.1 and clubSandwich >= 0.5.10 (CRAN binaries are fine). robu() is closed form, and
+# every case is checked here against clubSandwich's coef_test(): with small = TRUE against CR2 with
+# Satterthwaite df, and with small = FALSE (CR0 scaled by N / (N - p), df = N - p) against CR1p
+# with test = "naive-tp".
+# The datasets go to tests/fixtures/robumeta_data.csv (`dataset`, `study`, `yi`, `vi`, `x1`...).
+
+suppressMessages({library(robumeta); library(clubSandwich)})
+
+corr_only1 <- transform(corrdat, only1 = as.numeric(studyid == 1))
+rve_data <- list(
+  # Correlated effects: 172 effects in 39 studies.
+  corr       = list(d = corrdat, study = "studyid", y = "effectsize", v = "var",
+                    x = c("males", "college", "binge")),
+  # A covariate that is nonzero in one study only, so that study's I - H_jj is singular and CR2
+  # needs a generalized inverse.
+  corr_only1 = list(d = corr_only1, study = "studyid", y = "effectsize", v = "var",
+                    x = c("males", "only1")),
+  # Hierarchical effects: 68 effects in 15 studies.
+  hier       = list(d = hierdat, study = "studyid", y = "effectsize", v = "var",
+                    x = c("binge", "followup", "sreport", "age")),
+  # Intercept only: 179 effects in 66 studies.
+  hedges     = list(d = hedgesdat, study = "study", y = "effectsize", v = "vareffsize",
+                    x = character(0)),
+  # 300 effects in 28 studies.
+  sm         = list(d = corrdat.sm, study = "studynum", y = "effect.size", v = "var.eff.size",
+                    x = c("personal", "perwhite", "wave")),
+  # Intercept only, 9 studies with character labels.
+  osw        = list(d = oswald2013.ex1, study = "Study", y = "effect.size", v = "var.eff.size",
+                    x = character(0))
+)
+
+rve_rows <- do.call(rbind, lapply(names(rve_data), function(n) {
+  r <- rve_data[[n]]
+  out <- data.frame(dataset = n, study = as.character(r$d[[r$study]]),
+                    yi = sprintf("%.17g", r$d[[r$y]]), vi = sprintf("%.17g", r$d[[r$v]]))
+  for (j in 1:4) {
+    out[[paste0("x", j)]] <- if (j <= length(r$x)) sprintf("%.17g", r$d[[r$x[j]]]) else ""
+  }
+  out
+}))
+write.csv(rve_rows, "tests/fixtures/robumeta_data.csv", row.names = FALSE)
+cat("Wrote", nrow(rve_rows), "rows to tests/fixtures/robumeta_data.csv\n")
+
+add("meta", robumeta_version = as.character(packageVersion("robumeta")),
+    clubSandwich_version = as.character(packageVersion("clubSandwich")))
+
+rve_cases <- list(
+  list(d = "corr",       model = "CORR", rho = 0.8, small = TRUE),
+  list(d = "corr",       model = "CORR", rho = 0.8, small = FALSE),
+  list(d = "corr",       model = "CORR", rho = 0,   small = TRUE),
+  list(d = "corr",       model = "CORR", rho = 1,   small = TRUE),
+  list(d = "corr",       model = "HIER", rho = 0.8, small = TRUE),
+  list(d = "corr_only1", model = "CORR", rho = 0.8, small = TRUE),
+  list(d = "hier",       model = "HIER", rho = 0.8, small = TRUE),
+  list(d = "hier",       model = "HIER", rho = 0.8, small = FALSE),
+  list(d = "hier",       model = "CORR", rho = 0.8, small = TRUE),
+  list(d = "hedges",     model = "CORR", rho = 0.8, small = TRUE),
+  list(d = "hedges",     model = "CORR", rho = 0.8, small = FALSE),
+  list(d = "sm",         model = "CORR", rho = 0.8, small = TRUE),
+  list(d = "sm",         model = "HIER", rho = 0.8, small = TRUE),
+  list(d = "osw",        model = "CORR", rho = 0.8, small = TRUE)
+)
+
+for (rc in rve_cases) {
+  r <- rve_data[[rc$d]]
+  dat <- data.frame(y = r$d[[r$y]], v = r$d[[r$v]], s = r$d[[r$study]], r$d[r$x])
+  form <- reformulate(if (length(r$x)) r$x else "1", response = "y")
+  f <- robu(form, data = dat, studynum = s, var.eff.size = v, modelweights = rc$model,
+            rho = rc$rho, small = rc$small)
+  tab <- f$reg_table
+  if (rc$small) {
+    ct <- coef_test(f, vcov = "CR2", test = "Satterthwaite")
+    stopifnot(isTRUE(all.equal(tab$SE, ct$SE, tolerance = 1e-10)),
+              isTRUE(all.equal(tab$dfs, ct$df_Satt, tolerance = 1e-10)))
+  } else {
+    ct <- coef_test(f, vcov = "CR1p", test = "naive-tp")
+    stopifnot(isTRUE(all.equal(tab$SE, ct$SE, tolerance = 1e-10)),
+              isTRUE(all.equal(tab$dfs, ct$df_t, tolerance = 1e-10)))
+  }
+  vals <- list(p = nrow(tab), n_clusters = f$N, k = f$M, tau2 = c(f$mod_info$tau.sq),
+               omega2 = if (rc$model == "HIER") c(f$mod_info$omega.sq) else NA,
+               i2 = if (rc$model == "CORR") c(f$mod_info$I.2) else NA)
+  for (j in seq_len(nrow(tab))) {
+    vals[[paste0("b", j)]] <- tab$b.r[j]
+    vals[[paste0("se", j)]] <- tab$SE[j]
+    vals[[paste0("df", j)]] <- tab$dfs[j]
+    vals[[paste0("pval", j)]] <- tab$prob[j]
+    vals[[paste0("ci_lb", j)]] <- tab$CI.L[j]
+    vals[[paste0("ci_ub", j)]] <- tab$CI.U[j]
+  }
+  case <- paste("rve", rc$d, rc$model, rc$rho, if (rc$small) "small" else "nosmall", sep = "|")
+  do.call(add, c(list(case), vals))
+}
+
+write_fixture("rve")
+
 # ── Effect sizes: escalc() ───────────────────────────────────────────────────
 #
 # One row per study, in tests/fixtures/metafor_es.csv: `case` (glassdelta measure|dataset),
