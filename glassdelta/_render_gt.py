@@ -61,13 +61,14 @@ _MEASURE_LABELS: dict[str, tuple[str, str]] = {
     "OR": ("Odds Ratio", "Log Odds Ratio"),
     "RR": ("Risk Ratio", "Log Risk Ratio"),
     "RD": ("Risk Difference", "Risk Difference"),
-    "COR": ("Fisher's z (Correlation)", "Fisher's z"),
+    "COR": ("Correlation (r)", "Correlation (r)"),
     "PLO": ("Proportion", "Logit Proportion"),
     "PRAW": ("Proportion", "Proportion"),
     "IRR": ("Incidence Rate Ratio", "Log Incidence Rate Ratio"),
     "IR": ("Incidence Rate", "Log Incidence Rate"),
     "ZCOR": ("Correlation (r)", "Fisher's z"),
     "SMCC": ("Std. Mean Change", "Std. Mean Change"),
+    "SMCR": ("Std. Mean Change", "Std. Mean Change"),
     "ROM": ("Ratio of Means", "Log Ratio of Means"),
     "PETO": ("Peto OR", "Log Peto OR"),
     "PFT": ("Proportion", "FT Double Arcsine"),
@@ -81,7 +82,9 @@ def _back_transform(x: Any, measure: str) -> Any:
     if measure in _TANH_MEASURES:
         return np.tanh(x)
     elif measure in _ASIN2_MEASURES:
-        return np.sin(x / 2.0) ** 2
+        # Simple inverse of the Freeman-Tukey transform (metafor scale, range [0, π/2]); metafor's
+        # transf.ipft.hm refines this with the harmonic mean of the sample sizes
+        return np.sin(np.clip(x, 0.0, np.pi / 2.0)) ** 2
     else:
         return np.exp(x)
 
@@ -153,9 +156,9 @@ def summary_table(
             ci_lo_bt = float(np.tanh(ci_lo))
             ci_hi_bt = float(np.tanh(ci_hi))
         elif result.measure in _ASIN2_MEASURES:
-            est_bt = float(np.sin(est / 2.0) ** 2)
-            ci_lo_bt = float(np.sin(ci_lo / 2.0) ** 2)
-            ci_hi_bt = float(np.sin(ci_hi / 2.0) ** 2)
+            est_bt = float(_back_transform(est, result.measure))
+            ci_lo_bt = float(_back_transform(ci_lo, result.measure))
+            ci_hi_bt = float(_back_transform(ci_hi, result.measure))
         else:
             est_bt = float(np.exp(est))
             ci_lo_bt = float(np.exp(ci_lo))
