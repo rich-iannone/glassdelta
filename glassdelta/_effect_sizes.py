@@ -11,6 +11,7 @@ from typing import Any
 import narwhals as nw
 import numpy as np
 from numpy.typing import NDArray
+from scipy.special import gammaln
 
 __all__ = ["EffectSizeResult", "effect_size"]
 
@@ -25,11 +26,15 @@ def _arr(x: Any) -> NDArray[_F64]:
 
 
 def _hedges_j(df: NDArray[_F64]) -> NDArray[_F64]:
-    """Small-sample correction J(m) = 1 − 3 / (4m − 1).
+    """Exact small-sample correction J(m) = Γ(m/2) / (√(m/2) Γ((m − 1)/2)).
 
-    Hedges (1981); Borenstein et al. (2009).
+    Hedges (1981); metafor `cmicalc()`. The familiar 1 − 3 / (4m − 1) is an approximation to this.
+    J is undefined (NaN) for m <= 1.
     """
-    return 1.0 - 3.0 / (4.0 * df - 1.0)
+    m = np.asarray(df, dtype=_F64)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        j = np.exp(gammaln(m / 2.0) - 0.5 * np.log(m / 2.0) - gammaln((m - 1.0) / 2.0))
+    return np.where(m > 1.0, j, np.nan)
 
 
 # ── Per-measure calculators ───────────────────────────────────────────────────
@@ -46,15 +51,14 @@ def _calc_smd(
     """Standardized mean difference (Hedges' g) with LS variance.
 
     Hedges and Olkin (1985); Viechtbauer (2010), metafor `measure="SMD"`. The pooled-SD denominator
-    uses the within-group formula (equal-variance assumption). The LS (large-sample) variance
-    approximation is the metafor default.
+    uses the within-group formula (equal-variance assumption). The bias correction is the exact J
+    and the variance is the large-sample 1/n1 + 1/n2 + g² / (2(n1 + n2)), both metafor defaults.
     """
     df = n1 + n2 - 2.0
     sp = np.sqrt(((n1 - 1.0) * sd1**2 + (n2 - 1.0) * sd2**2) / df)
     d = (m1 - m2) / sp
-    j = _hedges_j(df)
-    yi = j * d
-    vi = j**2 * ((n1 + n2) / (n1 * n2) + yi**2 / (2.0 * (n1 + n2 - 2.0)))
+    yi = _hedges_j(df) * d
+    vi = 1.0 / n1 + 1.0 / n2 + yi**2 / (2.0 * (n1 + n2))
     return yi, vi
 
 
@@ -121,13 +125,14 @@ def _calc_cor(
     ri: NDArray[_F64],
     ni: NDArray[_F64],
 ) -> tuple[NDArray[_F64], NDArray[_F64]]:
-    """Fisher's z-transformed correlation.
+    """Raw (untransformed) correlation coefficient.
 
-    Fisher (1915, 1921); Borenstein et al. (2009). The variance 1/(n - 3) is the standard
-    large-sample approximation.
+    Uses the large-sample variance (1 - r²)² / (n - 1), as in metafor `measure="COR"`. Olkin and
+    Pratt (1958); Borenstein et al. (2009). Use `"ZCOR"` for Fisher's z, whose variance does not
+    depend on r.
     """
-    yi = np.arctanh(ri)
-    vi = 1.0 / (ni - 3.0)
+    yi = ri.copy()
+    vi = (1.0 - ri**2) ** 2 / (ni - 1.0)
     return yi, vi
 
 
@@ -137,14 +142,12 @@ def _calc_plo(
 ) -> tuple[NDArray[_F64], NDArray[_F64]]:
     """Logit-transformed proportion.
 
-    `xi` = events, `ni` = total. A continuity correction of 0.5 is applied when `xi == 0` (add) or
-    `xi == ni` (subtract). Cox (1970); Borenstein et al. (2009).
+    `xi` = events, `ni` = total. Cox (1970); Borenstein et al. (2009). Apply a continuity
+    correction via `effect_size(cc=...)` before calling this function when `xi` may be 0 or `ni`.
     """
-    xi = xi.copy()
-    xi[xi == 0] += 0.5
-    xi[xi == ni] -= 0.5
-    yi = np.log(xi / (ni - xi))
-    vi = 1.0 / xi + 1.0 / (ni - xi)
+    with np.errstate(divide="ignore"):
+        yi = np.log(xi / (ni - xi))
+        vi = 1.0 / xi + 1.0 / (ni - xi)
     return yi, vi
 
 
@@ -157,10 +160,12 @@ def _calc_irr(
     """Log incidence rate ratio.
 
     `x1i`/`t1i` = events/person-time group 1. Analogous for group 2. Rothman, Greenland & Lash
-    (2008).
+    (2008). Apply a continuity correction via `effect_size(cc=...)` before calling this function
+    when a count may be zero.
     """
-    yi = np.log(x1i / t1i) - np.log(x2i / t2i)
-    vi = 1.0 / x1i + 1.0 / x2i
+    with np.errstate(divide="ignore"):
+        yi = np.log(x1i / t1i) - np.log(x2i / t2i)
+        vi = 1.0 / x1i + 1.0 / x2i
     return yi, vi
 
 
@@ -190,7 +195,8 @@ def _calc_praw(
 ) -> tuple[NDArray[_F64], NDArray[_F64]]:
     """Raw (untransformed) proportion.
 
-    `xi` = event count, `ni` = total. Borenstein et al. (2009).
+    `xi` = event count, `ni` = total. Borenstein et al. (2009). The variance p(1 - p) / n is zero
+    when `xi` is 0 or `ni`, so `effect_size()` applies its continuity correction there too.
     """
     yi = xi / ni
     vi = xi * (ni - xi) / ni**3
@@ -203,10 +209,13 @@ def _calc_ir(
 ) -> tuple[NDArray[_F64], NDArray[_F64]]:
     """Log incidence rate for a single group.
 
-    `x1i` = event count, `t1i` = person-time at risk. Rothman, Greenland & Lash (2008).
+    `x1i` = event count, `t1i` = person-time at risk. Rothman, Greenland & Lash (2008); metafor
+    `measure="IRLN"`. Apply a continuity correction via `effect_size(cc=...)` before calling this
+    function when a count may be zero.
     """
-    yi = np.log(x1i / t1i)
-    vi = 1.0 / x1i
+    with np.errstate(divide="ignore"):
+        yi = np.log(x1i / t1i)
+        vi = 1.0 / x1i
     return yi, vi
 
 
@@ -235,9 +244,10 @@ def _calc_rom(
     """Log ratio of means (response ratio).
 
     `m1i`/`m2i` = group means, `sd1i`/`sd2i` = standard deviations, `n1i`/`n2i` = sample sizes.
-    Back-transform via `exp` recovers the ratio m2/m1.
+    Back-transform via `exp` recovers the ratio m1/m2. Includes the second-order bias correction
+    (sd1²/(n1 m1²) - sd2²/(n2 m2²)) / 2, as metafor does by default (`correct=TRUE`).
 
-    Lajeunesse (2011); Borenstein et al. (2009).
+    Lajeunesse (2011, 2015); Borenstein et al. (2009).
     """
     m1 = np.asarray(m1i, dtype=np.float64)
     m2 = np.asarray(m2i, dtype=np.float64)
@@ -245,8 +255,10 @@ def _calc_rom(
     sd2 = np.asarray(sd2i, dtype=np.float64)
     n1 = np.asarray(n1i, dtype=np.float64)
     n2 = np.asarray(n2i, dtype=np.float64)
-    yi = np.log(m2 / m1)
-    vi = sd1**2 / (n1 * m1**2) + sd2**2 / (n2 * m2**2)
+    cv2_1 = sd1**2 / (n1 * m1**2)
+    cv2_2 = sd2**2 / (n2 * m2**2)
+    yi = np.log(m1 / m2) + 0.5 * (cv2_1 - cv2_2)
+    vi = cv2_1 + cv2_2
     return yi, vi
 
 
@@ -283,13 +295,14 @@ def _calc_pft(
     """Freeman-Tukey double arcsine transformation for a single proportion.
 
     `xi` = event count, `ni` = sample size. More stable than the raw arcsine near 0 or 1
-    and for small samples. Back-transform via `sin(yi / 2)^2` recovers the proportion
-    (exact as n → ∞). Freeman & Tukey (1950); Miller (1978).
+    and for small samples, and defined at `xi = 0` and `xi = ni` without a continuity correction.
+    Uses metafor's scale (half the sum of the two arcsines, variance 1 / (4n + 2)), so
+    `sin(yi)^2` recovers the proportion (exact as n → ∞). Freeman & Tukey (1950); Miller (1978).
     """
     xi = np.asarray(xi, dtype=np.float64)
     ni = np.asarray(ni, dtype=np.float64)
-    yi = np.arcsin(np.sqrt(xi / (ni + 1.0))) + np.arcsin(np.sqrt((xi + 1.0) / (ni + 1.0)))
-    vi = 1.0 / (ni + 0.5)
+    yi = 0.5 * (np.arcsin(np.sqrt(xi / (ni + 1.0))) + np.arcsin(np.sqrt((xi + 1.0) / (ni + 1.0))))
+    vi = 1.0 / (4.0 * ni + 2.0)
     return yi, vi
 
 
@@ -317,7 +330,8 @@ def _calc_cvr(
     """Log coefficient of variation ratio.
 
     `m1i`/`m2i` = group means, `sd1i`/`sd2i` = standard deviations, `n1i`/`n2i` = sample sizes.
-    Back-transform via `exp` recovers the CV ratio. Nakagawa et al. (2015).
+    Back-transform via `exp` recovers the CV ratio (CV1/CV2). Includes the bias corrections for the
+    log SD and the log mean, as metafor does by default (`correct=TRUE`). Nakagawa et al. (2015).
     """
     m1 = np.asarray(m1i, dtype=np.float64)
     m2 = np.asarray(m2i, dtype=np.float64)
@@ -325,13 +339,12 @@ def _calc_cvr(
     sd2 = np.asarray(sd2i, dtype=np.float64)
     n1 = np.asarray(n1i, dtype=np.float64)
     n2 = np.asarray(n2i, dtype=np.float64)
-    yi = np.log(sd2 / m2) - np.log(sd1 / m1)
-    vi = (
-        sd1**2 / (n1 * m1**2)
-        + 1.0 / (2.0 * (n1 - 1.0))
-        + sd2**2 / (n2 * m2**2)
-        + 1.0 / (2.0 * (n2 - 1.0))
-    )
+    cv2_1 = sd1**2 / (n1 * m1**2)
+    cv2_2 = sd2**2 / (n2 * m2**2)
+    lsd_1 = 1.0 / (2.0 * (n1 - 1.0))
+    lsd_2 = 1.0 / (2.0 * (n2 - 1.0))
+    yi = np.log(sd1 / m1) - np.log(sd2 / m2) + lsd_1 - lsd_2 + 0.5 * (cv2_2 - cv2_1)
+    vi = cv2_1 + lsd_1 + cv2_2 + lsd_2
     return yi, vi
 
 
@@ -344,14 +357,42 @@ def _calc_vr(
     """Log variability ratio.
 
     `sd1i`/`sd2i` = group standard deviations, `n1i`/`n2i` = sample sizes.
-    Back-transform via `exp` recovers the SD ratio (sd2/sd1). Nakagawa et al. (2015).
+    Back-transform via `exp` recovers the SD ratio (sd1/sd2). Includes the bias correction
+    1/(2(n1 - 1)) - 1/(2(n2 - 1)), as metafor does by default (`correct=TRUE`). Nakagawa et al.
+    (2015).
     """
     sd1 = np.asarray(sd1i, dtype=np.float64)
     sd2 = np.asarray(sd2i, dtype=np.float64)
     n1 = np.asarray(n1i, dtype=np.float64)
     n2 = np.asarray(n2i, dtype=np.float64)
-    yi = np.log(sd2 / sd1)
-    vi = 1.0 / (2.0 * (n1 - 1.0)) + 1.0 / (2.0 * (n2 - 1.0))
+    lsd_1 = 1.0 / (2.0 * (n1 - 1.0))
+    lsd_2 = 1.0 / (2.0 * (n2 - 1.0))
+    yi = np.log(sd1 / sd2) + lsd_1 - lsd_2
+    vi = lsd_1 + lsd_2
+    return yi, vi
+
+
+def _calc_smcr(
+    m1i: NDArray[_F64],
+    m2i: NDArray[_F64],
+    sd1i: NDArray[_F64],
+    ni: NDArray[_F64],
+    ri: NDArray[_F64],
+) -> tuple[NDArray[_F64], NDArray[_F64]]:
+    """Standardized mean change using raw-score standardization (pre-post design).
+
+    `m1i`/`m2i` = means at the two measurement occasions, `sd1i` = the standardizing SD (usually
+    the pre-test SD), `ni` = sample size, `ri` = correlation between the two occasions. The
+    effect is J(n - 1) (m1 - m2) / sd1, so pass the post-test mean as `m1i` for positive values
+    to mean an increase. Becker (1988); Morris (2000); metafor `measure="SMCR"`.
+    """
+    ni = np.asarray(ni, dtype=np.float64)
+    ri = np.asarray(ri, dtype=np.float64)
+    d = (np.asarray(m1i, dtype=np.float64) - np.asarray(m2i, dtype=np.float64)) / np.asarray(
+        sd1i, dtype=np.float64
+    )
+    yi = _hedges_j(ni - 1.0) * d
+    vi = 2.0 * (1.0 - ri) / ni + yi**2 / (2.0 * ni)
     return yi, vi
 
 
@@ -359,23 +400,25 @@ def _calc_smcc(
     m1i: NDArray[_F64],
     m2i: NDArray[_F64],
     sd1i: NDArray[_F64],
+    sd2i: NDArray[_F64],
     ni: NDArray[_F64],
     ri: NDArray[_F64],
 ) -> tuple[NDArray[_F64], NDArray[_F64]]:
-    """Standardized mean change (within-subject pre-post design) with Hedges' bias correction.
+    """Standardized mean change using change-score standardization (pre-post design).
 
-    `m1i` = pre-test mean, `m2i` = post-test mean, `sd1i` = pre-test SD, `ni` = sample size,
-    `ri` = pre-post correlation. Hedges (1981); Borenstein et al. (2009).
+    `m1i`/`m2i` = means at the two measurement occasions, `sd1i`/`sd2i` = the corresponding SDs,
+    `ni` = sample size, `ri` = correlation between the two occasions. The effect is
+    J(n - 1) (m1 - m2) / sd_diff, where sd_diff = √(sd1² + sd2² - 2 r sd1 sd2) is the SD of the
+    change scores. Gibbons et al. (1993); metafor `measure="SMCC"`.
     """
+    sd1 = np.asarray(sd1i, dtype=np.float64)
+    sd2 = np.asarray(sd2i, dtype=np.float64)
     ni = np.asarray(ni, dtype=np.float64)
     ri = np.asarray(ri, dtype=np.float64)
-    d = (np.asarray(m2i, dtype=np.float64) - np.asarray(m1i, dtype=np.float64)) / np.asarray(
-        sd1i, dtype=np.float64
-    )
-    c = 1.0 - 3.0 / (4.0 * (ni - 1.0) - 1.0)
-    c = np.where(ni > 2, c, 1.0)
-    yi = c * d
-    vi = 2.0 * (1.0 - ri) / ni + yi**2 / (2.0 * (ni - 1.0))
+    sd_diff = np.sqrt(sd1**2 + sd2**2 - 2.0 * ri * sd1 * sd2)
+    d = (np.asarray(m1i, dtype=np.float64) - np.asarray(m2i, dtype=np.float64)) / sd_diff
+    yi = _hedges_j(ni - 1.0) * d
+    vi = 1.0 / ni + yi**2 / (2.0 * ni)
     return yi, vi
 
 
@@ -396,7 +439,8 @@ _REQUIRED_COLS: dict[str, list[str]] = {
     "IRR": ["x1i", "t1i", "x2i", "t2i"],
     "IR": ["x1i", "t1i"],
     "ZCOR": ["ri", "ni"],
-    "SMCC": ["m1i", "m2i", "sd1i", "ni", "ri"],
+    "SMCR": ["m1i", "m2i", "sd1i", "ni", "ri"],
+    "SMCC": ["m1i", "m2i", "sd1i", "sd2i", "ni", "ri"],
     "ROM": ["m1i", "m2i", "sd1i", "sd2i", "n1i", "n2i"],
     "MN": ["mi", "sei"],
     "CVR": ["m1i", "m2i", "sd1i", "sd2i", "n1i", "n2i"],
@@ -477,21 +521,31 @@ def effect_size(
         * `"RR"`: log risk ratio (2x2 table)
         * `"RD"`: risk difference (absolute risk difference, 2x2 table)
         * `"PETO"`: Peto's log odds ratio for rare events (2x2 table)
-        * `"COR"`: Fisher's z-transformed correlation
+        * `"COR"`: raw correlation coefficient r
         * `"PLO"`: logit-transformed proportion
         * `"PRAW"`: raw (untransformed) proportion
         * `"PFT"`: Freeman-Tukey double arcsine transformation for proportions
         * `"IRR"`: log incidence rate ratio (two-group)
         * `"IR"`: log incidence rate (single-group)
         * `"ZCOR"`: Fisher's z (back-transforms to correlation r via tanh)
-        * `"SMCC"`: standardized mean change for pre-post (within-subject) designs
-        * `"ROM"`: log ratio of means (back-transforms to ratio m2/m1 via exp)
+        * `"SMCR"`: standardized mean change for pre-post designs, standardized by `sd1i`
+        * `"SMCC"`: standardized mean change for pre-post designs, standardized by the SD of the
+          change scores
+        * `"ROM"`: log ratio of means (back-transforms to ratio m1/m2 via exp)
+        * `"MN"`: raw mean (single group)
+        * `"CVR"`: log coefficient of variation ratio (CV1/CV2)
+        * `"VR"`: log variability ratio (sd1/sd2)
 
+        Two-group measures compare group 1 with group 2 (e.g. m1 - m2 or log(m1/m2)), and
+        change-score measures compare occasion 1 with occasion 2, as in metafor.
     cc : float or None
-        Continuity correction added to all four cells of any 2×2 table study where at least one
-        cell is zero. Applies to `"OR"`, `"RR"`, `"RD"`, and `"PETO"`. Default 0.5 (Gart &
-        Zweifel, 1967; Woolf, 1955). Set to `None` to disable — use only when you are certain no
-        zero cells are present, as log-scale measures are undefined otherwise.
+        Continuity correction for zero counts, applied study by study as metafor's `escalc()` does
+        by default (`add=1/2, to="only0"`): to all four cells of a 2×2 table with a zero cell
+        (`"OR"`, `"RR"`, `"RD"`, `"PETO"`); to `xi` and `ni - xi` when `xi` is 0 or `ni`
+        (`"PLO"`, `"PRAW"`); to both counts when either is zero (`"IRR"`); and to a zero count
+        (`"IR"`). `"PFT"` needs no correction. Default 0.5 (Gart & Zweifel, 1967; Woolf, 1955).
+        Set to `None` to disable — use only when you are certain no zero counts are present, as
+        log-scale measures are undefined otherwise.
     labels : str, optional
         Column name containing study labels.
     **col_args : str
@@ -506,8 +560,11 @@ def effect_size(
         PLO, PRAW, PFT     xi, ni
         IRR                x1i, t1i, x2i, t2i
         IR                 x1i, t1i
-        SMCC               m1i, m2i, sd1i, ni, ri
-        ROM                m1i, m2i, sd1i, sd2i, n1i, n2i
+        SMCR               m1i, m2i, sd1i, ni, ri
+        SMCC               m1i, m2i, sd1i, sd2i, ni, ri
+        ROM, CVR           m1i, m2i, sd1i, sd2i, n1i, n2i
+        VR                 sd1i, sd2i, n1i, n2i
+        MN                 mi, sei
         ============       ======================================
 
     Returns
@@ -562,6 +619,16 @@ def effect_size(
         cols["bi"] = bi_c
         cols["ci"] = ci_c
         cols["di"] = di_c
+    elif cc is not None and measure in {"PLO", "PRAW"}:
+        zero_mask = (cols["xi"] == 0) | (cols["xi"] == cols["ni"])
+        cols["xi"] = np.where(zero_mask, cols["xi"] + cc, cols["xi"])
+        cols["ni"] = np.where(zero_mask, cols["ni"] + 2.0 * cc, cols["ni"])
+    elif cc is not None and measure == "IRR":
+        zero_mask = (cols["x1i"] == 0) | (cols["x2i"] == 0)
+        cols["x1i"] = np.where(zero_mask, cols["x1i"] + cc, cols["x1i"])
+        cols["x2i"] = np.where(zero_mask, cols["x2i"] + cc, cols["x2i"])
+    elif cc is not None and measure == "IR":
+        cols["x1i"] = np.where(cols["x1i"] == 0, cols["x1i"] + cc, cols["x1i"])
 
     study_labels: list[str] | None = None
     if labels is not None:
@@ -607,11 +674,20 @@ def effect_size(
         yi, vi = _calc_ir(cols["x1i"], cols["t1i"])
     elif measure == "ZCOR":
         yi, vi = _calc_zcor(cols["ri"], cols["ni"])
+    elif measure == "SMCR":
+        yi, vi = _calc_smcr(
+            cols["m1i"],
+            cols["m2i"],
+            cols["sd1i"],
+            cols["ni"],
+            cols["ri"],
+        )
     elif measure == "SMCC":
         yi, vi = _calc_smcc(
             cols["m1i"],
             cols["m2i"],
             cols["sd1i"],
+            cols["sd2i"],
             cols["ni"],
             cols["ri"],
         )
