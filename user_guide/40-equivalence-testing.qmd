@@ -21,7 +21,7 @@ Each is tested at level `alpha`. When *both* are rejected, equivalence is establ
 p_TOST = max(p_lower, p_upper)
 ```
 
-An equivalent decision rule uses the `(1 − 2·alpha) × 100%` confidence interval: equivalence holds when that interval lies entirely within `[lower, upper]`. For the default `alpha = 0.05` this is the 90% CI.
+An equivalent decision rule uses the `(1 − 2·alpha) × 100%` confidence interval: equivalence holds when that interval lies entirely within `[lower, upper]`. For the default `alpha = 0.05` this is the 90% CI. `lower` must be less than `upper`, and `alpha` must be below 0.5.
 
 ## Specifying bounds
 
@@ -33,7 +33,7 @@ Equivalence bounds must be chosen on subject-matter grounds *before* seeing the 
 
 ## Log-scale vs natural scale
 
-For ratio measures (OR, RR, IRR) `meta()` returns estimates on the *log* scale. Equivalence bounds must therefore also be specified on the log scale. If you prefer to reason on the natural scale, exponentiate your bounds:
+For ratio measures (OR, RR, IRR) `meta()` returns estimates on the *log* scale. Equivalence bounds must therefore also be specified on the log scale. If you prefer to reason on the natural scale, take the log of your bounds:
 
 ```python
 import numpy as np
@@ -48,6 +48,7 @@ upper = np.log(1.25)  # corresponds to OR = 1.25
 - `p_tost` — the combined TOST p-value; equivalence is declared when `p_tost < alpha`.
 - `equivalent` — boolean verdict.
 - `ci_low`, `ci_high` — the `(1 − 2·alpha) × 100%` CI for cross-checking with the CI-based rule.
+- `stat_lower`, `stat_upper` and `df` — the two test statistics and, under Hartung-Knapp, their degrees of freedom.
 
 ### BCG example on log OR scale
 
@@ -65,12 +66,13 @@ bcg = pd.DataFrame({
 es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
 m = gd.meta(es)
 
-# Narrow bounds: BCG effect (≈ −0.71 log OR) is clearly outside ±0.1
+# Narrow bounds: BCG effect (≈ −0.75 log OR) is clearly outside ±0.1
 gd.equiv_test(es, m, lower=-0.1, upper=0.1)
 ```
 
+Even a margin of ±log(2) ≈ ±0.693, a halving or doubling of the odds, doesn't establish equivalence. The estimate lies just below the lower bound, so the test of H₀₁ can't reject:
+
 ```{python}
-# Wide bounds: ±log(2) ≈ ±0.693 — the BCG effect sits inside these
 gd.equiv_test(es, m, lower=-np.log(2), upper=np.log(2))
 ```
 
@@ -94,3 +96,22 @@ smd_es = gd.EffectSizeResult(
 m_smd = gd.meta(smd_es)
 gd.equiv_test(smd_es, m_smd, lower=-0.2, upper=0.2)
 ```
+
+## Hartung-Knapp results
+
+The tests use the same reference distribution as `result`. That is the standard normal by default, and t with k − 1 degrees of freedom when the result was fitted with `hartung_knapp=True`, together with its adjusted standard error. The `(1 − 2·alpha)` CI is then exactly the CI that `meta()` reports at that level. This matches metafor's `rma(test="knha")`. With few studies the t reference can change the verdict:
+
+```{python}
+es6 = gd.EffectSizeResult(
+    yi=np.array([0.05, 0.18, -0.03, 0.12, 0.02, 0.09]),
+    vi=np.array([0.004, 0.006, 0.003, 0.005, 0.004, 0.006]),
+    measure="SMD",
+)
+gd.equiv_test(es6, gd.meta(es6), lower=-0.12, upper=0.12)
+```
+
+```{python}
+gd.equiv_test(es6, gd.meta(es6, hartung_knapp=True), lower=-0.12, upper=0.12)
+```
+
+`meta()` ignores `hartung_knapp` for fixed/common-effect models, so FE/CE results always use the normal.
