@@ -28,7 +28,12 @@ class TestBackTransform:
 
     def test_asin2_branch(self) -> None:
         result = _back_transform(1.0, "PFT")
-        assert result == pytest.approx(np.sin(1.0 / 2.0) ** 2)
+        assert result == pytest.approx(np.sin(1.0) ** 2)
+
+    def test_asin2_branch_clips_to_unit_interval(self) -> None:
+        # CI bounds can fall outside [0, π/2]; the back-transform must stay monotone
+        assert _back_transform(-0.1, "PFT") == 0.0
+        assert _back_transform(2.0, "PFT") == pytest.approx(1.0)
 
 
 # ── summary_table back-transform branches ───────────────────────────────────
