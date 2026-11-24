@@ -1,9 +1,9 @@
 """Numeric parity with metafor (R), using fixtures from tests/rparity/make_fixtures.R.
 
-Tolerances: closed-form results (classic Egger, k0 and its SE) must match to ~1e-10. Results that
-depend on an iteratively estimated τ² are compared at 1e-4, because metafor stops its τ²
-iterations at a change of 1e-5 by default; glassdelta solves the estimating equations more
-tightly (for PM, the generalized Q equals k - p to ~1e-12, against ~1e-4 for metafor).
+The fixtures are generated with tight convergence settings (a τ² change of 1e-12 rather than
+metafor's default 1e-5), so they hold the exact solutions. Closed-form results must match to
+1e-10; results that depend on an iteratively estimated τ² must match to 1e-9, absolute or
+relative, whichever is larger.
 """
 
 from __future__ import annotations
@@ -18,21 +18,35 @@ import pytest
 
 import glassdelta as gd
 from glassdelta._effect_sizes import EffectSizeResult
+from glassdelta._models import _tau2_mixed, _wls_fit
 
 pytestmark = pytest.mark.rparity
 
-_FIXTURE = Path(__file__).parent / "fixtures" / "metafor_pubbias.csv"
+_FIXTURES = Path(__file__).parent / "fixtures"
+
+Ref = dict[str, dict[str, str]]
 
 
-def _load() -> dict[str, dict[str, str]]:
-    ref: dict[str, dict[str, str]] = defaultdict(dict)
-    with _FIXTURE.open(newline="") as fh:
+def _load(family: str) -> Ref:
+    ref: Ref = defaultdict(dict)
+    with (_FIXTURES / f"metafor_{family}.csv").open(newline="") as fh:
         for row in csv.DictReader(fh):
             ref[row["case"]][row["key"]] = row["value"]
     return ref
 
 
-REF = _load()
+def _load_data() -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    cols: dict[str, list[tuple[float, float, float]]] = defaultdict(list)
+    with (_FIXTURES / "metafor_data.csv").open(newline="") as fh:
+        for row in csv.DictReader(fh):
+            cols[row["dataset"]].append((float(row["yi"]), float(row["vi"]), float(row["x"])))
+    arrays = {name: np.array(rows) for name, rows in cols.items()}
+    return {name: (a[:, 0], a[:, 1], a[:, 2]) for name, a in arrays.items()}
+
+
+REF = _load("pubbias")
+TAU2 = _load("tau2")
+DATA = _load_data()
 
 _BCG = pd.DataFrame(
     {
@@ -59,17 +73,17 @@ def _dataset(name: str) -> EffectSizeResult:
     return gd.effect_size(_BCG, measure=measure, ai="tpos", bi="tneg", ci="cpos", di="cneg")
 
 
-def _cases(prefix: str) -> list[str]:
-    return sorted(c for c in REF if c.split("|")[0] == prefix)
+def _cases(prefix: str, ref: Ref = REF) -> list[str]:
+    return sorted(c for c in ref if c.split("|")[0] == prefix)
 
 
 TOL_EXACT = 1e-10
-TOL_ITER = 1e-4
+TOL_ITER = 1e-9
 
 
-def _check(case: str, key: str, actual: float, tol: float) -> None:
-    expected = float(REF[case][key])
-    assert actual == pytest.approx(expected, abs=tol), f"{case} {key}"
+def _check(case: str, key: str, actual: float, tol: float, ref: Ref = REF) -> None:
+    expected = float(ref[case][key])
+    assert actual == pytest.approx(expected, rel=tol, abs=tol), f"{case} {key}"
 
 
 # ── Egger / regtest ───────────────────────────────────────────────────────────
@@ -120,7 +134,62 @@ def test_trimfill(case: str) -> None:
     _check(case, "tau2", tf.adjusted.tau2, TOL_ITER)
 
 
+# ── τ² estimators ─────────────────────────────────────────────────────────────
+
+
+def _data_es(dname: str) -> EffectSizeResult:
+    yi, vi, _ = DATA[dname]
+    return EffectSizeResult(yi=yi.copy(), vi=vi.copy(), measure="MD")
+
+
+# On the "bimodal" dataset REML and ML warn about a local maximum, as metafor does; that warning is
+# tested in tests/test_models.py.
+_IGNORE_LOCAL_MAX = pytest.mark.filterwarnings("ignore:.*local maximum:RuntimeWarning")
+
+
+@_IGNORE_LOCAL_MAX
+@pytest.mark.parametrize("case", _cases("tau2", TAU2))
+def test_tau2(case: str) -> None:
+    _, dname, method = case.split("|")
+    es = _data_es(dname)
+    m = gd.meta(es, method=method)
+    _check(case, "tau2", m.tau2, TOL_ITER, TAU2)
+    _check(case, "estimate", m.estimate, TOL_ITER, TAU2)
+    _check(case, "se", m.se, TOL_ITER, TAU2)
+    m_hk = gd.meta(es, method=method, hartung_knapp=True)
+    _check(case, "se_hk", m_hk.se, TOL_ITER, TAU2)
+
+
+@pytest.mark.parametrize("case", _cases("tau2_mods", TAU2))
+def test_tau2_mods(case: str) -> None:
+    _, dname, method = case.split("|")
+    yi, vi, x = DATA[dname]
+    X = np.column_stack([np.ones(len(yi)), x])
+    tau2 = _tau2_mixed(yi, vi, X, method)
+    beta, _, _ = _wls_fit(yi, X, 1.0 / (vi + tau2))
+    _check(case, "tau2", tau2, TOL_ITER, TAU2)
+    _check(case, "b0", float(beta[0]), TOL_ITER, TAU2)
+    _check(case, "b1", float(beta[1]), TOL_ITER, TAU2)
+
+
+@_IGNORE_LOCAL_MAX
+@pytest.mark.parametrize("case", _cases("tau2_ci", TAU2))
+def test_tau2_qprofile_ci(case: str) -> None:
+    _, dname = case.split("|")
+    m = gd.meta(_data_es(dname), method="REML")
+    assert m.tau2_ci_low is not None and m.tau2_ci_high is not None
+    assert m.i2_ci_low is not None and m.i2_ci_high is not None
+    _check(case, "tau2_lo", m.tau2_ci_low, TOL_ITER, TAU2)
+    _check(case, "tau2_hi", m.tau2_ci_high, TOL_ITER, TAU2)
+    _check(case, "i2_lo", m.i2_ci_low, TOL_ITER, TAU2)
+    _check(case, "i2_hi", m.i2_ci_high, TOL_ITER, TAU2)
+
+
 def test_fixture_is_complete() -> None:
     assert REF["meta"]["metafor_version"]
-    assert len(_cases("trimfill")) == 3 * 5 * 2 * 3
-    assert len(_cases("egger")) == 3 * 5
+    assert len(_cases("trimfill")) == 3 * 7 * 2 * 3
+    assert len(_cases("egger")) == 3 * 7
+    assert TAU2["meta"]["metafor_version"]
+    assert len(_cases("tau2", TAU2)) == 6 * 6
+    assert len(_cases("tau2_mods", TAU2)) == 5 * 6
+    assert len(_cases("tau2_ci", TAU2)) == 6
