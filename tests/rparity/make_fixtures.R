@@ -212,6 +212,84 @@ for (sc in sel_cases) {
 
 write_fixture("selmodel")
 
+# ── p-uniform: puniform::puniform() ──────────────────────────────────────────
+#
+# puniform >= 0.2.7 is needed (0.2.8 changed only hybrid(), puni_star() and the snapshot
+# functions). Its source build needs gfortran; without one, install the CRAN binary:
+#
+#   install.packages("puniform", type = "binary")
+#
+# puniform() finds its roots with an internal bisect() whose tolerance is 1e-4, so the P, LNP and
+# LN1MINP estimates and CIs are good to only ~5e-5. Run them with a 1e-13 tolerance instead.
+# method = "ML" uses optimize() and uniroot() at their default tolerances, and those can't be
+# passed in. So refit it here, with the package's own likelihood (puniform:::ml) and LR test: the
+# estimate solves the score equation of that likelihood, and the CI bounds solve the LR equation.
+
+suppressMessages(library(puniform))
+pu_ns <- asNamespace("puniform")
+pu_bisect <- get("bisect", envir = pu_ns)
+assignInNamespace("bisect", function(func, lo, hi, tol = 1e-4, verbose = FALSE, ...) {
+  pu_bisect(func, lo, hi, tol = 1e-13, verbose = verbose, ...)
+}, ns = "puniform")
+
+pu_ml_refit <- function(r, yi, vi, alpha, side) {
+  es <- puniform:::escompute(yi = yi, vi = vi, alpha = alpha / 2, side = side, measure = "SPE")
+  sub <- es[es$pval < alpha / 2, ]
+  ll <- function(d) puniform:::ml(d, yi = sub$yi, vi = sub$vi, zcv = sub$zcv)
+  score <- function(d) {  # derivative of puniform:::ml
+    s <- sqrt(sub$vi)
+    u <- sub$zcv - d / s
+    sum((sub$yi / s - d / s - exp(dnorm(u, log = TRUE) - pnorm(u, lower.tail = FALSE,
+                                                               log.p = TRUE))) / s)
+  }
+  # puniform() works on the right-sided scale, so flip a left-sided fit back to it.
+  sgn <- if (side == "left") -1 else 1
+  est0 <- sgn * r$est
+  est <- uniroot(score, est0 + c(-0.1, 0.1), tol = 1e-14)$root
+  stopifnot(abs(est - est0) < 1e-4, ll(est) >= ll(est0))
+  lr <- function(d) puniform:::LR_test(d.alt = est, d.null = d, yi = sub$yi, vi = sub$vi,
+                                       zcv = sub$zcv) - qchisq(0.95, df = 1)
+  b <- sort(sgn * c(r$ci.lb, r$ci.ub))
+  lb <- uniroot(lr, c(b[1] - 0.05, est), tol = 1e-14)$root
+  ub <- uniroot(lr, c(est, b[2] + 0.05), tol = 1e-14)$root
+  est_fe <- sum(es$yi / es$vi) / sum(1 / es$vi)
+  L0 <- puniform:::LR_test(d.alt = est, d.null = 0, yi = sub$yi, vi = sub$vi, zcv = sub$zcv)
+  Lpb <- puniform:::LR_test(d.alt = est, d.null = est_fe, yi = sub$yi, vi = sub$vi, zcv = sub$zcv)
+  ci <- sort(sgn * c(lb, ub))
+  modifyList(r, list(est = sgn * est, ci.lb = ci[1], ci.ub = ci[2],
+                     L.0 = L0, pval.0 = pchisq(L0, df = 1, lower.tail = FALSE),
+                     L.pb = Lpb, pval.pb = pchisq(Lpb, df = 1, lower.tail = FALSE)))
+}
+
+add("meta", puniform_version = as.character(packageVersion("puniform")))
+
+pu_cases <- list(
+  list(d = "hackshaw", side = "right", alpha = 0.05),
+  list(d = "hackshaw", side = "right", alpha = 0.10),
+  list(d = "bcg_rr",   side = "left",  alpha = 0.05),
+  list(d = "sel",      side = "right", alpha = 0.05),
+  list(d = "molloy",   side = "right", alpha = 0.05),
+  list(d = "molloy",   side = "right", alpha = 0.10)
+)
+
+for (pc in pu_cases) {
+  dat <- all_data[[pc$d]]
+  for (meth in c("P", "LNP", "LN1MINP", "ML")) {
+    r <- puniform(yi = dat$yi, vi = dat$vi, alpha = pc$alpha, side = pc$side, method = meth)
+    # Every case is in the range where puniform() computes tail probabilities exactly, rather
+    # than through its asymptotic approximation (approx_puni).
+    stopifnot(r$approx.est == 0, r$approx.ci.lb == 0, r$approx.0.imp == 0, r$approx.pb == 0)
+    if (meth == "ML") r <- pu_ml_refit(r, dat$yi, dat$vi, pc$alpha, pc$side)
+    add(paste("puniform", pc$d, pc$side, pc$alpha, meth, sep = "|"),
+        estimate = r$est, ci_lb = r$ci.lb, ci_ub = r$ci.ub, ksig = r$ksig,
+        L0 = r$L.0, pval0 = r$pval.0, Lpb = r$L.pb, pvalpb = r$pval.pb,
+        est_fe = r$est.fe, se_fe = r$se.fe, ci_lb_fe = r$ci.lb.fe, ci_ub_fe = r$ci.ub.fe)
+  }
+}
+
+assignInNamespace("bisect", pu_bisect, ns = "puniform")
+write_fixture("puniform")
+
 # ── Effect sizes: escalc() ───────────────────────────────────────────────────
 #
 # One row per study, in tests/fixtures/metafor_es.csv: `case` (glassdelta measure|dataset),
