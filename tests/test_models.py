@@ -11,17 +11,9 @@ import pytest
 from scipy.stats import chi2, norm
 from scipy.stats import t as t_dist
 
+from glassdelta import _models
 from glassdelta._effect_sizes import EffectSizeResult
-from glassdelta._models import (
-    _pool,
-    _tau2_dl,
-    _tau2_eb,
-    _tau2_ml,
-    _tau2_pm,
-    _tau2_reml,
-    _tau2_sj,
-    meta,
-)
+from glassdelta._models import _pool, _tau2, _tau2_mixed, meta
 
 # ── Shared fixture ────────────────────────────────────────────────────────────
 
@@ -74,104 +66,169 @@ class TestPool:
 # ── τ² estimators ─────────────────────────────────────────────────────────────
 
 
+def _q_star(yi: np.ndarray, vi: np.ndarray, tau2: float) -> float:
+    """Q with random-effects weights 1 / (vᵢ + τ²) around their weighted mean."""
+    wi = 1.0 / (vi + tau2)
+    mu = float(np.sum(wi * yi) / wi.sum())
+    return float(np.sum(wi * (yi - mu) ** 2))
+
+
+def _score(yi: np.ndarray, vi: np.ndarray, tau2: float, *, reml: bool) -> float:
+    """Derivative of the (restricted) log-likelihood with respect to τ² (intercept only)."""
+    wi = 1.0 / (vi + tau2)
+    mu = float(np.sum(wi * yi) / wi.sum())
+    s = 0.5 * (float(np.sum(wi**2 * (yi - mu) ** 2)) - float(wi.sum()))
+    if reml:
+        s += 0.5 * float(np.sum(wi**2)) / float(wi.sum())
+    return s
+
+
+# BCG trials 5, 7, 9 and 11 (log RR): the REML likelihood has an interior local maximum near
+# τ² = 0.075, but its global maximum is at τ² = 0. metafor warns and returns τ² = 0.
+_BIMODAL_YI = np.array([-0.21754732, -1.62089822, -0.46941765, -0.33935883])
+_BIMODAL_VI = np.array([0.05121017, 0.22301725, 0.05643421, 0.01241221])
+
+
 class TestTau2DL:
     def test_value(self) -> None:
-        tau2 = _tau2_dl(YI, VI)
+        tau2 = _tau2(YI, VI, "DL")
         assert tau2 == pytest.approx(TAU2_DL, rel=1e-8)
 
     def test_nonnegative(self) -> None:
         # Homogeneous data → τ² = 0
         yi = np.full(5, 0.3)
-        assert _tau2_dl(yi, VI) == pytest.approx(0.0, abs=1e-12)
+        assert _tau2(yi, VI, "DL") == pytest.approx(0.0, abs=1e-12)
 
     def test_positive_heterogeneity(self) -> None:
-        assert _tau2_dl(YI, VI) > 0.0
+        assert _tau2(YI, VI, "DL") > 0.0
 
 
-class TestTau2REML:
-    def test_nonnegative(self) -> None:
-        assert _tau2_reml(YI, VI) >= 0.0
+class TestTau2REMLML:
+    @pytest.mark.parametrize("method", ["REML", "ML"])
+    def test_score_is_zero_at_estimate(self, method: str) -> None:
+        tau2 = _tau2(YI, VI, method)
+        assert tau2 > 0.0
+        assert _score(YI, VI, tau2, reml=method == "REML") == pytest.approx(0.0, abs=1e-8)
 
-    def test_homogeneous_near_zero(self) -> None:
+    @pytest.mark.parametrize("method", ["REML", "ML"])
+    def test_homogeneous_is_exactly_zero(self, method: str) -> None:
         yi = np.full(5, 0.3)
-        assert _tau2_reml(yi, VI) == pytest.approx(0.0, abs=1e-5)
+        assert _tau2(yi, VI, method) == 0.0
 
-    def test_less_than_dl_typically(self) -> None:
-        # REML is typically smaller than DL for this dataset
-        tau2_reml = _tau2_reml(YI, VI)
-        assert tau2_reml < _tau2_dl(YI, VI) * 1.5  # generous bound
-
-
-class TestTau2ML:
-    def test_nonnegative(self) -> None:
-        assert _tau2_ml(YI, VI) >= 0.0
-
-    def test_homogeneous_near_zero(self) -> None:
-        yi = np.full(5, 0.3)
-        assert _tau2_ml(yi, VI) == pytest.approx(0.0, abs=1e-5)
+    @pytest.mark.parametrize("method", ["REML", "ML"])
+    def test_boundary_reached_from_positive_start(self, method: str) -> None:
+        # One imprecise outlier: Hedges' (unweighted) starting value is positive, but the optimum is
+        # τ² = 0. The iteration must stop exactly at the boundary rather than creep towards it.
+        yi = np.array([0.0, 0.01, -0.01, 0.0, 1.2])
+        vi = np.array([0.01, 0.01, 0.01, 0.01, 1.0])
+        assert _score(yi, vi, 0.0, reml=method == "REML") < 0.0
+        assert _tau2(yi, vi, method) == 0.0
 
     def test_ml_leq_reml(self) -> None:
-        # ML τ² ≤ REML τ² (ML is downward biased)
-        assert _tau2_ml(YI, VI) <= _tau2_reml(YI, VI) + 1e-6
+        assert _tau2(YI, VI, "ML") <= _tau2(YI, VI, "REML")
+
+    @pytest.mark.parametrize("method", ["REML", "ML", "PM"])
+    def test_large_tau2_not_capped(self, method: str) -> None:
+        # Raw-unit outcomes: τ² ≈ 1e5 is far above the old cap of max(100, 10·k·max vᵢ) = 960.
+        yi = np.array([1200.0, 850.0, 1430.0, 990.0, 1610.0, 700.0])
+        vi = np.array([4.0, 9.0, 6.25, 16.0, 2.25, 12.0])
+        tau2 = _tau2(yi, vi, method)
+        assert tau2 > 5e4
+        if method == "PM":
+            assert _q_star(yi, vi, tau2) == pytest.approx(len(yi) - 1, rel=1e-10)
+        else:
+            assert _score(yi, vi, tau2, reml=method == "REML") == pytest.approx(0.0, abs=1e-12)
+
+    def test_local_maximum_warns_and_returns_zero(self) -> None:
+        with pytest.warns(RuntimeWarning, match="local maximum"):
+            tau2 = _tau2(_BIMODAL_YI, _BIMODAL_VI, "REML")
+        assert tau2 == 0.0
+
+    @pytest.mark.parametrize("method", ["REML", "ML"])
+    def test_nonconvergence_falls_back_with_warning(
+        self, method: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        expected = _tau2(YI, VI, method)
+        monkeypatch.setattr(_models, "_FS_MAXITER", 1)
+        with pytest.warns(RuntimeWarning, match="did not converge"):
+            tau2 = _tau2(YI, VI, method)
+        assert tau2 == pytest.approx(expected, rel=1e-6)
+
+    def test_divergent_fisher_scoring_falls_back(self) -> None:
+        # Fisher scoring oscillates without converging on these data (step-halving at the boundary
+        # included); metafor's rma() fails too. The fallback must find the REML optimum, which
+        # metafor reaches only with a damped step: control = list(stepadj = 0.5).
+        yi = np.array([0.1309, 0.1239, 0.597, -0.0768, 0.0308, -0.159])
+        vi = np.array([0.700769, 0.398034, 0.009793, 0.244506, 0.783804, 0.543762])
+        with pytest.warns(RuntimeWarning, match="did not converge"):
+            tau2 = _tau2(yi, vi, "REML")
+        assert tau2 == pytest.approx(0.0650533931558941, rel=1e-8)
+        assert _score(yi, vi, tau2, reml=True) == pytest.approx(0.0, abs=1e-8)
+
+    def test_fallback_widens_bracket(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # With a too-small starting bracket, the bounded fallback must widen it, not cap τ².
+        yi = np.array([1200.0, 850.0, 1430.0, 990.0, 1610.0, 700.0])
+        vi = np.array([4.0, 9.0, 6.25, 16.0, 2.25, 12.0])
+        expected = _tau2(yi, vi, "REML")
+        monkeypatch.setattr(_models, "_FS_MAXITER", 1)
+        monkeypatch.setattr(_models, "_tau2_upper", lambda yi, vi: 1.0)
+        with pytest.warns(RuntimeWarning, match="did not converge"):
+            tau2 = _tau2(yi, vi, "REML")
+        assert tau2 == pytest.approx(expected, rel=1e-6)
 
 
 class TestTau2PM:
     def test_satisfies_estimating_equation(self) -> None:
         # PM finds τ² such that Q*(τ²) = k - 1
-        tau2 = _tau2_pm(YI, VI)
-        wi = 1.0 / (VI + tau2)
-        mu = float(np.sum(wi * YI) / wi.sum())
-        q_star = float(np.sum(wi * (YI - mu) ** 2))
+        tau2 = _tau2(YI, VI, "PM")
+        assert _q_star(YI, VI, tau2) == pytest.approx(K - 1, rel=1e-12)
 
-        assert q_star == pytest.approx(K - 1, rel=1e-6)
+    def test_bracket_widens(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        yi = np.array([1200.0, 850.0, 1430.0, 990.0, 1610.0, 700.0])
+        vi = np.array([4.0, 9.0, 6.25, 16.0, 2.25, 12.0])
+        expected = _tau2(yi, vi, "PM")
+        monkeypatch.setattr(_models, "_tau2_upper", lambda yi, vi: 1.0)
+        assert _tau2(yi, vi, "PM") == pytest.approx(expected, rel=1e-10)
 
     def test_nonnegative(self) -> None:
-        assert _tau2_pm(YI, VI) >= 0.0
+        assert _tau2(YI, VI, "PM") >= 0.0
 
     def test_homogeneous_zero(self) -> None:
         yi = np.full(5, 0.3)
-        assert _tau2_pm(yi, VI) == pytest.approx(0.0, abs=1e-12)
+        assert _tau2(yi, VI, "PM") == pytest.approx(0.0, abs=1e-12)
 
 
 class TestTau2EB:
-    def test_nonnegative(self) -> None:
-        assert _tau2_eb(YI, VI) >= 0.0
+    def test_equals_pm(self) -> None:
+        # metafor's EB iteration solves Q*(τ²)·k/(k−p) = k, which is the PM equation.
+        assert _tau2(YI, VI, "EB") == _tau2(YI, VI, "PM")
 
-    def test_fixed_point(self) -> None:
-        # Verify the result is a fixed point of the EB update
-        tau2 = _tau2_eb(YI, VI)
-        wi = 1.0 / (VI + tau2)
-        sum_wi = float(wi.sum())
-        mu = float(np.sum(wi * YI) / sum_wi)
-        q_star = float(np.sum(wi * (YI - mu) ** 2))
-        c = sum_wi - float(np.sum(wi**2)) / sum_wi
-        tau2_next = max(0.0, (q_star - (K - 1)) / c)
-
-        assert tau2_next == pytest.approx(tau2, abs=1e-8)
+    def test_equals_pm_with_moderator(self) -> None:
+        X = np.column_stack([np.ones(K), np.arange(K, dtype=float)])
+        yi = YI + np.array([0.3, -0.2, 0.1, 0.4, -0.3])
+        assert _tau2_mixed(yi, VI, X, "EB") == _tau2_mixed(yi, VI, X, "PM")
 
     def test_homogeneous_zero(self) -> None:
         yi = np.full(5, 0.3)
-
-        assert _tau2_eb(yi, VI) == pytest.approx(0.0, abs=1e-6)
+        assert _tau2(yi, VI, "EB") == 0.0
 
 
 class TestTau2SJ:
-    def test_nonnegative(self) -> None:
-        assert _tau2_sj(YI, VI) >= 0.0
+    def test_one_step_formula(self) -> None:
+        # τ² = τ0² · Q*(τ0²) / (k − 1), with τ0² = Σ(yᵢ − ȳ)² / k (Sidik & Jonkman, 2005).
+        tau2_0 = float(np.mean((YI - YI.mean()) ** 2))
+        expected = tau2_0 * _q_star(YI, VI, tau2_0) / (K - 1)
+        assert _tau2(YI, VI, "SJ") == pytest.approx(expected, rel=1e-12)
 
-    def test_fixed_point(self) -> None:
-        # Verify the result is a fixed point of the SJ update
-        tau2 = _tau2_sj(YI, VI)
-        wi = 1.0 / (VI + tau2)
-        mu = float(np.sum(wi * YI) / wi.sum())
-        tau2_next = float(np.sum((YI - mu) ** 2) / K)
-
-        assert tau2_next == pytest.approx(tau2, abs=1e-8)
-
-    def test_homogeneous_near_zero(self) -> None:
+    def test_homogeneous_zero(self) -> None:
         yi = np.full(5, 0.3)
+        assert _tau2(yi, VI, "SJ") == 0.0
 
-        assert _tau2_sj(yi, VI) == pytest.approx(0.0, abs=1e-6)
+
+class TestTau2Mixed:
+    def test_unknown_method_raises(self) -> None:
+        with pytest.raises(ValueError, match="Unknown τ² method 'XX'"):
+            _tau2(YI, VI, "XX")
 
 
 # ── meta() — fixed effects ─────────────────────────────────────────────────────
