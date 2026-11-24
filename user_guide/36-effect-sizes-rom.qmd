@@ -13,7 +13,7 @@ crop yield relative to the untreated control?
 Use ROM when:
 
 - All means are strictly positive (it is undefined when a mean is zero or negative).
-- The ratio m₂ / m₁ is the scientifically meaningful quantity.
+- The ratio m₁ / m₂ is the scientifically meaningful quantity.
 - You expect variance to scale with the mean (proportional measurement error).
 
 ## Formula
@@ -21,14 +21,19 @@ Use ROM when:
 Given two groups with means m₁ and m₂, standard deviations SD₁ and SD₂, and sample sizes n₁ and
 n₂, the log ratio of means and its sampling variance are:
 
-$$y_i = \ln\!\left(\frac{m_{2i}}{m_{1i}}\right), \qquad
+$$y_i = \ln\!\left(\frac{m_{1i}}{m_{2i}}\right)
+  + \frac{1}{2}\left(\frac{\text{SD}_{1i}^2}{n_{1i}\,m_{1i}^2}
+  - \frac{\text{SD}_{2i}^2}{n_{2i}\,m_{2i}^2}\right), \qquad
   v_i = \frac{\text{SD}_{1i}^2}{n_{1i}\,m_{1i}^2} + \frac{\text{SD}_{2i}^2}{n_{2i}\,m_{2i}^2}$$
 
-Pooling is done on the log scale. Apply `exp()` to back-transform to the ratio m₂ / m₁.
+The second term of $y_i$ is a small-sample bias correction (Lajeunesse, 2015), which metafor
+also applies by default. Pooling is done on the log scale. Apply `exp()` to back-transform to
+the ratio m₁ / m₂.
 
 ## Example: crop biomass
 
-Below are seven hypothetical studies comparing treatment-group crop biomass to a control group.
+Below are seven hypothetical studies comparing treatment-group crop biomass (group 1) to a
+control group (group 2).
 
 ```{python}
 import pandas as pd
@@ -36,10 +41,10 @@ import glassdelta as gd
 
 studies = pd.DataFrame({
     "study":  ["A", "B", "C", "D", "E", "F", "G"],
-    "m1i":    [120.0, 95.0, 140.0, 110.0, 130.0, 105.0, 115.0],
-    "m2i":    [150.0, 125.0, 165.0, 145.0, 160.0, 130.0, 145.0],
-    "sd1i":   [18.0, 14.0, 22.0, 16.0, 20.0, 15.0, 17.0],
-    "sd2i":   [20.0, 16.0, 25.0, 19.0, 23.0, 18.0, 21.0],
+    "m1i":    [150.0, 125.0, 165.0, 145.0, 160.0, 130.0, 145.0],
+    "m2i":    [120.0, 95.0, 140.0, 110.0, 130.0, 105.0, 115.0],
+    "sd1i":   [20.0, 16.0, 25.0, 19.0, 23.0, 18.0, 21.0],
+    "sd2i":   [18.0, 14.0, 22.0, 16.0, 20.0, 15.0, 17.0],
     "n1i":    [30, 25, 35, 28, 32, 26, 30],
     "n2i":    [30, 25, 35, 28, 32, 26, 30],
 })
