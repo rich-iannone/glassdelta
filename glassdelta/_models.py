@@ -5588,6 +5588,80 @@ def puniform(
 
 # ── Robust variance estimation ────────────────────────────────────────────────
 
+_RVE_MODELS = ("CORR", "HIER")
+
+
+def _rve_moments_corr(
+    X: NDArray[_F64],
+    e: NDArray[_F64],
+    w: NDArray[_F64],
+    codes: NDArray[np.intp],
+    n_clusters: int,
+    k_obs: NDArray[_F64],
+    rho: float,
+) -> tuple[float, float]:
+    """robumeta's moment estimator of τ² for correlated effects, and its I² (%).
+
+    `w` are the initial weights 1/(k_j · mean(v_j)), and `e` the residuals of the fit with them.
+    """
+    Q = np.linalg.inv(X.T @ (w[:, None] * X))
+    s = np.zeros((n_clusters, X.shape[1]))
+    np.add.at(s, codes, w[:, None] * X)  # Σ_i w_i x_i per cluster
+    t = np.zeros((n_clusters, X.shape[1]))
+    np.add.at(t, codes, X)  # Σ_i x_i per cluster
+    c = w / k_obs  # constant within a cluster
+    c_j = np.zeros(n_clusters)
+    c_j[codes] = c
+    q_e = float(np.sum(w * e**2))
+    denom = float(np.sum(w)) - float(np.trace(Q @ (s.T @ s)))
+    term_a = float(np.trace(Q @ (X.T @ (c[:, None] * X))))
+    term_b = float(np.trace(Q @ ((c_j[:, None] * t).T @ t - X.T @ (c[:, None] * X))))
+    tau2 = max(0.0, (q_e - n_clusters + term_a) / denom + rho * term_b / denom)
+    df = n_clusters - term_a - rho * term_b
+    i2 = max(0.0, (q_e - df) / q_e * 100.0)
+    return tau2, i2
+
+
+def _rve_moments_hier(
+    X: NDArray[_F64],
+    e: NDArray[_F64],
+    vi: NDArray[_F64],
+    codes: NDArray[np.intp],
+    n_clusters: int,
+    k_obs: NDArray[_F64],
+) -> tuple[float, float]:
+    """robumeta's moment estimators of τ² (between studies) and ω² (between effects within a
+    study) for hierarchical effects, from the fit with weights 1/v."""
+    w = 1.0 / vi
+    m, p = X.shape
+    Q = np.linalg.inv(X.T @ (w[:, None] * X))
+    s = np.zeros((n_clusters, p))
+    np.add.at(s, codes, w[:, None] * X)
+    t = np.zeros((n_clusters, p))
+    np.add.at(t, codes, X)
+    k_j = np.bincount(codes, minlength=n_clusters).astype(float)
+    xjx = t.T @ t
+    xwjx = s.T @ t  # Σ X_j' W_j J X_j
+    xwjwx = s.T @ s
+    xwwx = X.T @ ((w**2)[:, None] * X)
+    xwjjx = (k_j[:, None] * s).T @ t  # J J = k_j J
+
+    def tr(a: NDArray[_F64]) -> float:
+        return float(np.trace(Q @ a))
+
+    q_e = float(np.sum(w * e**2))
+    q_a = float(np.sum(np.bincount(codes, weights=e, minlength=n_clusters) ** 2))
+    sum_w = float(np.sum(w))
+    a1 = float(np.sum(k_j**2)) - tr(xwjjx.T) - tr(xwjjx) + float(np.trace(Q @ xjx @ Q @ xwjwx))
+    b1 = m - tr(xwjx) - tr(xwjx.T) + float(np.trace(Q @ xjx @ Q @ xwwx))
+    c1 = float(np.sum(vi)) - tr(xjx)
+    a2 = sum_w - tr(xwjwx)
+    b2 = sum_w - tr(xwwx)
+    c2 = m - p
+    omega2 = max(0.0, ((q_a - c1) * a2 - (q_e - c2) * a1) / (b1 * a2 - b2 * a1))
+    tau2 = max(0.0, (q_e - c2) / a2 - omega2 * b2 / a2)
+    return tau2, omega2
+
 
 class RveResult:
     """Results of a robust variance estimation (RVE) analysis.
@@ -5595,7 +5669,7 @@ class RveResult:
     Attributes
     ----------
     coefficients : ndarray, shape (p,)
-        Regression coefficients (intercept first).
+        Regression coefficients, in the order of the columns of `X`.
     se : ndarray, shape (p,)
         Robust standard errors.
     ci_low : ndarray, shape (p,)
@@ -5605,19 +5679,30 @@ class RveResult:
     t_stats : ndarray, shape (p,)
         t-statistics (coefficients / se).
     p_values : ndarray, shape (p,)
-        Two-tailed p-values from t(df) distribution.
-    df : float
-        Degrees of freedom for inference.
+        Two-sided p-values from t(df).
+    df : ndarray, shape (p,)
+        Degrees of freedom of each coefficient's t test: Satterthwaite with the small-sample
+        correction, otherwise `n_clusters - p`.
     V_robust : ndarray, shape (p, p)
-        Full robust variance-covariance matrix of coefficients.
+        Robust variance-covariance matrix of the coefficients.
+    weights : ndarray, shape (k,)
+        Weights of the final fit.
+    tau2 : float
+        Between-study variance in the weights (estimated, unless it was given).
+    omega2 : float
+        Variance between effects within a study (`"HIER"` only; `nan` otherwise).
+    i2 : float
+        I² (%) of the correlated-effects model (`"CORR"` only; `nan` otherwise).
     k : int
         Total number of effect sizes.
     n_clusters : int
         Number of clusters.
+    model : str
+        Working model for the weights: `"CORR"` or `"HIER"`.
     rho : float
-        Assumed within-cluster correlation.
+        Assumed within-cluster correlation (used for τ² under `"CORR"`).
     small_sample : bool
-        Whether CR2 small-sample correction was applied.
+        Whether the CR2 small-sample correction and Satterthwaite df were used.
     conf_level : float
         Confidence level.
     coef_names : list of str
@@ -5633,10 +5718,15 @@ class RveResult:
         ci_high: NDArray[_F64],
         t_stats: NDArray[_F64],
         p_values: NDArray[_F64],
-        df: float,
+        df: NDArray[_F64],
         V_robust: NDArray[_F64],
+        weights: NDArray[_F64],
+        tau2: float,
+        omega2: float,
+        i2: float,
         k: int,
         n_clusters: int,
+        model: str,
         rho: float,
         small_sample: bool,
         conf_level: float,
@@ -5650,8 +5740,13 @@ class RveResult:
         self.p_values = p_values
         self.df = df
         self.V_robust = V_robust
+        self.weights = weights
+        self.tau2 = tau2
+        self.omega2 = omega2
+        self.i2 = i2
         self.k = k
         self.n_clusters = n_clusters
+        self.model = model
         self.rho = rho
         self.small_sample = small_sample
         self.conf_level = conf_level
@@ -5659,20 +5754,23 @@ class RveResult:
 
     def __repr__(self) -> str:
         pct = int(self.conf_level * 100)
-        corr = "CR2" if self.small_sample else "CR0"
-        lines = [
-            f"RveResult(k={self.k}, clusters={self.n_clusters}, "
-            f"rho={self.rho}, {corr}, df={self.df:.1f})"
-        ]
+        corr = "CR2" if self.small_sample else "CR1p"
+        lines = [f"RveResult(model={self.model!r}, k={self.k}, clusters={self.n_clusters}, {corr})"]
+        if self.model == "CORR":
+            lines.append(f"  τ²={self.tau2:.4f}  I²={self.i2:.2f}%  (rho={self.rho})")
+        else:
+            lines.append(f"  τ²={self.tau2:.4f}  ω²={self.omega2:.4f}")
         for j, name in enumerate(self.coef_names):
             p = self.p_values[j]
             p_str = f"{p:.4f}" if p >= 0.0001 else "<0.0001"
             lines.append(
                 f"  {name:<20s}  est={self.coefficients[j]:.4f}  "
-                f"SE={self.se[j]:.4f}  "
+                f"SE={self.se[j]:.4f}  df={self.df[j]:.2f}  "
                 f"{pct}%CI[{self.ci_low[j]:.4f},{self.ci_high[j]:.4f}]  "
                 f"p={p_str}"
             )
+        if self.small_sample and np.any(self.df < 4.0):
+            lines.append("  Note: df < 4 for some coefficients; their tests are unreliable.")
         return "\n".join(lines)
 
 
@@ -5681,39 +5779,47 @@ def rve(
     cluster: Any,
     *,
     X: Any = None,
-    tau2: float | None = None,
+    model: str = "CORR",
     rho: float = 0.8,
+    tau2: float | None = None,
     small_sample: bool = True,
     conf_level: float = 0.95,
     coef_names: list[str] | None = None,
 ) -> RveResult:
     """Apply robust variance estimation (RVE) for dependent effect sizes.
 
-    Computes a pooled estimate or meta-regression coefficients with sandwich
-    (heteroscedasticity- and cluster-robust) standard errors. Suitable when
-    studies contribute multiple dependent effect sizes and the within-study
-    covariance matrix is unknown.
+    Fits a pooled estimate or a meta-regression with cluster-robust (sandwich) standard errors,
+    for studies (clusters) that contribute several dependent effect sizes whose covariances are
+    unknown (Hedges, Tipton & Johnson, 2010). It follows `robu()` in the R package robumeta,
+    whose small-sample results agree with clubSandwich's CR2 and Satterthwaite tests.
 
     Parameters
     ----------
     es : EffectSizeResult
         Effect sizes and sampling variances from `effect_size()`.
     cluster : array-like
-        Cluster membership labels, one per effect size (same order as `es`).
+        Cluster (study) label of each effect size, in the order of `es`.
     X : array-like, shape (k, p), optional
-        Design matrix (including the intercept column). If `None`, uses a
-        column of ones (simple pooling, intercept only).
-    tau2 : float, optional
-        Between-study variance for computing working weights `1/(vi + tau2)`.
-        Defaults to 0.0 (fixed-effect working weights).
+        Design matrix, including the intercept column. If `None`, a column of ones (an
+        intercept-only model, the pooled estimate).
+    model : str
+        Working model for the weights. `"CORR"` (correlated effects, the default, as in
+        robumeta) gives effect i in study j the weight 1/(k_j(v̄_j + τ²)), where k_j is the
+        study's number of effects and v̄_j their mean variance. `"HIER"` (hierarchical effects)
+        uses 1/(v_i + τ² + ω²).
     rho : float
-        Assumed within-cluster correlation for working model. Default 0.8.
-        This value does not affect point estimates, only the degrees of
-        freedom computation.
+        Assumed correlation between effects in a study, in [0, 1]. Default 0.8. It enters only
+        the τ² estimate of the `"CORR"` model.
+    tau2 : float, optional
+        Fix τ² of the `"CORR"` weights instead of estimating it. By default, the variance
+        components are estimated by robumeta's method of moments.
     small_sample : bool
-        Apply CR2 leverage-adjusted residuals (Tipton 2015). Default `True`.
+        Use the CR2 bias-reduced sandwich estimator with Satterthwaite degrees of freedom
+        (Tipton, 2015). Default `True`. With `False`, the sandwich estimator is scaled by
+        N/(N − p) and the t tests use N − p df, where N is the number of clusters. This is
+        robumeta's `small = FALSE`, and clubSandwich's CR1p with `test = "naive-tp"`.
     conf_level : float
-        Confidence level for coefficient CIs. Default 0.95.
+        Confidence level for the coefficient CIs. Default 0.95.
     coef_names : list of str, optional
         Names for the coefficients. Defaults to `['intercept', 'x1', ...]`.
 
@@ -5721,10 +5827,25 @@ def rve(
     -------
     RveResult
 
+    Raises
+    ------
+    ValueError
+        If the inputs are not finite or don't match in length, a sampling variance is not
+        positive, `X` is not of full column rank, there are no more clusters than
+        coefficients, or `model`, `rho`, `tau2` or `conf_level` is invalid.
+
+    Warns
+    -----
+    RuntimeWarning
+        If a cluster's CR2 adjustment needs a generalized inverse. This happens when a
+        covariate is nonzero in that cluster only, which leaves the cluster with full leverage.
+
     Notes
     -----
-    Point estimates are identical to WLS with weights `1/(vi + tau2)`. Only
-    the standard errors differ from the model-based SEs.
+    The point estimates are weighted least squares with the weights of `model`; only the
+    standard errors are robust. They remain valid even if the working model is wrong. Under
+    CR2, each coefficient has its own df, and Tipton (2015) advises not to trust a t test with
+    df below 4.
 
     Examples
     --------
@@ -5741,85 +5862,147 @@ def rve(
     gd.rve(es, cluster)
     ```
     """
-    yi_arr = es.yi.copy()
-    vi_arr = es.vi.copy()
-    k_total = es.k
+    if model not in _RVE_MODELS:
+        raise ValueError(f'Unknown model {model!r}. Valid: "CORR", "HIER".')
+    if not 0.0 <= rho <= 1.0:
+        raise ValueError("`rho` must be in [0, 1].")
+    if tau2 is not None:
+        if model != "CORR":
+            raise ValueError('`tau2` can only be fixed for model="CORR".')
+        if not (np.isfinite(tau2) and tau2 >= 0.0):
+            raise ValueError("`tau2` must be non-negative.")
+    if not 0.0 < conf_level < 1.0:
+        raise ValueError("`conf_level` must be in (0, 1).")
+
+    yi = np.asarray(es.yi, dtype=float)
+    vi = np.asarray(es.vi, dtype=float)
+    k = es.k
+    if not (np.all(np.isfinite(yi)) and np.all(np.isfinite(vi))):
+        raise ValueError("rve() needs finite effect sizes and sampling variances.")
+    if np.any(vi <= 0.0):
+        raise ValueError("rve() needs positive sampling variances.")
+    cluster_arr = np.asarray(cluster)
+    if cluster_arr.shape != (k,):
+        raise ValueError(f"`cluster` must have one label per effect size ({k}).")
 
     if X is None:
-        X_mat = np.ones((k_total, 1), dtype=np.float64)
-        default_names = ["intercept"]
+        X_mat = np.ones((k, 1))
     else:
-        X_mat = np.asarray(X, dtype=np.float64)
+        X_mat = np.asarray(X, dtype=float)
         if X_mat.ndim == 1:
             X_mat = X_mat.reshape(-1, 1)
-        p_cols = X_mat.shape[1]
-        default_names = ["intercept"] + [f"x{j}" for j in range(1, p_cols)]
-
-    if coef_names is None:
-        coef_names = default_names[: X_mat.shape[1]]
-
-    tau2_val = 0.0 if tau2 is None else float(tau2)
-    wi = 1.0 / (vi_arr + tau2_val)
-    W = np.diag(wi)
-
-    cluster_arr = np.asarray(cluster)
-    unique_clusters = np.unique(cluster_arr)
-    n_clusters = len(unique_clusters)
+        if X_mat.ndim != 2 or X_mat.shape[0] != k:
+            raise ValueError(f"`X` must have one row per effect size ({k}).")
+        if not np.all(np.isfinite(X_mat)):
+            raise ValueError("`X` must be finite.")
     p = X_mat.shape[1]
+    if np.linalg.matrix_rank(X_mat) < p:
+        raise ValueError("`X` is not of full column rank.")
+    if coef_names is None:
+        coef_names = ["intercept"] + [f"x{j}" for j in range(1, p)]
+    elif len(coef_names) != p:
+        raise ValueError(f"`coef_names` must have {p} names.")
 
-    XtWX = X_mat.T @ W @ X_mat
-    try:
-        XtWX_inv = np.linalg.inv(XtWX)
-    except np.linalg.LinAlgError:  # pragma: no cover
-        XtWX_inv = np.linalg.pinv(XtWX)
+    _, codes = np.unique(cluster_arr, return_inverse=True)
+    codes = codes.reshape(-1)
+    n_clusters = int(codes.max()) + 1
+    if n_clusters <= p:
+        raise ValueError(f"rve() needs more clusters ({n_clusters}) than coefficients ({p}).")
+    counts = np.bincount(codes).astype(float)
+    k_obs = counts[codes]
+    vbar = (np.bincount(codes, weights=vi) / counts)[codes]
 
-    beta = XtWX_inv @ (X_mat.T @ (wi * yi_arr))
-    resid = yi_arr - X_mat @ beta
+    def wls(w: NDArray[_F64]) -> tuple[NDArray[_F64], NDArray[_F64], NDArray[_F64]]:
+        Q = np.linalg.inv(X_mat.T @ (w[:, None] * X_mat))
+        b = Q @ (X_mat.T @ (w * yi))
+        return b, Q, yi - X_mat @ b
 
-    meat = np.zeros((p, p))
-    for j in unique_clusters:
-        idx = np.where(cluster_arr == j)[0]
-        X_j = X_mat[idx]
-        w_j = wi[idx]
-        e_j = resid[idx]
+    # Variance components, from a first fit with the weights at τ² = ω² = 0.
+    omega2 = i2 = float("nan")
+    if model == "CORR":
+        w0 = 1.0 / (k_obs * vbar)
+        _, _, e0 = wls(w0)
+        tau2_est, i2 = _rve_moments_corr(X_mat, e0, w0, codes, n_clusters, k_obs, rho)
+        tau2_val = tau2_est if tau2 is None else float(tau2)
+        w = 1.0 / (k_obs * (vbar + tau2_val))
+    else:
+        _, _, e0 = wls(1.0 / vi)
+        tau2_val, omega2 = _rve_moments_hier(X_mat, e0, vi, codes, n_clusters, k_obs)
+        w = 1.0 / (vi + tau2_val + omega2)
 
-        if small_sample:
-            W_j_half = np.diag(np.sqrt(w_j))
-            H_jj = W_j_half @ X_j @ XtWX_inv @ X_j.T @ W_j_half
-            n_j = len(idx)
-            I_j = np.eye(n_j)
-            A_j = I_j - H_jj
-            eigvals, eigvecs = np.linalg.eigh(A_j)
-            eigvals = np.clip(eigvals, 0.001, None)
-            A_j_inv_half = eigvecs @ np.diag(1.0 / np.sqrt(eigvals)) @ eigvecs.T
-            e_j_adj = A_j_inv_half @ e_j
-        else:
-            e_j_adj = e_j
+    beta, Q, resid = wls(w)
 
-        g_j = X_j.T @ (w_j * e_j_adj)
-        meat += np.outer(g_j, g_j)
+    if not small_sample:
+        g = np.zeros((n_clusters, p))
+        np.add.at(g, codes, (w * resid)[:, None] * X_mat)
+        V_robust = Q @ (g.T @ g) @ Q * (n_clusters / (n_clusters - p))
+        df_arr = np.full(p, float(n_clusters - p))
+    else:
+        # CR2: e_j is replaced by A_j e_j, with A_j = Φ^½ [Φ^½ (Φ − X_j Q X_j') Φ^½]^(−½) Φ^½ and
+        # the working covariance Φ_j = diag(1 / w_j). Under "CORR", w is constant in a cluster
+        # and A_j reduces to (I − H_jj)^(−½).
+        meat = np.zeros((p, p))
+        P_list = []
+        singular = []
+        for j in range(n_clusters):
+            idx = np.flatnonzero(codes == j)
+            X_j = X_mat[idx]
+            phi_h = 1.0 / np.sqrt(w[idx])
+            inner = phi_h[:, None] * (np.diag(phi_h**2) - X_j @ Q @ X_j.T) * phi_h[None, :]
+            lam, U = np.linalg.eigh(inner)
+            keep = lam > 1e-10 * float(np.max(phi_h)) ** 4
+            if not keep.all():
+                singular.append(j)
+            inv_sqrt = np.where(keep, 1.0 / np.sqrt(np.where(keep, lam, 1.0)), 0.0)
+            A_j = phi_h[:, None] * (U * inv_sqrt) @ U.T * phi_h[None, :]
+            g_j = X_j.T @ (w[idx] * (A_j @ resid[idx]))
+            meat += np.outer(g_j, g_j)
+            P_list.append((idx, A_j @ (w[idx][:, None] * X_j) @ Q))
+        V_robust = Q @ meat @ Q
 
-    V_robust = XtWX_inv @ meat @ XtWX_inv
+        # Satterthwaite df (Bell & McCaffrey, 2002), with Φ = W⁻¹: for coefficient i,
+        # C = diag(a_j' Φ_j a_j) − B Q B', with a_j = A_j W_j X_j Q e_i and b_j = X_j' a_j.
+        df_arr = np.empty(p)
+        for i in range(p):
+            d = np.empty(n_clusters)
+            B = np.empty((n_clusters, p))
+            for j, (idx, P_j) in enumerate(P_list):
+                a_j = P_j[:, i]
+                d[j] = float(np.sum(a_j**2 / w[idx]))
+                B[j] = X_mat[idx].T @ a_j
+            C = np.diag(d) - B @ Q @ B.T
+            df_arr[i] = float(np.trace(C) ** 2 / np.sum(C * C))
 
-    df = max(1.0, float(n_clusters - p))
-    se_arr = np.sqrt(np.maximum(0.0, np.diag(V_robust)))
+        if singular:
+            labels = np.unique(cluster_arr)[singular]
+            warnings.warn(
+                f"The CR2 adjustment of cluster(s) {', '.join(map(str, labels))} needs a "
+                "generalized inverse: a covariate is nonzero in those clusters only.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+
+    se_arr = np.sqrt(np.diag(V_robust))
     t_stats = beta / se_arr
-    t_crit = float(t_dist.ppf((1.0 + conf_level) / 2.0, df=df))
-    ci_low_arr = beta - t_crit * se_arr
-    ci_high_arr = beta + t_crit * se_arr
-    p_values = np.array([float(2.0 * t_dist.sf(abs(t), df=df)) for t in t_stats])
+    t_crit = t_dist.ppf((1.0 + conf_level) / 2.0, df=df_arr)
+    p_values = 2.0 * t_dist.sf(np.abs(t_stats), df=df_arr)
 
     return RveResult(
         coefficients=beta,
         se=se_arr,
-        ci_low=ci_low_arr,
-        ci_high=ci_high_arr,
+        ci_low=beta - t_crit * se_arr,
+        ci_high=beta + t_crit * se_arr,
         t_stats=t_stats,
         p_values=p_values,
-        df=df,
+        df=df_arr,
         V_robust=V_robust,
-        k=k_total,
+        weights=w,
+        tau2=tau2_val,
+        omega2=omega2,
+        i2=i2,
+        k=k,
         n_clusters=n_clusters,
+        model=model,
         rho=rho,
         small_sample=small_sample,
         conf_level=conf_level,
