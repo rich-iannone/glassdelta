@@ -1,4 +1,5 @@
-"""Numeric parity with metafor (R), using fixtures from tests/rparity/make_fixtures.R.
+"""Numeric parity with R (metafor, puniform and robumeta), using fixtures from
+tests/rparity/make_fixtures.R.
 
 The fixtures are generated with tight convergence settings (a τ² change of 1e-12 rather than
 metafor's default 1e-5), so they hold the exact solutions. Closed-form results must match to
@@ -50,7 +51,16 @@ REF = _load("pubbias")
 TAU2 = _load("tau2")
 SEL = _load("selmodel")
 PU = _load("puniform")
+RVE = _load("rve")
 DATA = _load_data()
+
+
+def _load_rve_data() -> dict[str, pd.DataFrame]:
+    frame = pd.read_csv(_FIXTURES / "robumeta_data.csv", dtype={"study": str})
+    return {name: d.dropna(axis=1, how="all") for name, d in frame.groupby("dataset")}
+
+
+RVE_DATA = _load_rve_data()
 
 _BCG = pd.DataFrame(
     {
@@ -333,6 +343,48 @@ def test_puniform(case: str) -> None:
         _check(case, key, getattr(pu, attr), tol, PU)
 
 
+# robu() is closed form, so its results must match to TOL_EXACT. For small = TRUE, the fixtures
+# were checked in R against clubSandwich's CR2 SEs and Satterthwaite df.
+@pytest.mark.parametrize("case", _cases("rve", RVE))
+def test_rve(case: str) -> None:
+    _, dname, model, rho, small = case.split("|")
+    d = RVE_DATA[dname]
+    xs = [c for c in ("x1", "x2", "x3", "x4") if c in d]
+    X = np.column_stack([np.ones(len(d))] + [d[c].to_numpy() for c in xs])
+    es = EffectSizeResult(yi=d["yi"].to_numpy(), vi=d["vi"].to_numpy(), measure="GEN")
+    with warnings.catch_warnings():
+        if dname == "corr_only1":  # the CR2 adjustment needs a generalized inverse
+            warnings.simplefilter("ignore", RuntimeWarning)
+        res = gd.rve(
+            es,
+            d["study"].to_numpy(),
+            X=X,
+            model=model,
+            rho=float(rho),
+            small_sample=small == "small",
+        )
+
+    ref = RVE[case]
+    assert len(res.coefficients) == int(ref["p"])
+    assert res.n_clusters == int(ref["n_clusters"])
+    assert res.k == int(ref["k"])
+    _check(case, "tau2", res.tau2, TOL_EXACT, RVE)
+    if model == "HIER":
+        _check(case, "omega2", res.omega2, TOL_EXACT, RVE)
+    else:
+        _check(case, "i2", res.i2, TOL_EXACT, RVE)
+    for j in range(len(res.coefficients)):
+        for key, values in [
+            ("b", res.coefficients),
+            ("se", res.se),
+            ("df", res.df),
+            ("pval", res.p_values),
+            ("ci_lb", res.ci_low),
+            ("ci_ub", res.ci_high),
+        ]:
+            _check(case, f"{key}{j + 1}", values[j], TOL_EXACT, RVE)
+
+
 def test_fixture_is_complete() -> None:
     assert REF["meta"]["metafor_version"]
     assert len(_cases("trimfill")) == 3 * 7 * 2 * 3
@@ -347,3 +399,7 @@ def test_fixture_is_complete() -> None:
     assert len(_cases("selmodel", SEL)) == 8 * 2
     assert PU["meta"]["puniform_version"]
     assert len(_cases("puniform", PU)) == 6 * 4
+    assert RVE["meta"]["robumeta_version"]
+    assert RVE["meta"]["clubSandwich_version"]
+    assert len(_cases("rve", RVE)) == 14
+    assert set(RVE_DATA) == {"corr", "corr_only1", "hier", "hedges", "sm", "osw"}
