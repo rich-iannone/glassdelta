@@ -129,9 +129,17 @@ tau2_data <- list(
   sel     = data.frame(yi = sel_yi, vi = sel_sei^2, x = seq_along(sel_yi))
 )
 
-data_rows <- do.call(rbind, lapply(names(tau2_data), function(d) {
-  data.frame(dataset = d, yi = format(c(tau2_data[[d]]$yi), digits = 17),
-             vi = format(c(tau2_data[[d]]$vi), digits = 17), x = tau2_data[[d]]$x)
+# Datasets used only by the selection-model fixtures below.
+sel_data <- list(
+  # Lung cancer in nonsmokers exposed to spousal smoking: log odds ratios, k = 37.
+  hackshaw = data.frame(yi = dat.hackshaw1998$yi, vi = dat.hackshaw1998$vi,
+                        x = seq_len(nrow(dat.hackshaw1998)))
+)
+
+all_data <- c(tau2_data, sel_data)
+data_rows <- do.call(rbind, lapply(names(all_data), function(d) {
+  data.frame(dataset = d, yi = format(c(all_data[[d]]$yi), digits = 17),
+             vi = format(c(all_data[[d]]$vi), digits = 17), x = all_data[[d]]$x)
 }))
 write.csv(data_rows, "tests/fixtures/metafor_data.csv", row.names = FALSE)
 cat("Wrote", nrow(data_rows), "rows to tests/fixtures/metafor_data.csv\n")
@@ -162,6 +170,47 @@ for (d in names(tau2_data)) {
 }
 
 write_fixture("tau2")
+
+# ── Selection models: selmodel(type = "stepfun") ─────────────────────────────
+#
+# optim()'s default reltol (~1.5e-8) and finite-difference step (1e-3) leave the estimates good to
+# only ~1e-6, so tighten both; the estimates are then stable to ~1e-9 and the SEs to ~1e-8.
+# Cases where an interval is empty (and its weight runs to a bound) are left to the unit tests,
+# except `sel|greater|4step`, where the weight of the last interval goes to 0.
+
+add("meta", metafor_version = as.character(packageVersion("metafor")))
+
+sel_cases <- list(
+  list(d = "hackshaw", alt = "greater",   name = "3psm",  steps = 0.025),
+  list(d = "hackshaw", alt = "greater",   name = "4step", steps = c(0.025, 0.10, 0.50)),
+  list(d = "hackshaw", alt = "two.sided", name = "3psm",  steps = 0.05),
+  list(d = "bcg_rr",   alt = "two.sided", name = "3psm",  steps = 0.05),
+  list(d = "bcg_rr",   alt = "less",      name = "3psm",  steps = 0.025),
+  list(d = "sel",      alt = "greater",   name = "3psm",  steps = 0.025),
+  list(d = "sel",      alt = "greater",   name = "4step", steps = c(0.025, 0.10, 0.50)),
+  list(d = "sel",      alt = "two.sided", name = "3psm",  steps = 0.05)
+)
+
+for (sc in sel_cases) {
+  dat <- all_data[[sc$d]]
+  n_par <- 2 + length(sc$steps) + 1
+  ctl <- list(reltol = 1e-15, ndeps = rep(1e-6, n_par), maxit = 100000)
+  for (meth in c("REML", "FE")) {
+    res <- rma(yi, vi, data = dat, method = meth, control = TIGHT)
+    sm <- suppressWarnings(selmodel(res, type = "stepfun", steps = sc$steps,
+                                    alternative = sc$alt, control = ctl))
+    vals <- list(estimate = c(sm$beta), se = sm$se, tau2 = sm$tau2, se_tau2 = sm$se.tau2,
+                 ll = sm$ll, ll0 = sm$ll0, lrt = sm$LRT, lrt_df = sm$LRTdf, lrt_pval = sm$LRTp,
+                 lrt_tau2 = sm$LRT.tau2, n = paste(sm$ptable$k, collapse = ";"))
+    for (j in seq_along(sm$delta)) {
+      vals[[paste0("delta", j)]] <- sm$delta[j]
+      vals[[paste0("se_delta", j)]] <- sm$se.delta[j]
+    }
+    do.call(add, c(list(paste("selmodel", sc$d, sc$alt, sc$name, meth, sep = "|")), vals))
+  }
+}
+
+write_fixture("selmodel")
 
 # ── Effect sizes: escalc() ───────────────────────────────────────────────────
 #
