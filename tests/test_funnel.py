@@ -85,7 +85,7 @@ class TestEggerTest:
 
     def test_unsupported_method_raises(self) -> None:
         with pytest.raises(ValueError, match="Unsupported method"):
-            egger_test(_es(), method="SJ")
+            egger_test(_es(), method="HS")
 
     def test_pval_in_range(self) -> None:
         eg = egger_test(_es())
@@ -175,7 +175,7 @@ class TestEggerTest:
             eg = egger_test(_bcg(), **kw)
             assert eg.limit_ci_low < eg.limit_estimate < eg.limit_ci_high
 
-    @pytest.mark.parametrize("method", ["DL", "REML", "ML", "PM"])
+    @pytest.mark.parametrize("method", ["DL", "REML", "ML", "PM", "EB", "SJ"])
     def test_homogeneous_data_tau2_zero(self, method: str) -> None:
         yi = np.full(8, 0.3)
         vi = np.array([0.01, 0.02, 0.015, 0.025, 0.012, 0.018, 0.022, 0.014])
@@ -191,12 +191,8 @@ class TestEggerTest:
         q = float(np.sum(w * (BCG_YI - X @ beta) ** 2))
         assert q == pytest.approx(len(BCG_YI) - 2, abs=1e-8)
 
-    def test_mixed_tau2_unsupported_method(self) -> None:
-        from glassdelta._models import _tau2_mixed
-
-        X = np.column_stack([np.ones(len(BCG_YI)), np.sqrt(BCG_VI)])
-        with pytest.raises(NotImplementedError, match="SJ"):
-            _tau2_mixed(BCG_YI, BCG_VI, X, "SJ")
+    def test_eb_equals_pm(self) -> None:
+        assert egger_test(_bcg(), method="EB").tau2 == egger_test(_bcg(), method="PM").tau2
 
     def test_repr_contains_key_info(self) -> None:
         eg = egger_test(_es())
