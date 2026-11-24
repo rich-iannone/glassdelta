@@ -838,6 +838,8 @@ class MetaResult:
         self,
         es: EffectSizeResult,
         *,
+        side: str | None = None,
+        method: str = "P",
         alpha: float = 0.05,
         conf_level: float = 0.95,
     ) -> Any:
@@ -847,8 +849,13 @@ class MetaResult:
         ----------
         es : EffectSizeResult
             Effect sizes and sampling variances used to fit this result.
+        side : str or None
+            `"right"` or `"left"`: the side on which significant studies are taken to be
+            selected. Default `None` takes the sign of this result's estimate.
+        method : str
+            `"P"` (default), `"LNP"`, `"LN1MINP"` or `"ML"`.
         alpha : float
-            Significance level for study selection. Default 0.05.
+            Two-sided significance level for study selection. Default 0.05.
         conf_level : float
             Confidence level. Default 0.95.
 
@@ -856,7 +863,7 @@ class MetaResult:
         -------
         PuniformResult
         """
-        return puniform(es, self, alpha=alpha, conf_level=conf_level)
+        return puniform(es, self, side=side, method=method, alpha=alpha, conf_level=conf_level)
 
     def to_gt(
         self,
@@ -5167,19 +5174,98 @@ def meta_power(
 
 # ── p-uniform ─────────────────────────────────────────────────────────────────
 
-
-def _pu_q(mu: float, yi_sig: np.ndarray, vi_sig: np.ndarray, z_alpha: float) -> np.ndarray:
-    ncp = mu / np.sqrt(vi_sig)
-    zi = yi_sig / np.sqrt(vi_sig)
-    # q_i = 1 - sf(zi - ncp) / sf(z_alpha - ncp); use logsf for numerical
-    # stability when ncp is very negative (both sf values near zero).
-    log_ratio = norm.logsf(zi - ncp) - norm.logsf(z_alpha - ncp)
-    q = 1.0 - np.exp(log_ratio)
-    return np.clip(q, 1e-10, 1.0 - 1e-10)
+_PU_METHODS = ("P", "LNP", "LN1MINP", "ML")
+_PU_SIDES = ("right", "left")
 
 
-def _pu_score(mu: float, yi_sig: np.ndarray, vi_sig: np.ndarray, z_alpha: float) -> float:
-    return float(np.sum(norm.ppf(_pu_q(mu, yi_sig, vi_sig, z_alpha))))
+def _log_norm_interval(a: NDArray[_F64], b: NDArray[_F64]) -> NDArray[_F64]:
+    """log(Φ(b) − Φ(a)) for a < b, taken in whichever tail avoids cancellation."""
+    upper = a > 0.0
+    lsa, lsb = norm.logsf(a), norm.logsf(b)
+    lca, lcb = norm.logcdf(a), norm.logcdf(b)
+    with np.errstate(divide="ignore"):
+        return np.where(
+            upper, lsa + np.log1p(-np.exp(lsb - lsa)), lcb + np.log1p(-np.exp(lca - lcb))
+        )
+
+
+def _pu_logq(
+    d: float, zi: NDArray[_F64], si: NDArray[_F64], zcv: float
+) -> tuple[NDArray[_F64], NDArray[_F64]]:
+    """Logs of the conditional p-values q_i(d) and of 1 − q_i(d).
+
+    q_i is the probability that a study with true effect `d` has a z-value above `z_i`, given that
+    it is significant (above `zcv`). Both logs are computed from log tail probabilities, so they
+    stay exact where puniform switches to an asymptotic approximation.
+    """
+    zd = d / si
+    log_marg = norm.logsf(zcv - zd)
+    return norm.logsf(zi - zd) - log_marg, _log_norm_interval(zcv - zd, zi - zd) - log_marg
+
+
+def _pu_stat(d: float, zi: NDArray[_F64], si: NDArray[_F64], zcv: float, method: str) -> float:
+    """The p-uniform statistic at `d`: Σq (P), Σ−log q (LNP) or Σ−log(1−q) (LN1MINP)."""
+    log_q, log_1mq = _pu_logq(d, zi, si, zcv)
+    if method == "P":
+        return float(np.sum(np.exp(log_q)))
+    if method == "LNP":
+        return float(-np.sum(log_q))
+    return float(-np.sum(log_1mq))
+
+
+def _pu_loglik(d: float, zi: NDArray[_F64], si: NDArray[_F64], zcv: float) -> float:
+    """Log-likelihood of `d` given the significant studies (normal truncated at `zcv`)."""
+    zd = d / si
+    return float(np.sum(norm.logpdf(zi - zd) - norm.logsf(zcv - zd)))
+
+
+def _pu_score(d: float, zi: NDArray[_F64], si: NDArray[_F64], zcv: float) -> float:
+    """Derivative of `_pu_loglik` with respect to `d` (decreasing in `d`)."""
+    zd = d / si
+    u = zcv - zd
+    mills = np.exp(norm.logpdf(u) - norm.logsf(u))
+    return float(np.sum((zi - zd - mills) / si))
+
+
+def _irwin_hall_ppf(p: float, k: int) -> float:
+    """Quantile of the sum of `k` independent uniforms, as puniform uses for method "P".
+
+    Exact for k ≤ 100 (puniform tabulates these values to 8 digits for p = 0.025); beyond that,
+    puniform's normal approximation.
+    """
+    if k > 100:
+        return float(norm.ppf(p, loc=k / 2.0, scale=np.sqrt(k / 12.0)))
+    from fractions import Fraction
+    from math import comb, factorial, floor
+
+    def cdf(x: float) -> float:
+        xf = Fraction(x)
+        terms = ((-1) ** j * comb(k, j) * (xf - j) ** k for j in range(min(k, floor(x)) + 1))
+        return float(sum(terms) / factorial(k))
+
+    return float(brentq(lambda x: cdf(x) - p, 0.0, float(k), xtol=1e-14))
+
+
+def _pu_expand_root(g: Any, x0: float, step: float, direction: float) -> float:
+    """Root of the monotone `g` on the `direction` side of `x0`, widening the search until it
+    brackets one; `nan` if none is found."""
+    g0 = g(x0)
+    if g0 == 0.0:
+        return x0
+    for _ in range(64):
+        x1 = x0 + direction * step
+        g1 = g(x1)
+        if np.sign(g1) != np.sign(g0):
+            lo, hi = sorted((x0, x1))
+            return float(brentq(g, lo, hi, xtol=1e-14, maxiter=1000))
+        step *= 2.0
+    return float("nan")
+
+
+def _pu_solve(g: Any, x0: float, step: float, increasing: bool) -> float:
+    """Root of the monotone `g`, searching from `x0` in the direction of the sign change."""
+    direction = 1.0 if (g(x0) < 0.0) == increasing else -1.0
+    return _pu_expand_root(g, x0, step, direction)
 
 
 class PuniformResult:
@@ -5188,22 +5274,41 @@ class PuniformResult:
     Attributes
     ----------
     estimate : float
-        Bias-corrected pooled estimate of the true effect.
+        Bias-corrected estimate of the (fixed) true effect.
     ci_low : float
-        Lower confidence-interval bound.
+        Lower confidence-interval bound (`nan` if it could not be found).
     ci_high : float
-        Upper confidence-interval bound.
+        Upper confidence-interval bound (`nan` if it could not be found).
+    effect_stat : float
+        Statistic of the test of no effect (H0: the true effect is 0), puniform's `L.0`.
+    p_effect : float
+        One-sided p-value of the test of no effect (likelihood-ratio for method `"ML"`).
+    bias_stat : float
+        Statistic of the publication-bias test, puniform's `L.pb`: the conditional p-values are
+        evaluated at the fixed-effect estimate of all studies.
     p_bias : float
-        Two-tailed p-value for the test of publication bias (H0: no bias,
-        i.e. the q_i values are uniform under μ = 0).
+        One-sided p-value of the publication-bias test (likelihood-ratio for method `"ML"`).
+    fe_estimate : float
+        Fixed-effect estimate from all studies, which the bias test uses.
+    fe_se : float
+        Standard error of `fe_estimate`.
+    fe_ci_low : float
+        Lower confidence bound of `fe_estimate`.
+    fe_ci_high : float
+        Upper confidence bound of `fe_estimate`.
     k_sig : int
-        Number of statistically significant studies used.
+        Number of significant studies on the chosen side, which the estimate is based on.
     k : int
         Total number of studies.
+    method : str
+        Estimator: `"P"`, `"LNP"`, `"LN1MINP"` or `"ML"`.
+    side : str
+        Side on which studies are taken to be selected: `"right"` or `"left"`.
     alpha : float
-        Significance level used for study selection.
+        Two-sided significance level; studies are significant if their one-sided p-value on
+        `side` is below `alpha / 2`.
     conf_level : float
-        Confidence level for the CI.
+        Confidence level for the CIs.
     original : MetaResult
         Unadjusted pooled result (for comparison).
     """
@@ -5214,9 +5319,18 @@ class PuniformResult:
         estimate: float,
         ci_low: float,
         ci_high: float,
+        effect_stat: float,
+        p_effect: float,
+        bias_stat: float,
         p_bias: float,
+        fe_estimate: float,
+        fe_se: float,
+        fe_ci_low: float,
+        fe_ci_high: float,
         k_sig: int,
         k: int,
+        method: str,
+        side: str,
         alpha: float,
         conf_level: float,
         original: MetaResult,
@@ -5224,9 +5338,18 @@ class PuniformResult:
         self.estimate = estimate
         self.ci_low = ci_low
         self.ci_high = ci_high
+        self.effect_stat = effect_stat
+        self.p_effect = p_effect
+        self.bias_stat = bias_stat
         self.p_bias = p_bias
+        self.fe_estimate = fe_estimate
+        self.fe_se = fe_se
+        self.fe_ci_low = fe_ci_low
+        self.fe_ci_high = fe_ci_high
         self.k_sig = k_sig
         self.k = k
+        self.method = method
+        self.side = side
         self.alpha = alpha
         self.conf_level = conf_level
         self.original = original
@@ -5234,13 +5357,19 @@ class PuniformResult:
     def __repr__(self) -> str:
         pct = int(self.conf_level * 100)
         unadj = float(self.original.estimate)
-        bias_str = f"p={self.p_bias:.4f}" if self.p_bias >= 0.0001 else "p<0.0001"
+
+        def fmt_p(p: float) -> str:
+            return f"p={p:.4f}" if p >= 0.0001 else "p<0.0001"
+
         return (
-            f"PuniformResult(k={self.k}, k_sig={self.k_sig}, α={self.alpha})\n"
+            f"PuniformResult(method={self.method!r}, side={self.side!r}, k={self.k}, "
+            f"k_sig={self.k_sig}, α={self.alpha})\n"
             f"  unadjusted  = {unadj:.4f}\n"
+            f"  fixed effect= {self.fe_estimate:.4f}\n"
             f"  adjusted    = {self.estimate:.4f}  "
             f"{pct}% CI [{self.ci_low:.4f}, {self.ci_high:.4f}]\n"
-            f"  bias test   = {bias_str}"
+            f"  effect test = {self.effect_stat:.4f}  {fmt_p(self.p_effect)}\n"
+            f"  bias test   = {self.bias_stat:.4f}  {fmt_p(self.p_bias)}"
         )
 
 
@@ -5248,45 +5377,75 @@ def puniform(
     es: EffectSizeResult,
     result: MetaResult,
     *,
+    side: str | None = None,
+    method: str = "P",
     alpha: float = 0.05,
     conf_level: float = 0.95,
 ) -> PuniformResult:
-    """Apply the p-uniform method to correct for publication bias.
+    """Apply the p-uniform method to correct for publication bias (van Assen et al., 2015).
 
-    p-uniform models publication bias as selection on statistical significance:
-    only studies with p < `alpha` are assumed to be published. Under the true
-    pooled effect μ, the conditional p-values of the significant studies are
-    uniformly distributed. The method finds the μ that achieves this, providing
-    a bias-corrected estimate and a test for the presence of publication bias.
+    p-uniform assumes that only statistically significant studies on one side are selected for
+    publication, and that the studies share one true effect. Given the true effect, the
+    conditional p-values of the significant studies (their p-values divided by the
+    significance threshold) are uniform. The estimate is the effect at which they look most
+    uniform. It follows `puniform()` in the R package puniform, for effect sizes given as `yi`
+    and `vi`.
 
     Parameters
     ----------
     es : EffectSizeResult
         Effect sizes and sampling variances from `effect_size()`.
     result : MetaResult
-        Unadjusted pooled result from `meta()`.
+        Unadjusted pooled result from `meta()`, kept for comparison, and used to choose `side`
+        when it is not given.
+    side : str or None
+        `"right"` if significant positive effects are taken to be selected, `"left"` for
+        negative ones. The R package has no default; here the default `None` takes the sign of
+        the unadjusted estimate.
+    method : str
+        How uniformity is measured: `"P"` (default, as in puniform) sets the sum of the
+        conditional p-values to its expectation; `"LNP"` and `"LN1MINP"` use the sums of
+        −log q and −log(1 − q) (gamma distributed); `"ML"` maximizes the likelihood of the
+        significant studies, truncated at the significance threshold.
     alpha : float
-        Significance level used to identify published (significant) studies.
-        Default 0.05.
+        Two-sided significance level; a study is significant if its one-sided p-value on `side`
+        is below `alpha / 2`. Default 0.05.
     conf_level : float
-        Confidence level for the CI. Default 0.95.
+        Confidence level for the CIs. Default 0.95 (fixed at 0.95 in puniform).
 
     Returns
     -------
     PuniformResult
 
+    Raises
+    ------
+    ValueError
+        If `side`, `method`, `alpha` or `conf_level` is invalid, a sampling variance is not
+        positive, or no study is significant on `side`.
+
+    Warns
+    -----
+    RuntimeWarning
+        If the estimate or a confidence bound cannot be found; it is then `nan`.
+
     Notes
     -----
-    Only studies with z_i = yi/sqrt(vi) > norm.ppf(1 - alpha/2) (positive,
-    significant) are used. Studies with negative or non-significant effects are
-    excluded from the estimation. At least two significant studies are required.
+    The CI inverts the same statistic: the Irwin-Hall distribution of a sum of uniforms for
+    `"P"`, the gamma distribution for `"LNP"` and `"LN1MINP"`, and a likelihood-ratio test
+    for `"ML"`. The test of no effect evaluates the statistic at 0. The publication-bias test
+    evaluates it at the fixed-effect estimate of all studies: if that estimate is inflated by
+    selection, the conditional p-values there are too large. For `"ML"` both tests are
+    likelihood-ratio tests, and so two-sided.
 
-    The publication-bias test statistic is the standardised L-statistic:
-    the sum of probit-transformed conditional p-values evaluated at μ = 0,
-    divided by sqrt(k_sig). Large values indicate upward bias.
+    Tail probabilities are computed on the log scale throughout. Where puniform switches to an
+    asymptotic approximation (a study more than 38 standard errors beyond the true effect),
+    glassdelta's results are exact, and can differ slightly from puniform's.
 
     Examples
     --------
+    In the BCG trials the vaccine lowers the risk of tuberculosis (negative log risk ratios),
+    so `side` is taken as `"left"`:
+
     ```{python}
     import pandas as pd
     import glassdelta as gd
@@ -5297,79 +5456,130 @@ def puniform(
         "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
         "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
     })
-    es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+    es = gd.effect_size(bcg, measure="RR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es)
     gd.puniform(es, m)
     ```
     """
-    yi = es.yi.copy()
-    vi = es.vi.copy()
+    if side is None:
+        side = "right" if result.estimate >= 0.0 else "left"
+    if side not in _PU_SIDES:
+        raise ValueError(f'Unknown side {side!r}. Valid: "right", "left".')
+    if method not in _PU_METHODS:
+        valid = ", ".join(f'"{m}"' for m in _PU_METHODS)
+        raise ValueError(f"Unknown method {method!r}. Valid: {valid}.")
+    if not 0.0 < alpha < 1.0:
+        raise ValueError("`alpha` must be in (0, 1).")
+    if not 0.0 < conf_level < 1.0:
+        raise ValueError("`conf_level` must be in (0, 1).")
+
+    vi = np.asarray(es.vi, dtype=float)
+    if np.any(vi <= 0.0):
+        raise ValueError("puniform() needs positive sampling variances.")
+    # Work on the right-hand side, as puniform does: flip left-sided effects.
+    sgn = -1.0 if side == "left" else 1.0
+    yi = sgn * np.asarray(es.yi, dtype=float)
     k = es.k
-    z_alpha = float(norm.ppf(1.0 - alpha / 2.0))
 
-    zi = yi / np.sqrt(vi)
-    sig_mask = zi > z_alpha
-    yi_sig = yi[sig_mask]
-    vi_sig = vi[sig_mask]
-    k_sig = int(sig_mask.sum())
-
-    if k_sig < 2:
-        raise ValueError(f"p-uniform requires at least 2 significant studies; found {k_sig}.")
-
-    L0 = _pu_score(0.0, yi_sig, vi_sig, z_alpha) / np.sqrt(k_sig)
-    p_bias = float(2.0 * norm.sf(abs(L0)))
-
-    # Expand bounds until the score function changes sign so brentq can bracket.
-    mu_max = float(max(float(yi_sig.max()) * 3.0, 10.0))
-    mu_min = -mu_max
-    for _ in range(25):
-        s_lo = _pu_score(mu_min, yi_sig, vi_sig, z_alpha)
-        s_hi = _pu_score(mu_max, yi_sig, vi_sig, z_alpha)
-        if s_lo > 0.0 and s_hi < 0.0:
-            break
-        mu_max *= 2.0  # pragma: no cover
-        mu_min = -mu_max  # pragma: no cover
-
-    try:
-        mu_hat = float(
-            brentq(
-                _pu_score, mu_min, mu_max, args=(yi_sig, vi_sig, z_alpha), xtol=1e-8, maxiter=1000
-            )
-        )
-    except ValueError:  # pragma: no cover
-        s_lo = _pu_score(mu_min, yi_sig, vi_sig, z_alpha)
-        s_hi = _pu_score(mu_max, yi_sig, vi_sig, z_alpha)
-        mu_hat = mu_min if abs(s_lo) < abs(s_hi) else mu_max
-
+    # Fixed-effect estimate of all studies.
+    wi = 1.0 / vi
+    fe_est = float(np.sum(wi * yi) / np.sum(wi))
+    fe_se = float(np.sqrt(1.0 / np.sum(wi)))
     z_crit = float(norm.ppf((1.0 + conf_level) / 2.0))
-    half_width = z_crit * np.sqrt(k_sig)
 
-    def _score_minus_target(mu: float, target: float) -> float:
-        return _pu_score(mu, yi_sig, vi_sig, z_alpha) - target
+    zcv = float(norm.isf(alpha / 2.0))
+    si_all = np.sqrt(vi)
+    sig = norm.sf(yi / si_all) < alpha / 2.0
+    k_sig = int(sig.sum())
+    if k_sig == 0:
+        raise ValueError(f"No study is significant on the {side} side.")
+    si = si_all[sig]
+    zi = yi[sig] / si
+    x0 = float(np.mean(yi[sig]))
+    step = float(np.max(si))
+    tail = (1.0 - conf_level) / 2.0
 
-    try:
-        ci_lo = float(
-            brentq(_score_minus_target, mu_min, mu_hat, args=(half_width,), xtol=1e-8, maxiter=1000)
+    if method == "ML":
+
+        def lr(d: float) -> float:
+            return 2.0 * (_pu_loglik(est, zi, si, zcv) - _pu_loglik(d, zi, si, zcv))
+
+        est = _pu_solve(lambda d: _pu_score(d, zi, si, zcv), x0, step, increasing=False)
+        if np.isfinite(est):
+            crit = float(chi2.ppf(conf_level, df=1))
+            ci_lo = _pu_expand_root(lambda d: lr(d) - crit, est, step, -1.0)
+            ci_hi = _pu_expand_root(lambda d: lr(d) - crit, est, step, 1.0)
+            effect_stat, bias_stat = lr(0.0), lr(fe_est)
+        else:
+            ci_lo = ci_hi = effect_stat = bias_stat = float("nan")
+        p_effect = float(chi2.sf(effect_stat, df=1))
+        p_bias = float(chi2.sf(bias_stat, df=1))
+    else:
+        from scipy.stats import gamma
+
+        def stat(d: float) -> float:
+            return _pu_stat(d, zi, si, zcv, method)
+
+        increasing = method != "LNP"  # Σq and Σ−log(1−q) rise with d; Σ−log q falls
+        if method == "P":
+            target = k_sig / 2.0
+            t_lo, t_hi = _irwin_hall_ppf(tail, k_sig), _irwin_hall_ppf(1.0 - tail, k_sig)
+        else:
+            target = float(k_sig)
+            t_lo, t_hi = gamma.ppf(tail, k_sig), gamma.ppf(1.0 - tail, k_sig)
+            if method == "LNP":
+                t_lo, t_hi = t_hi, t_lo
+        est = _pu_solve(lambda d: stat(d) - target, x0, step, increasing)
+        start = est if np.isfinite(est) else x0
+        ci_lo = _pu_solve(lambda d: stat(d) - t_lo, start, step, increasing)
+        ci_hi = _pu_solve(lambda d: stat(d) - t_hi, start, step, increasing)
+
+        s0, s_fe = stat(0.0), stat(fe_est)
+        if method == "P":
+            scale = np.sqrt(k_sig / 12.0)
+            effect_stat, bias_stat = (s0 - target) / scale, (s_fe - target) / scale
+            p_effect, p_bias = float(norm.cdf(effect_stat)), float(norm.sf(bias_stat))
+        elif method == "LNP":
+            effect_stat, bias_stat = s0, s_fe
+            p_effect, p_bias = float(gamma.sf(s0, k_sig)), float(gamma.cdf(s_fe, k_sig))
+        else:
+            effect_stat, bias_stat = s0, s_fe
+            p_effect, p_bias = float(gamma.cdf(s0, k_sig)), float(gamma.sf(s_fe, k_sig))
+
+    if not np.isfinite(est):
+        warnings.warn(
+            "puniform() could not find the estimate; it is returned as nan.",
+            RuntimeWarning,
+            stacklevel=2,
         )
-    except ValueError:  # pragma: no cover
-        ci_lo = mu_min
-
-    try:
-        ci_hi = float(
-            brentq(
-                _score_minus_target, mu_hat, mu_max, args=(-half_width,), xtol=1e-8, maxiter=1000
-            )
+    elif not (np.isfinite(ci_lo) and np.isfinite(ci_hi)):
+        warnings.warn(
+            "puniform() could not find a confidence bound; it is returned as nan.",
+            RuntimeWarning,
+            stacklevel=2,
         )
-    except ValueError:  # pragma: no cover
-        ci_hi = mu_max
 
+    # Back to the original direction.
+    lo, hi = (ci_lo, ci_hi) if side == "right" else (-ci_hi, -ci_lo)
+    fe_lo, fe_hi = fe_est - z_crit * fe_se, fe_est + z_crit * fe_se
+    if side == "left":
+        fe_lo, fe_hi = -fe_hi, -fe_lo
     return PuniformResult(
-        estimate=mu_hat,
-        ci_low=ci_lo,
-        ci_high=ci_hi,
+        estimate=float(sgn * est),
+        ci_low=float(lo),
+        ci_high=float(hi),
+        effect_stat=float(effect_stat),
+        p_effect=p_effect,
+        bias_stat=float(bias_stat),
         p_bias=p_bias,
+        fe_estimate=sgn * fe_est,
+        fe_se=fe_se,
+        fe_ci_low=fe_lo,
+        fe_ci_high=fe_hi,
         k_sig=k_sig,
         k=k,
+        method=method,
+        side=side,
         alpha=alpha,
         conf_level=conf_level,
         original=result,
