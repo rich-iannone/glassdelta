@@ -242,7 +242,8 @@ class TestEdgeCases:
         chart = forest_plot(es, result)
         spec_str = str(chart.to_dict())
 
-        assert "Fisher" in spec_str
+        assert "Correlation (r)" in spec_str
+        assert "Fisher" not in spec_str
 
     def test_pi_in_footer_for_re(self) -> None:
         pytest.importorskip("altair")
