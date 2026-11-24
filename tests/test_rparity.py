@@ -185,6 +185,66 @@ def test_tau2_qprofile_ci(case: str) -> None:
     _check(case, "i2_hi", m.i2_ci_high, TOL_ITER, TAU2)
 
 
+# ── Effect sizes ──────────────────────────────────────────────────────────────
+
+
+def _load_es() -> dict[str, pd.DataFrame]:
+    rows: dict[str, list[dict[str, str]]] = defaultdict(list)
+    with (_FIXTURES / "metafor_es.csv").open(newline="") as fh:
+        for row in csv.DictReader(fh):
+            rows[row["case"]].append(row)
+    return {
+        case: pd.DataFrame(
+            {
+                col: [float(r[col]) for r in rs]
+                for col in rs[0]
+                if col not in ("case", "study") and rs[0][col] != ""
+            }
+        )
+        for case, rs in rows.items()
+    }
+
+
+ES = _load_es()
+
+_MEANS = {"m1i": "m1i", "m2i": "m2i", "sd1i": "sd1i", "sd2i": "sd2i", "n1i": "n1i", "n2i": "n2i"}
+_TWO_BY_TWO = {"ai": "ai", "bi": "bi", "ci": "ci", "di": "di"}
+
+# glassdelta column argument → fixture column (metafor's argument name), per measure.
+_ES_ARGS: dict[str, dict[str, str]] = {
+    "SMD": {"m1": "m1i", "sd1": "sd1i", "n1": "n1i", "m2": "m2i", "sd2": "sd2i", "n2": "n2i"},
+    "MD": {"m1": "m1i", "sd1": "sd1i", "n1": "n1i", "m2": "m2i", "sd2": "sd2i", "n2": "n2i"},
+    "OR": _TWO_BY_TWO,
+    "RR": _TWO_BY_TWO,
+    "RD": _TWO_BY_TWO,
+    "PETO": _TWO_BY_TWO,
+    "COR": {"ri": "ri", "ni": "ni"},
+    "ZCOR": {"ri": "ri", "ni": "ni"},
+    "PLO": {"xi": "xi", "ni": "ni"},
+    "PRAW": {"xi": "xi", "ni": "ni"},
+    "PFT": {"xi": "xi", "ni": "ni"},
+    "IRR": {"x1i": "x1i", "t1i": "t1i", "x2i": "x2i", "t2i": "t2i"},
+    "IR": {"x1i": "xi", "t1i": "ti"},
+    "SMCR": {"m1i": "m1i", "m2i": "m2i", "sd1i": "sd1i", "ni": "ni", "ri": "ri"},
+    "SMCC": {"m1i": "m1i", "m2i": "m2i", "sd1i": "sd1i", "sd2i": "sd2i", "ni": "ni", "ri": "ri"},
+    "ROM": _MEANS,
+    "CVR": _MEANS,
+    "VR": {"sd1i": "sd1i", "sd2i": "sd2i", "n1i": "n1i", "n2i": "n2i"},
+    "MN": {"mi": "mi", "sei": "sei"},
+}
+
+
+@pytest.mark.parametrize("case", list(ES))
+def test_effect_size(case: str) -> None:
+    measure = case.split("|")[0]
+    df = ES[case].copy()
+    if measure == "MN":  # glassdelta takes the standard error; metafor takes the SD and n
+        df["sei"] = df["sdi"] / np.sqrt(df["ni"])
+    es = gd.effect_size(df, measure=measure, **_ES_ARGS[measure])
+    np.testing.assert_allclose(es.yi, df["yi"], rtol=TOL_EXACT, atol=TOL_EXACT)
+    np.testing.assert_allclose(es.vi, df["vi"], rtol=TOL_EXACT, atol=TOL_EXACT)
+
+
 def test_fixture_is_complete() -> None:
     assert REF["meta"]["metafor_version"]
     assert len(_cases("trimfill")) == 3 * 7 * 2 * 3
@@ -193,3 +253,5 @@ def test_fixture_is_complete() -> None:
     assert len(_cases("tau2", TAU2)) == 6 * 6
     assert len(_cases("tau2_mods", TAU2)) == 5 * 6
     assert len(_cases("tau2_ci", TAU2)) == 6
+    assert {case.split("|")[0] for case in ES} == set(_ES_ARGS)
+    assert len(ES) == 33
