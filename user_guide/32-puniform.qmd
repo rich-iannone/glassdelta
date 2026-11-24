@@ -90,7 +90,7 @@ p-uniform estimate with trim-and-fill and the Vevea-Hedges selection model:
 
 ```{python}
 tf = gd.trimfill(es, m)
-sm = gd.selection_model(es, m)
+sm = gd.selection_model(es, m, alternative="less")
 
 print(f"Unadjusted (REML) : {m.estimate:.4f}")
 print(f"p-uniform         : {pu.estimate:.4f}  95% CI [{pu.ci_low:.4f}, {pu.ci_high:.4f}]")
