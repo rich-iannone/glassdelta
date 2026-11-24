@@ -7,6 +7,8 @@ the R fixture harness is in place.
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -28,6 +30,7 @@ from glassdelta._effect_sizes import (
     _calc_rom,
     _calc_rr,
     _calc_smcc,
+    _calc_smcr,
     _calc_smd,
     _calc_vr,
     _calc_zcor,
@@ -39,6 +42,11 @@ from glassdelta._effect_sizes import (
 
 def _arr(*values: float) -> np.ndarray:
     return np.asarray(values, dtype=np.float64)
+
+
+def _exact_j(m: float) -> float:
+    # Hedges' exact small-sample correction, Γ(m/2) / (√(m/2) Γ((m - 1)/2))
+    return math.gamma(m / 2) / (math.sqrt(m / 2) * math.gamma((m - 1) / 2))
 
 
 # ── _calc_md ─────────────────────────────────────────────────────────────────
@@ -93,8 +101,7 @@ class TestCalcSMD:
     def test_equal_groups_unit_d(self) -> None:
         # m1-m2=2, sp=2 → d=1 → g=J(58)*1
         n = 30.0
-        df = n + n - 2  # 58
-        j = 1.0 - 3.0 / (4.0 * df - 1.0)
+        j = _exact_j(n + n - 2)  # 0.98702
         yi, vi = _calc_smd(
             _arr(10.0),
             _arr(2.0),
@@ -105,10 +112,18 @@ class TestCalcSMD:
         )
 
         assert yi[0] == pytest.approx(j, rel=1e-10)
+        assert yi[0] == pytest.approx(1.0 - 3.0 / (4.0 * 58 - 1.0), rel=1e-4)
 
-        expected_vi = j**2 * (2 * n / (n * n) + j**2 / (2.0 * df))
+        # metafor's LS variance: 1/n1 + 1/n2 + g² / (2(n1 + n2))
+        expected_vi = 2 / n + j**2 / (2.0 * 2 * n)
 
-        assert vi[0] == pytest.approx(expected_vi, rel=1e-9)
+        assert vi[0] == pytest.approx(expected_vi, rel=1e-10)
+
+    def test_exact_j_undefined_for_one_degree_of_freedom(self) -> None:
+        yi, vi = _calc_smd(_arr(2.0), _arr(1.0), _arr(2.0), _arr(1.0), _arr(1.0), _arr(1.0))
+
+        assert np.isnan(yi[0])
+        assert np.isnan(vi[0])
 
     def test_zero_difference(self) -> None:
         yi, vi = _calc_smd(
@@ -128,7 +143,7 @@ class TestCalcSMD:
         sd1, sd2 = 2.0, 3.0
         df = n1 + n2 - 2
         sp = np.sqrt(((n1 - 1) * sd1**2 + (n2 - 1) * sd2**2) / df)
-        j = 1.0 - 3.0 / (4.0 * df - 1.0)
+        j = _exact_j(df)
         d = 1.0 / sp  # m1-m2=1
         yi, _ = _calc_smd(
             _arr(6.0),
@@ -195,19 +210,27 @@ class TestCalcCOR:
     def test_basic(self) -> None:
         yi, vi = _calc_cor(_arr(0.5), _arr(100.0))
 
-        assert yi[0] == pytest.approx(np.arctanh(0.5), rel=1e-10)
-        assert vi[0] == pytest.approx(1.0 / 97.0, rel=1e-10)
+        assert yi[0] == pytest.approx(0.5, rel=1e-15)
+        assert vi[0] == pytest.approx(0.75**2 / 99.0, rel=1e-10)
 
     def test_zero_correlation(self) -> None:
         yi, vi = _calc_cor(_arr(0.0), _arr(50.0))
 
         assert yi[0] == pytest.approx(0.0, abs=1e-15)
-        assert vi[0] == pytest.approx(1.0 / 47.0, rel=1e-10)
+        assert vi[0] == pytest.approx(1.0 / 49.0, rel=1e-10)
 
     def test_negative_correlation(self) -> None:
-        yi, _ = _calc_cor(_arr(-0.3), _arr(80.0))
+        yi, vi = _calc_cor(_arr(-0.3), _arr(80.0))
 
-        assert yi[0] == pytest.approx(np.arctanh(-0.3), rel=1e-10)
+        assert yi[0] == pytest.approx(-0.3, rel=1e-15)
+        assert vi[0] == pytest.approx(0.91**2 / 79.0, rel=1e-10)
+
+    def test_does_not_alias_input(self) -> None:
+        ri = _arr(0.5)
+        yi, _ = _calc_cor(ri, _arr(100.0))
+        yi[0] = 0.0
+
+        assert ri[0] == 0.5
 
 
 # ── _calc_plo ─────────────────────────────────────────────────────────────────
@@ -221,22 +244,39 @@ class TestCalcPLO:
         assert yi[0] == pytest.approx(np.log(30.0 / 70.0), rel=1e-10)
         assert vi[0] == pytest.approx(1 / 30 + 1 / 70, rel=1e-10)
 
-    def test_zero_events_correction(self) -> None:
+    def test_zero_events_no_internal_correction(self) -> None:
+        # The correction lives in effect_size(cc=...), as for the 2x2 measures
         yi, vi = _calc_plo(_arr(0.0), _arr(50.0))
 
-        assert yi[0] == pytest.approx(np.log(0.5 / 49.5), rel=1e-10)
-        assert vi[0] == pytest.approx(1 / 0.5 + 1 / 49.5, rel=1e-10)
+        assert yi[0] == -np.inf
+        assert vi[0] == np.inf
+
+    def test_zero_events_correction(self) -> None:
+        df = pd.DataFrame({"x": [0], "n": [50]})
+        es = effect_size(df, measure="PLO", xi="x", ni="n")
+
+        # metafor: 1/2 is added to xi and ni - xi, so p = 0.5 / 51
+        assert es.yi[0] == pytest.approx(np.log(0.5 / 50.5), rel=1e-10)
+        assert es.vi[0] == pytest.approx(1 / 0.5 + 1 / 50.5, rel=1e-10)
 
     def test_full_events_correction(self) -> None:
-        yi, vi = _calc_plo(_arr(20.0), _arr(20.0))
+        df = pd.DataFrame({"x": [20], "n": [20]})
+        es = effect_size(df, measure="PLO", xi="x", ni="n")
 
-        assert yi[0] == pytest.approx(np.log(19.5 / 0.5), rel=1e-10)
+        assert es.yi[0] == pytest.approx(np.log(20.5 / 0.5), rel=1e-10)
+
+    def test_cc_none_disables_correction(self) -> None:
+        df = pd.DataFrame({"x": [0, 5], "n": [50, 50]})
+        es = effect_size(df, measure="PLO", xi="x", ni="n", cc=None)
+
+        assert es.yi[0] == -np.inf
+        assert es.yi[1] == pytest.approx(np.log(5 / 45), rel=1e-10)
 
     def test_no_mutation(self) -> None:
-        xi_orig = np.array([0.0])
-        _calc_plo(xi_orig, _arr(10.0))
+        df = pd.DataFrame({"x": [0.0], "n": [10.0]})
+        effect_size(df, measure="PLO", xi="x", ni="n")
 
-        assert xi_orig[0] == 0.0
+        assert df["x"][0] == 0.0
 
 
 # ── _calc_irr ─────────────────────────────────────────────────────────────────
@@ -254,6 +294,17 @@ class TestCalcIRR:
         yi, _ = _calc_irr(_arr(30.0), _arr(600.0), _arr(30.0), _arr(600.0))
 
         assert yi[0] == pytest.approx(0.0, abs=1e-15)
+
+    def test_zero_count_corrects_both_groups(self) -> None:
+        df = pd.DataFrame(
+            {"x1": [0.0, 4.0], "t1": [100.0, 120.0], "x2": [3.0, 6.0], "t2": [110.0, 95.0]}
+        )
+        es = effect_size(df, measure="IRR", x1i="x1", t1i="t1", x2i="x2", t2i="t2")
+
+        # metafor: 1/2 is added to both counts of a study with a zero count
+        assert es.yi[0] == pytest.approx(np.log(0.5 / 100) - np.log(3.5 / 110), rel=1e-12)
+        assert es.vi[0] == pytest.approx(1 / 0.5 + 1 / 3.5, rel=1e-12)
+        assert es.yi[1] == pytest.approx(np.log(4 / 120) - np.log(6 / 95), rel=1e-12)
 
 
 # ── effect_size() public API ─────────────────────────────────────────────────
@@ -344,7 +395,17 @@ class TestEffectSizeAPI:
         es = effect_size(df, measure="COR", ri="r", ni="n")
 
         assert es.k == 4
-        assert es.yi[0] == pytest.approx(np.arctanh(0.2), rel=1e-10)
+        np.testing.assert_array_equal(es.yi, [0.2, 0.4, -0.1, 0.6])
+        assert es.vi[0] == pytest.approx((1 - 0.2**2) ** 2 / 49, rel=1e-12)
+
+    def test_cor_differs_from_zcor(self) -> None:
+        df = pd.DataFrame({"r": [0.6], "n": [100]})
+        cor = effect_size(df, measure="COR", ri="r", ni="n")
+        zcor = effect_size(df, measure="ZCOR", ri="r", ni="n")
+
+        assert cor.yi[0] == pytest.approx(0.6)
+        assert zcor.yi[0] == pytest.approx(np.arctanh(0.6))
+        assert zcor.vi[0] == pytest.approx(1 / 97)
 
     def test_md(self) -> None:
         df = pd.DataFrame(
@@ -430,29 +491,64 @@ class TestEffectSizeAPI:
         assert np.all(np.isfinite(es.yi))
         assert np.all(es.vi > 0)
 
-    def test_smcc(self) -> None:
-        df = pd.DataFrame(
+    def _pre_post_df(self) -> pd.DataFrame:
+        return pd.DataFrame(
             {
-                "m1i": [10.0, 8.0, 12.0],
-                "m2i": [12.0, 10.0, 11.0],
-                "sd1i": [3.0, 2.5, 4.0],
+                "post": [12.0, 10.0, 11.0],
+                "pre": [10.0, 8.0, 12.0],
+                "sd_post": [3.5, 2.0, 4.5],
+                "sd_pre": [3.0, 2.5, 4.0],
                 "ni": [30, 25, 40],
                 "ri": [0.5, 0.4, 0.6],
             }
         )
+
+    def test_smcr(self) -> None:
         es = effect_size(
-            df,
-            measure="SMCC",
-            m1i="m1i",
-            m2i="m2i",
-            sd1i="sd1i",
+            self._pre_post_df(),
+            measure="SMCR",
+            m1i="post",
+            m2i="pre",
+            sd1i="sd_pre",
             ni="ni",
             ri="ri",
         )
 
         assert es.k == 3
-        assert np.all(np.isfinite(es.yi))
+        assert es.yi[0] == pytest.approx(_exact_j(29) * 2.0 / 3.0, rel=1e-10)
+        assert es.yi[2] < 0
         assert np.all(es.vi > 0)
+
+    def test_smcc(self) -> None:
+        es = effect_size(
+            self._pre_post_df(),
+            measure="SMCC",
+            m1i="post",
+            m2i="pre",
+            sd1i="sd_post",
+            sd2i="sd_pre",
+            ni="ni",
+            ri="ri",
+        )
+
+        sd_diff = math.sqrt(3.5**2 + 3.0**2 - 2 * 0.5 * 3.5 * 3.0)
+
+        assert es.k == 3
+        assert es.yi[0] == pytest.approx(_exact_j(29) * 2.0 / sd_diff, rel=1e-10)
+        assert es.vi[0] == pytest.approx(1 / 30 + es.yi[0] ** 2 / 60, rel=1e-10)
+
+    def test_smcc_requires_sd2i(self) -> None:
+        # SMCC used to mean what is now SMCR; the old call signature fails loudly
+        with pytest.raises(ValueError, match="sd2i"):
+            effect_size(
+                self._pre_post_df(),
+                measure="SMCC",
+                m1i="post",
+                m2i="pre",
+                sd1i="sd_pre",
+                ni="ni",
+                ri="ri",
+            )
 
     def test_rom(self) -> None:
         df = pd.DataFrame(
@@ -478,7 +574,9 @@ class TestEffectSizeAPI:
 
         assert es.measure == "ROM"
         assert es.k == 3
-        assert np.all(np.isfinite(es.yi))
+        # Group 1 vs group 2, as in metafor: m1 < m2 throughout
+        assert np.all(es.yi < 0)
+        assert es.yi[0] == pytest.approx(np.log(0.5) + 0.5 * (4 / 3000 - 9 / 12000), rel=1e-10)
         assert np.all(es.vi > 0)
 
     def test_peto(self) -> None:
@@ -572,6 +670,14 @@ class TestCalcPRAW:
 
         assert np.all(vi > 0)
 
+    def test_zero_and_full_events_corrected(self) -> None:
+        df = pd.DataFrame({"x": [0.0, 10.0], "n": [20.0, 10.0]})
+        es = effect_size(df, measure="PRAW", xi="x", ni="n")
+
+        # metafor: 1/2 is added to xi and ni - xi, so p = 0.5 / 21 and 10.5 / 11
+        np.testing.assert_allclose(es.yi, [0.5 / 21, 10.5 / 11], rtol=1e-12)
+        np.testing.assert_allclose(es.vi, [0.5 * 20.5 / 21**3, 10.5 * 0.5 / 11**3], rtol=1e-12)
+
 
 # ── _calc_ir ─────────────────────────────────────────────────────────────────
 
@@ -594,6 +700,19 @@ class TestCalcIR:
         assert yi[0] == pytest.approx(np.log(0.10), rel=1e-10)
         assert yi[1] == pytest.approx(np.log(0.10), rel=1e-10)
         assert np.allclose(vi, [1.0 / 10.0, 1.0 / 100.0])
+
+    def test_zero_count_corrected(self) -> None:
+        df = pd.DataFrame({"x": [0.0, 4.0], "t": [100.0, 100.0]})
+        es = effect_size(df, measure="IR", x1i="x", t1i="t")
+
+        np.testing.assert_allclose(es.yi, np.log([0.5 / 100, 4 / 100]), rtol=1e-12)
+        np.testing.assert_allclose(es.vi, [2.0, 0.25], rtol=1e-12)
+
+    def test_cc_none_disables_correction(self) -> None:
+        df = pd.DataFrame({"x": [0.0], "t": [100.0]})
+        es = effect_size(df, measure="IR", x1i="x", t1i="t", cc=None)
+
+        assert es.yi[0] == -np.inf
 
 
 # ── _calc_zcor ────────────────────────────────────────────────────────────────
@@ -630,46 +749,77 @@ class TestCalcZcor:
         assert yi.shape == (3,)
 
 
-# ── _calc_smcc ────────────────────────────────────────────────────────────────
+# ── _calc_smcr / _calc_smcc ───────────────────────────────────────────────────
 
 
-class TestCalcSmcc:
+class TestCalcSmcr:
+    # Occasion 1 vs occasion 2 (m1 - m2), as in metafor, so post-test first means an increase
     def test_positive_change(self) -> None:
-        yi, vi = _calc_smcc(_arr(10.0), _arr(12.0), _arr(3.0), _arr(30.0), _arr(0.5))
+        yi, vi = _calc_smcr(_arr(12.0), _arr(10.0), _arr(3.0), _arr(30.0), _arr(0.5))
 
         assert yi[0] > 0
 
     def test_negative_change(self) -> None:
-        yi, vi = _calc_smcc(_arr(12.0), _arr(10.0), _arr(3.0), _arr(30.0), _arr(0.5))
+        yi, vi = _calc_smcr(_arr(10.0), _arr(12.0), _arr(3.0), _arr(30.0), _arr(0.5))
 
         assert yi[0] < 0
 
-    def test_vi_positive(self) -> None:
-        _, vi = _calc_smcc(_arr(10.0), _arr(12.0), _arr(3.0), _arr(30.0), _arr(0.5))
+    def test_formula(self) -> None:
+        yi, vi = _calc_smcr(_arr(12.0), _arr(10.0), _arr(3.0), _arr(30.0), _arr(0.5))
+        g = _exact_j(29) * 2.0 / 3.0
 
-        assert vi[0] > 0
+        assert yi[0] == pytest.approx(g, rel=1e-12)
+        assert vi[0] == pytest.approx(2 * 0.5 / 30 + g**2 / 60, rel=1e-12)
 
     def test_vi_decreases_with_n(self) -> None:
-        _, vi1 = _calc_smcc(_arr(10.0), _arr(12.0), _arr(3.0), _arr(30.0), _arr(0.5))
-        _, vi2 = _calc_smcc(_arr(10.0), _arr(12.0), _arr(3.0), _arr(300.0), _arr(0.5))
+        _, vi1 = _calc_smcr(_arr(12.0), _arr(10.0), _arr(3.0), _arr(30.0), _arr(0.5))
+        _, vi2 = _calc_smcr(_arr(12.0), _arr(10.0), _arr(3.0), _arr(300.0), _arr(0.5))
 
         assert vi2[0] < vi1[0]
 
     def test_vi_decreases_with_ri(self) -> None:
-        _, vi1 = _calc_smcc(_arr(10.0), _arr(12.0), _arr(3.0), _arr(50.0), _arr(0.2))
-        _, vi2 = _calc_smcc(_arr(10.0), _arr(12.0), _arr(3.0), _arr(50.0), _arr(0.8))
+        _, vi1 = _calc_smcr(_arr(12.0), _arr(10.0), _arr(3.0), _arr(50.0), _arr(0.2))
+        _, vi2 = _calc_smcr(_arr(12.0), _arr(10.0), _arr(3.0), _arr(50.0), _arr(0.8))
 
         assert vi2[0] < vi1[0]
 
+    def test_undefined_for_two_subjects(self) -> None:
+        yi, _ = _calc_smcr(_arr(12.0), _arr(10.0), _arr(3.0), _arr(2.0), _arr(0.5))
+
+        assert np.isnan(yi[0])
+
     def test_array_input(self) -> None:
-        m1i = np.array([10.0, 8.0, 12.0])
-        m2i = np.array([12.0, 10.0, 11.0])
+        m1i = np.array([12.0, 10.0, 11.0])
+        m2i = np.array([10.0, 8.0, 12.0])
         sd1i = np.array([3.0, 2.5, 4.0])
         ni = np.array([30.0, 25.0, 40.0])
         ri = np.array([0.5, 0.4, 0.6])
-        yi, vi = _calc_smcc(m1i, m2i, sd1i, ni, ri)
+        yi, vi = _calc_smcr(m1i, m2i, sd1i, ni, ri)
 
         assert yi.shape == (3,)
+
+
+class TestCalcSmcc:
+    def test_formula(self) -> None:
+        yi, vi = _calc_smcc(_arr(12.0), _arr(10.0), _arr(4.0), _arr(3.0), _arr(30.0), _arr(0.6))
+        sd_diff = math.sqrt(16.0 + 9.0 - 2 * 0.6 * 4.0 * 3.0)
+        g = _exact_j(29) * 2.0 / sd_diff
+
+        assert yi[0] == pytest.approx(g, rel=1e-12)
+        assert vi[0] == pytest.approx(1 / 30 + g**2 / 60, rel=1e-12)
+
+    def test_larger_than_smcr_when_ri_high(self) -> None:
+        # Change scores vary less than raw scores when the occasions are highly correlated
+        args = (_arr(12.0), _arr(10.0))
+        smcc, _ = _calc_smcc(*args, _arr(3.0), _arr(3.0), _arr(30.0), _arr(0.9))
+        smcr, _ = _calc_smcr(*args, _arr(3.0), _arr(30.0), _arr(0.9))
+
+        assert smcc[0] > smcr[0]
+
+    def test_negative_change(self) -> None:
+        yi, _ = _calc_smcc(_arr(10.0), _arr(12.0), _arr(3.0), _arr(3.0), _arr(30.0), _arr(0.5))
+
+        assert yi[0] < 0
 
 
 # ── _calc_rom ─────────────────────────────────────────────────────────────────
@@ -677,12 +827,16 @@ class TestCalcSmcc:
 
 class TestCalcRom:
     def test_basic_positive_ratio(self) -> None:
-        yi, vi = _calc_rom(_arr(10.0), _arr(20.0), _arr(2.0), _arr(3.0), _arr(30.0), _arr(30.0))
+        yi, vi = _calc_rom(_arr(20.0), _arr(10.0), _arr(3.0), _arr(2.0), _arr(30.0), _arr(30.0))
 
-        assert yi[0] == pytest.approx(np.log(2.0), rel=1e-10)
+        # log(m1/m2) plus the bias correction (sd1²/(n1 m1²) - sd2²/(n2 m2²)) / 2
+        expected = np.log(2.0) + 0.5 * (9.0 / (30 * 400) - 4.0 / (30 * 100))
+
+        assert yi[0] == pytest.approx(expected, rel=1e-12)
+        assert vi[0] == pytest.approx(9.0 / (30 * 400) + 4.0 / (30 * 100), rel=1e-12)
 
     def test_ratio_less_than_one_gives_negative_yi(self) -> None:
-        yi, _ = _calc_rom(_arr(20.0), _arr(10.0), _arr(2.0), _arr(2.0), _arr(30.0), _arr(30.0))
+        yi, _ = _calc_rom(_arr(10.0), _arr(20.0), _arr(2.0), _arr(2.0), _arr(30.0), _arr(30.0))
 
         assert yi[0] < 0
 
@@ -762,8 +916,22 @@ class TestCalcPft:
     def test_basic(self) -> None:
         yi, vi = _calc_pft(_arr(5.0), _arr(20.0))
 
-        assert np.isfinite(yi[0])
-        assert vi[0] > 0
+        # metafor's scale: half the sum of the two arcsines, variance 1 / (4n + 2)
+        expected = 0.5 * (np.arcsin(np.sqrt(5 / 21)) + np.arcsin(np.sqrt(6 / 21)))
+
+        assert yi[0] == pytest.approx(expected, rel=1e-12)
+        assert vi[0] == pytest.approx(1 / 82, rel=1e-12)
+
+    def test_back_transform_recovers_proportion(self) -> None:
+        yi, _ = _calc_pft(_arr(300.0), _arr(1000.0))
+
+        assert np.sin(yi[0]) ** 2 == pytest.approx(0.3, abs=1e-3)
+
+    def test_no_correction_at_zero_events(self) -> None:
+        df = pd.DataFrame({"x": [0.0], "n": [20.0]})
+        es = effect_size(df, measure="PFT", xi="x", ni="n")
+
+        assert es.yi[0] == pytest.approx(0.5 * np.arcsin(np.sqrt(1 / 21)), rel=1e-12)
 
     def test_zero_events(self) -> None:
         yi, vi = _calc_pft(_arr(0.0), _arr(30.0))
@@ -893,12 +1061,13 @@ class TestCalcMN:
 
 class TestCalcCVR:
     def test_basic_positive_ratio(self) -> None:
-        yi, vi = _calc_cvr(_arr(10.0), _arr(10.0), _arr(2.0), _arr(4.0), _arr(50.0), _arr(50.0))
-        # log(4/10) - log(2/10) = log(2) ≈ 0.693
-        assert pytest.approx(float(yi[0]), rel=1e-4) == np.log(2.0)
+        yi, vi = _calc_cvr(_arr(10.0), _arr(10.0), _arr(4.0), _arr(2.0), _arr(50.0), _arr(50.0))
+        # log(4/10) - log(2/10) = log(2), plus the bias correction for the log means
+        expected = np.log(2.0) + 0.5 * (4.0 / (50 * 100) - 16.0 / (50 * 100))
+        assert pytest.approx(float(yi[0]), rel=1e-12) == expected
 
     def test_ratio_less_than_one_gives_negative_yi(self) -> None:
-        yi, vi = _calc_cvr(_arr(10.0), _arr(10.0), _arr(4.0), _arr(2.0), _arr(50.0), _arr(50.0))
+        yi, vi = _calc_cvr(_arr(10.0), _arr(10.0), _arr(2.0), _arr(4.0), _arr(50.0), _arr(50.0))
         assert float(yi[0]) < 0.0
 
     def test_vi_positive(self) -> None:
@@ -932,8 +1101,14 @@ class TestCalcCVR:
 
 class TestCalcVR:
     def test_basic_positive_ratio(self) -> None:
-        yi, vi = _calc_vr(_arr(1.0), _arr(2.0), _arr(50.0), _arr(50.0))
-        assert pytest.approx(float(yi[0]), rel=1e-5) == np.log(2.0)
+        # log(sd1/sd2); the bias corrections cancel when n1 = n2
+        yi, vi = _calc_vr(_arr(2.0), _arr(1.0), _arr(50.0), _arr(50.0))
+        assert pytest.approx(float(yi[0]), rel=1e-12) == np.log(2.0)
+
+    def test_bias_correction(self) -> None:
+        yi, vi = _calc_vr(_arr(2.0), _arr(1.0), _arr(11.0), _arr(21.0))
+        assert float(yi[0]) == pytest.approx(np.log(2.0) + 1 / 20 - 1 / 40, rel=1e-12)
+        assert float(vi[0]) == pytest.approx(1 / 20 + 1 / 40, rel=1e-12)
 
     def test_equal_sds_gives_yi_approx_zero(self) -> None:
         yi, vi = _calc_vr(_arr(3.0), _arr(3.0), _arr(100.0), _arr(100.0))
@@ -990,4 +1165,4 @@ class TestEffectSizeAPIMNCVRVR:
         assert isinstance(es, EffectSizeResult)
         assert es.measure == "VR"
         assert es.k == 2
-        np.testing.assert_allclose(es.yi, np.log([2.0, 2.0]))
+        np.testing.assert_allclose(es.yi, np.log([0.5, 0.5]))
