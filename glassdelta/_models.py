@@ -86,135 +86,179 @@ def _pool(yi: NDArray[_F64], wi: NDArray[_F64]) -> tuple[float, float, float]:
 
 
 # ── τ² estimators ─────────────────────────────────────────────────────────────
+#
+# Each estimator is implemented once, for a mixed-effects model with design matrix X, following
+# metafor's `rma.uni()`. `meta()` uses the intercept-only case through `_tau2()`.
+
+# Fisher scoring stops when a step changes τ² by less than this fraction of τ² + mean(vᵢ).
+# (metafor's default is an absolute change of 1e-5.)
+_FS_RTOL = 1e-10
+_FS_MAXITER = 500
 
 
-def _tau2_dl(yi: NDArray[_F64], vi: NDArray[_F64]) -> float:
-    """DerSimonian-Laird moment estimator.
-
-    DerSimonian & Laird (1986).
-    """
-    wi = 1.0 / vi
-    sum_wi = float(wi.sum())
-    mu_fe, _, q = _pool(yi, wi)
-    k = len(yi)
-    c = sum_wi - float(np.sum(wi**2)) / sum_wi
-    return max(0.0, (q - (k - 1)) / c)
-
-
-def _tau2_reml(yi: NDArray[_F64], vi: NDArray[_F64]) -> float:
-    """Restricted maximum likelihood estimator.
-
-    Viechtbauer (2005).
-    """
-
-    def neg_reml(tau2: float) -> float:
-        wi = 1.0 / (vi + tau2)
-        sum_wi = float(wi.sum())
-        mu = float(np.sum(wi * yi) / sum_wi)
-        q_star = float(np.sum(wi * (yi - mu) ** 2))
-        return float(0.5 * (np.sum(np.log(vi + tau2)) + np.log(sum_wi) + q_star))
-
-    upper = max(100.0, float(vi.max()) * len(yi) * 10)
-    return max(0.0, float(minimize_scalar(neg_reml, bounds=(0.0, upper), method="bounded").x))
+def _wls_fit(
+    yi: NDArray[_F64], X: NDArray[_F64], wi: NDArray[_F64]
+) -> tuple[NDArray[_F64], NDArray[_F64], NDArray[_F64]]:
+    """Weighted least squares: returns `(beta, inv(X'WX), residuals)`."""
+    if X.shape[1] == 1:  # e.g. intercept-only; skips numpy.linalg overhead in hot loops
+        x = X[:, 0]
+        cov = np.array([[1.0 / float(np.sum(wi * x * x))]])
+        beta = cov[0] * float(np.sum(wi * x * yi))
+        return beta, cov, yi - x * beta[0]
+    XtW = X.T * wi
+    cov = np.linalg.inv(XtW @ X)
+    beta = cov @ (XtW @ yi)
+    return beta, cov, yi - X @ beta
 
 
-def _tau2_ml(yi: NDArray[_F64], vi: NDArray[_F64]) -> float:
-    """Maximum likelihood estimator.
-
-    Viechtbauer (2005).
-    """
-
-    def neg_ml(tau2: float) -> float:
-        wi = 1.0 / (vi + tau2)
-        mu = float(np.sum(wi * yi) / wi.sum())
-        q_star = float(np.sum(wi * (yi - mu) ** 2))
-        return float(0.5 * (np.sum(np.log(vi + tau2)) + q_star))
-
-    upper = max(100.0, float(vi.max()) * len(yi) * 10)
-    return max(0.0, float(minimize_scalar(neg_ml, bounds=(0.0, upper), method="bounded").x))
-
-
-def _tau2_pm(yi: NDArray[_F64], vi: NDArray[_F64]) -> float:
-    """Paule-Mandel generalized Q-statistic estimator.
-
-    Paule & Mandel (1982).
-    """
-    k = len(yi)
-
-    def q_star_excess(tau2: float) -> float:
-        wi = 1.0 / (vi + tau2)
-        mu = float(np.sum(wi * yi) / wi.sum())
-        return float(np.sum(wi * (yi - mu) ** 2)) - (k - 1)
-
-    if q_star_excess(0.0) <= 0.0:
-        return 0.0
-    upper = max(100.0, float(vi.max()) * k * 10)
-    return float(brentq(q_star_excess, 0.0, upper))
-
-
-def _tau2_eb(yi: NDArray[_F64], vi: NDArray[_F64]) -> float:
-    """Empirical Bayes estimator via fixed-point root-finding.
-
-    Finds τ² satisfying τ² = max(0, (Q*(τ²) − (k−1)) / c(τ²)). Simple fixed-point iteration can
-    oscillate, so the root is found with `brentq`. Morris (1983), Viechtbauer (2005).
-    """
-    k = len(yi)
-
-    def g(tau2: float) -> float:
-        wi = 1.0 / (vi + tau2)
-        sum_wi = float(wi.sum())
-        mu = float(np.sum(wi * yi) / sum_wi)
-        q_star = float(np.sum(wi * (yi - mu) ** 2))
-        c = sum_wi - float(np.sum(wi**2)) / sum_wi
-        return max(0.0, (q_star - (k - 1)) / c)
-
-    tau2_0 = g(0.0)  # equals DL at τ²=0
-    if tau2_0 == 0.0:
-        return 0.0
-
-    def h(tau2: float) -> float:
-        return g(tau2) - tau2
-
-    if h(tau2_0) >= 0.0:  # pragma: no cover
-        upper = tau2_0 * 100.0
-        return float(brentq(h, tau2_0, upper))
-    return float(brentq(h, 0.0, tau2_0))
-
-
-def _tau2_sj(
-    yi: NDArray[_F64],
-    vi: NDArray[_F64],
-    *,
-    max_iter: int = 100,
-    tol: float = 1e-10,
+def _tau2_neg_ll(
+    yi: NDArray[_F64], vi: NDArray[_F64], X: NDArray[_F64], tau2: float, reml: bool
 ) -> float:
-    """Sidik-Jonkman iterative estimator.
+    """Negative (restricted) log-likelihood of τ², up to an additive constant."""
+    wi = 1.0 / (vi + tau2)
+    _, cov, resid = _wls_fit(yi, X, wi)
+    val = float(np.sum(np.log(vi + tau2))) + float(np.sum(wi * resid**2))
+    if reml:
+        val -= float(np.linalg.slogdet(cov)[1])  # + log|X'WX|
+    return 0.5 * val
 
-    Sidik & Jonkman (2005).
-    """
-    k = len(yi)
-    y_bar = float(yi.mean())
-    tau2 = float(np.sum((yi - y_bar) ** 2) / k)
-    if tau2 == 0.0:
-        tau2 = float(vi.mean())
-    for _ in range(max_iter):
+
+def _tau2_fisher(
+    yi: NDArray[_F64], vi: NDArray[_F64], X: NDArray[_F64], reml: bool
+) -> float | None:
+    """ML or REML τ² by Fisher scoring, as in metafor; `None` if it does not converge."""
+    k, p = X.shape
+    scale = float(np.mean(vi))
+
+    # Hedges' estimator as the starting value, as metafor uses: the OLS residual sum of squares
+    # minus its expectation under τ² = 0, tr((I − H)V).
+    ols_cov = np.linalg.inv(X.T @ X)
+    ols_resid = yi - X @ (ols_cov @ (X.T @ yi))
+    tr_pv = float(vi.sum() - np.trace(ols_cov @ ((X.T * vi) @ X)))
+    tau2 = max(0.0, (float(ols_resid @ ols_resid) - tr_pv) / (k - p))
+
+    def step(tau2: float) -> float:
         wi = 1.0 / (vi + tau2)
-        mu = float(np.sum(wi * yi) / wi.sum())
-        tau2_new = float(np.sum((yi - mu) ** 2) / k)
-        if abs(tau2_new - tau2) < tol:
-            return tau2_new
-        tau2 = tau2_new
-    return tau2  # pragma: no cover
+        _, cov, resid = _wls_fit(yi, X, wi)
+        py = wi * resid  # P y, with P = W − W X (X'WX)⁻¹ X' W
+        if reml:
+            # tr(P) and tr(P²) without forming the k × k matrix P.
+            a_w2 = cov @ ((X.T * wi**2) @ X)
+            tr_p = float(wi.sum() - np.trace(a_w2))
+            tr_pp = float(
+                np.sum(wi**2) - 2.0 * np.trace(cov @ ((X.T * wi**3) @ X)) + np.trace(a_w2 @ a_w2)
+            )
+            return (float(py @ py) - tr_p) / tr_pp
+        return (float(py @ py) - float(wi.sum())) / float(np.sum(wi**2))
+
+    for _ in range(_FS_MAXITER):
+        adj = step(tau2)
+        if tau2 + adj < 0.0:
+            # The step leaves the parameter space. Stop at the boundary if the score there is
+            # non-positive; otherwise halve the step, as metafor does.
+            if tau2 == 0.0 or step(0.0) <= 0.0:
+                return 0.0
+            while tau2 + adj < 0.0:
+                adj /= 2.0
+        tau2 += adj
+        if abs(adj) <= _FS_RTOL * (tau2 + scale):
+            return tau2
+    return None
 
 
-_TAU2_FN = {
-    "DL": _tau2_dl,
-    "REML": _tau2_reml,
-    "ML": _tau2_ml,
-    "PM": _tau2_pm,
-    "EB": _tau2_eb,
-    "SJ": _tau2_sj,
-}
+def _tau2_upper(yi: NDArray[_F64], vi: NDArray[_F64]) -> float:
+    """A starting upper bracket for τ², scaled to the data; callers widen it as needed."""
+    return 10.0 * (float(np.var(yi)) + float(vi.max())) + 1e-8
+
+
+def _tau2_mixed(
+    yi: NDArray[_F64], vi: NDArray[_F64], X: NDArray[_F64], method: str = "REML"
+) -> float:
+    """τ² for a mixed-effects meta-regression model with design matrix X.
+
+    Follows metafor's `rma.uni()` (Viechtbauer, 2005, 2010), but converges more tightly than
+    metafor's defaults:
+
+    * `"DL"`: the generalized DerSimonian-Laird (1986) moment estimator, `(Q_E − (k − p)) / tr(P)`.
+    * `"REML"`, `"ML"`: Fisher scoring from Hedges' estimate. As in metafor, τ² is set to 0 (with
+      a warning) if τ² = 0 has a higher likelihood than the converged value.
+    * `"PM"`: the root of the generalized Q-statistic `Q*(τ²) = k − p` (Paule & Mandel, 1982).
+    * `"EB"`: the empirical Bayes estimator (Morris, 1983; Berkey et al., 1995). metafor solves
+      `Q*(τ²) · k / (k − p) = k`, which is the PM equation, so EB and PM are identical.
+    * `"SJ"`: the one-step Sidik-Jonkman (2005) estimator `τ0² · Q*(τ0²) / (k − p)`, where
+      `τ0² = Σ(yᵢ − ȳ)² / k` and `Q*` is the residual Q with weights `1 / (vᵢ + τ0²)`.
+    """
+    k, p = X.shape
+    if method not in _METHODS_RE:
+        raise ValueError(f"Unknown τ² method {method!r}. Use one of {sorted(_METHODS_RE)}.")
+
+    if method == "DL":
+        wi = 1.0 / vi
+        _, cov, resid = _wls_fit(yi, X, wi)
+        q_e = float(np.sum(wi * resid**2))
+        # tr(P) with P = W - W X (X'WX)^-1 X' W
+        tr_p = float(wi.sum() - np.trace(cov @ ((X.T * wi**2) @ X)))
+        return max(0.0, (q_e - (k - p)) / tr_p)
+
+    if method == "SJ":
+        tau2_0 = float(np.var(yi))
+        wi = 1.0 / (vi + tau2_0)
+        _, _, resid = _wls_fit(yi, X, wi)
+        return tau2_0 * float(np.sum(wi * resid**2)) / (k - p)
+
+    if method in ("PM", "EB"):
+
+        def q_gen(tau2: float) -> float:
+            wi = 1.0 / (vi + tau2)
+            _, _, resid = _wls_fit(yi, X, wi)
+            return float(np.sum(wi * resid**2)) - (k - p)
+
+        if q_gen(0.0) <= 0.0:
+            return 0.0
+        upper = _tau2_upper(yi, vi)
+        while q_gen(upper) > 0.0:
+            upper *= 10.0
+        xtol = 1e-12 * float(np.mean(vi))
+        return float(brentq(q_gen, 0.0, upper, xtol=xtol))  # pyright: ignore[reportArgumentType]
+
+    reml = method == "REML"
+    tau2_hat = _tau2_fisher(yi, vi, X, reml)
+    if tau2_hat is None:
+        warnings.warn(
+            f"Fisher scoring for the {method} τ² estimate did not converge in {_FS_MAXITER} "
+            "iterations; using bounded optimisation of the likelihood instead.",
+            RuntimeWarning,
+            stacklevel=3,
+        )
+        upper = _tau2_upper(yi, vi)
+        while True:
+            opt = minimize_scalar(
+                lambda t: _tau2_neg_ll(yi, vi, X, t, reml),
+                bounds=(0.0, upper),
+                method="bounded",
+                options={"xatol": 1e-12 * float(np.mean(vi))},
+            )
+            tau2_hat = max(0.0, float(opt.x))  # type: ignore[union-attr]
+            if tau2_hat < 0.99 * upper:
+                break
+            upper *= 10.0
+
+    # metafor's `ll0check`. Log-likelihood differences do not depend on the scale of y.
+    ll_gain_at_zero = _tau2_neg_ll(yi, vi, X, tau2_hat, reml) - _tau2_neg_ll(yi, vi, X, 0.0, reml)
+    if tau2_hat > 0.0 and ll_gain_at_zero > 1e-8:
+        warnings.warn(
+            f"The {method} τ² estimate converged to a local maximum of the likelihood; "
+            "τ² = 0 has a higher likelihood, so τ² is set to 0.",
+            RuntimeWarning,
+            stacklevel=3,
+        )
+        return 0.0
+    return tau2_hat
+
+
+def _tau2(yi: NDArray[_F64], vi: NDArray[_F64], method: str) -> float:
+    """τ² for the intercept-only random-effects model."""
+    return _tau2_mixed(yi, vi, np.ones((len(yi), 1)), method)
 
 
 def _tau2_ci_qprofile(
@@ -948,8 +992,11 @@ def meta(
         * `"REML"` — restricted maximum likelihood (default)
         * `"ML"` — maximum likelihood
         * `"PM"` — Paule & Mandel (1982) generalized Q-statistic
-        * `"EB"` — empirical Bayes (Morris 1983)
-        * `"SJ"` — Sidik & Jonkman (2005) iterative estimator
+        * `"EB"` — empirical Bayes (Morris 1983); as defined in metafor, it equals `"PM"`
+        * `"SJ"` — Sidik & Jonkman (2005) one-step estimator
+
+        All estimators follow metafor's `rma.uni()`. REML and ML use Fisher scoring, iterated more
+        tightly than metafor's default (which stops at a τ² change of 1e-5).
 
     conf_level : float
         Confidence level (default 0.95).
@@ -1015,7 +1062,7 @@ def meta(
         ci_high = mu + z * se
 
     else:
-        tau2 = _TAU2_FN[method](yi, vi)
+        tau2 = _tau2(yi, vi, method)
         wi = 1.0 / (vi + tau2)
         mu, v, q_star = _pool(yi, wi)
         se = float(np.sqrt(v))
@@ -1205,8 +1252,8 @@ def egger_test(
     model : str
         `"rma"` (default) or `"lm"`. See above.
     method : str
-        τ² estimator for `model="rma"`: `"REML"` (default), `"ML"`, `"DL"`, `"PM"`, or `"FE"` /
-        `"CE"` (τ² = 0). Ignored when `model="lm"`.
+        τ² estimator for `model="rma"`: `"REML"` (default), `"ML"`, `"DL"`, `"PM"`, `"EB"`,
+        `"SJ"`, or `"FE"` / `"CE"` (τ² = 0). Ignored when `model="lm"`.
     hartung_knapp : bool
         Use the Knapp-Hartung adjustment and a t(k - 2) reference distribution for
         `model="rma"`. Default `False` (z-test). Ignored when `model="lm"`.
@@ -1246,10 +1293,9 @@ def egger_test(
         raise ValueError(f"egger_test requires k ≥ 3 studies; got k={k}.")
     if model not in ("rma", "lm"):
         raise ValueError(f"`model` must be 'rma' or 'lm'; got {model!r}.")
-    if model == "rma" and method not in _METHODS_FE | _MIXED_TAU2_METHODS:
+    if model == "rma" and method not in _METHODS_ALL:
         raise ValueError(
-            f"Unsupported method {method!r} for egger_test(); use one of "
-            f"{sorted(_METHODS_FE | _MIXED_TAU2_METHODS)}."
+            f"Unsupported method {method!r} for egger_test(); use one of {sorted(_METHODS_ALL)}."
         )
 
     yi = es.yi
@@ -1981,76 +2027,6 @@ def _build_design_matrix(moderators: Any, k: int) -> tuple[NDArray[_F64], list[s
             names.append(name)
 
     return np.column_stack(cols), names
-
-
-def _wls_fit(
-    yi: NDArray[_F64], X: NDArray[_F64], wi: NDArray[_F64]
-) -> tuple[NDArray[_F64], NDArray[_F64], NDArray[_F64]]:
-    """Weighted least squares: returns `(beta, inv(X'WX), residuals)`."""
-    XtWX = (X.T * wi) @ X
-    beta = np.linalg.solve(XtWX, (X.T * wi) @ yi)
-    return beta, np.linalg.inv(XtWX), yi - X @ beta
-
-
-_MIXED_TAU2_METHODS: frozenset[str] = frozenset({"DL", "REML", "ML", "PM"})
-
-
-def _tau2_mixed(
-    yi: NDArray[_F64], vi: NDArray[_F64], X: NDArray[_F64], method: str = "REML"
-) -> float:
-    """τ² for a mixed-effects meta-regression model with design matrix X.
-
-    Supports the generalized DerSimonian-Laird moment estimator, REML, ML, and the generalized
-    Paule-Mandel estimator, following metafor's `rma.uni()` (Viechtbauer, 2005, 2010).
-    """
-    k, p = X.shape
-    if method not in _MIXED_TAU2_METHODS:
-        raise NotImplementedError(
-            f"τ² method {method!r} is not yet supported for mixed-effects models. "
-            f"Use one of {sorted(_MIXED_TAU2_METHODS)}."
-        )
-
-    if method == "DL":
-        wi = 1.0 / vi
-        _, cov, resid = _wls_fit(yi, X, wi)
-        q_e = float(np.sum(wi * resid**2))
-        # tr(P) with P = W - W X (X'WX)^-1 X' W
-        tr_p = float(wi.sum() - np.trace(cov @ ((X.T * wi**2) @ X)))
-        return max(0.0, (q_e - (k - p)) / tr_p)
-
-    # Upper bound scaled to the data rather than a fixed constant, so that raw-unit
-    # outcomes with large τ² are not silently capped.
-    upper = 10.0 * (float(np.var(yi)) + float(vi.max())) + 1e-8
-
-    if method == "PM":
-
-        def q_gen(tau2: float) -> float:
-            wi = 1.0 / (vi + tau2)
-            _, _, resid = _wls_fit(yi, X, wi)
-            return float(np.sum(wi * resid**2)) - (k - p)
-
-        if q_gen(0.0) <= 0.0:
-            return 0.0
-        while q_gen(upper) > 0.0:  # pragma: no cover - guard; unreachable with an intercept
-            upper *= 10.0
-        return float(brentq(q_gen, 0.0, upper, xtol=1e-12))  # pyright: ignore[reportArgumentType]
-
-    use_reml = method == "REML"
-
-    def neg_ll(tau2: float) -> float:
-        wi = 1.0 / (vi + tau2)
-        _, cov, resid = _wls_fit(yi, X, wi)
-        val = float(np.sum(np.log(vi + tau2))) + float(np.sum(wi * resid**2))
-        if use_reml:
-            val -= float(np.linalg.slogdet(cov)[1])  # + log|X'WX|
-        return 0.5 * val
-
-    opt = minimize_scalar(neg_ll, bounds=(0.0, upper), method="bounded", options={"xatol": 1e-10})
-    tau2_hat = max(0.0, float(opt.x))  # type: ignore[union-attr]
-    # The bounded optimizer never evaluates the endpoint exactly; check τ² = 0 directly.
-    if neg_ll(0.0) <= neg_ll(tau2_hat):
-        return 0.0
-    return tau2_hat
 
 
 def _tau2_reml_mixed(yi: NDArray[_F64], vi: NDArray[_F64], X: NDArray[_F64]) -> float:
@@ -3583,7 +3559,10 @@ def _compute_gosh_subset(
     if method in _METHODS_FE:
         return mu_fe, i2, k_s
 
-    tau2 = _TAU2_FN[method](yi_s, vi_s)
+    # Per-subset estimator warnings are suppressed, as in metafor's `gosh()`.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        tau2 = _tau2(yi_s, vi_s, method)
     wi = 1.0 / (vi_s + tau2)
     mu = float((wi * yi_s).sum() / wi.sum())
     return mu, i2, k_s
