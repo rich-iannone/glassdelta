@@ -4,92 +4,160 @@ title: "Robust variance estimation"
 
 ## Dependent effect sizes
 
-Many meta-analyses include studies that contribute more than one effect size — for example, a
-single trial reporting outcomes at multiple time points, or a paper comparing two treatments
-against a shared control. Standard inverse-variance pooling assumes independence across all effect
-sizes; violating that assumption inflates precision and narrows confidence intervals.
+Many meta-analyses include studies that contribute more than one effect size. A trial may
+report outcomes at several time points, or a paper may compare two treatments against a shared
+control. Standard inverse-variance pooling treats every effect size as independent. When they
+are not, it overstates the precision and gives confidence intervals that are too narrow.
 
-When the within-study covariance matrix is known, `mvmeta()` models dependence directly. When it
-is unknown — the common case — **robust variance estimation (RVE)** provides a sandwich correction
-that protects inference without requiring that matrix.
+If the within-study covariances are known, `mvmeta()` models the dependence directly. Usually
+they are not, and **robust variance estimation (RVE)** is the alternative: it keeps the
+standard errors valid without needing those covariances.
 
-## The sandwich estimator
+`rve()` follows `robu()` in the R package robumeta and matches it numerically. Its
+small-sample results also match clubSandwich's CR2 estimator with Satterthwaite tests.
 
-RVE (Hedges, Tipton, & Johnson, 2010; Tipton, 2015) treats studies as clusters and computes a
-cluster-robust sandwich variance estimator:
+## How RVE works
+
+RVE (Hedges, Tipton & Johnson, 2010) treats each study as a cluster. It fits the model by
+weighted least squares, with weights from a *working model* for the dependence. Then it
+estimates the variance of the coefficients with a cluster-robust sandwich:
 
 $$
-\hat{V}_{\text{sand}} = (X^\top W X)^{-1}
-  \Bigl[\sum_j X_j^\top W_j \hat{e}_j \hat{e}_j^\top W_j X_j\Bigr]
+\hat{V} = (X^\top W X)^{-1}
+  \Bigl[\sum_j X_j^\top W_j \tilde{e}_j \tilde{e}_j^\top W_j X_j\Bigr]
   (X^\top W X)^{-1}
 $$
 
-where $\hat{e}_j = y_j - X_j \hat\beta$ are the within-cluster residuals and
-$W_j = \text{diag}(w_i)$ uses working weights $w_i = 1 / (v_i + \tau^2)$.
+Here $X_j$, $W_j$ and $\tilde{e}_j$ are study $j$'s rows of the design matrix, its weights and
+its (adjusted) residuals. The working model needs to be roughly right only for efficiency. The
+standard errors stay valid even if it is wrong.
 
-Point estimates $\hat\beta$ are identical to weighted least squares — only the standard errors
-change. Inference uses a t-distribution with $df = n_{\text{clusters}} - p$ degrees of freedom.
+There are two working models, chosen with `model`:
 
-The optional **CR2 small-sample correction** (Tipton, 2015) replaces $\hat{e}_j$ with
-leverage-adjusted residuals $(I - H_{jj})^{-1/2} \hat{e}_j$, which reduces bias when cluster
-sizes are small.
+- **`"CORR"` (correlated effects, the default).** This suits several outcomes measured on the
+  same participants. Effect $i$ of study $j$ gets weight $1 / \bigl(k_j(\bar{v}_j +
+  \tau^2)\bigr)$, where $k_j$ is the study's number of effect sizes and $\bar{v}_j$ their mean
+  sampling variance. Each study thus carries about the same total weight, however many effects
+  it reports. τ² is a method-of-moments estimate that depends on an assumed within-study
+  correlation `rho` (default 0.8).
+- **`"HIER"` (hierarchical effects).** This suits independent samples nested in studies. The
+  weights are $1 / (v_i + \tau^2 + \omega^2)$, where τ² is the variance between studies and ω²
+  the variance between effects within a study. Both are moment estimates.
 
-## Simple pooling with RVE
+With few studies the plain sandwich is biased downwards. The **CR2 correction** (Tipton, 2015)
+fixes this, and is used by default (`small_sample=True`). CR2 adjusts each study's residuals
+for its leverage. Each coefficient is then tested against a t distribution with its own
+Satterthwaite degrees of freedom. These df can be much smaller than the number of studies,
+especially for a moderator that varies in only a few of them. Tipton (2015) advises not to
+trust a test with df below 4.
 
-Create synthetic data with 5 clusters of 4 effect sizes each:
+## Data
+
+The example below is synthetic: 30 studies, each reporting 1 to 5 effect sizes, and a
+study-level moderator `dose`.
 
 ```{python}
 import numpy as np
 import glassdelta as gd
 
-rng = np.random.default_rng(42)
-k = 20
-yi = rng.normal(0.3, 0.4, k)
-vi = rng.uniform(0.02, 0.08, k)
-cluster = np.repeat(np.arange(1, 6), 4)  # 5 clusters of 4
+rng = np.random.default_rng(2024)
+n_studies = 30
+sizes = rng.integers(1, 6, n_studies)
+study = np.repeat(np.arange(1, n_studies + 1), sizes)
+k = len(study)
+
+dose = rng.uniform(0, 2, n_studies)[study - 1]
+study_effect = rng.normal(0, 0.2, n_studies)[study - 1]
+vi = rng.uniform(0.02, 0.1, k)
+yi = 0.2 + 0.15 * dose + study_effect + rng.normal(0, np.sqrt(vi))
 
 es = gd.EffectSizeResult(yi=yi, vi=vi, measure="SMD")
-result = gd.rve(es, cluster)
-result
+print(f"{k} effect sizes from {n_studies} studies")
 ```
 
-The intercept is the pooled estimate. The robust standard error and 95 % CI account for
-within-cluster dependence.
+## Pooling with RVE
+
+With no design matrix, `rve()` estimates the pooled effect (an intercept-only model):
+
+```{python}
+pooled = gd.rve(es, study)
+pooled
+```
+
+A random-effects model that treats all effect sizes as independent gives a narrower interval:
+
+```{python}
+gd.meta(es, method="DL")
+```
+
+Its CI is too narrow because it counts each study's correlated effect sizes as separate
+evidence. The RVE interval accounts for the clustering.
 
 ## Meta-regression with RVE
 
-Pass a design matrix to regress effect sizes on a moderator:
+Pass a design matrix, including the intercept column, to regress the effect sizes on
+moderators:
 
 ```{python}
-rng2 = np.random.default_rng(7)
-mod = rng2.normal(0, 1, k)
-X = np.column_stack([np.ones(k), mod])
-
-reg = gd.rve(es, cluster, X=X, coef_names=["intercept", "moderator"])
+X = np.column_stack([np.ones(k), dose])
+reg = gd.rve(es, study, X=X, coef_names=["intercept", "dose"])
 reg
 ```
 
-The output reports robust SEs for both the intercept and the moderator slope.
+`reg.df` holds the Satterthwaite df of each coefficient. They are well below the 28 (studies
+minus coefficients) of the uncorrected test.
 
-## CR0 vs CR2
+## Hierarchical weights
 
-By default `rve()` applies the CR2 small-sample correction (`small_sample=True`). Pass
-`small_sample=False` for the uncorrected CR0 estimator:
-
-```{python}
-cr0 = gd.rve(es, cluster, small_sample=False)
-cr2 = gd.rve(es, cluster, small_sample=True)
-
-print(f"CR0 SE: {cr0.se[0]:.4f}")
-print(f"CR2 SE: {cr2.se[0]:.4f}")
-```
-
-CR2 generally produces larger, more conservative standard errors, which is preferable with few
-clusters. With many large clusters the two converge.
-
-You can also supply a `tau2` value (between-study variance) to use random-effects working weights:
+When the effect sizes in a study come from independent samples, use `model="HIER"`:
 
 ```{python}
-re_result = gd.rve(es, cluster, tau2=0.05)
-re_result
+gd.rve(es, study, X=X, coef_names=["intercept", "dose"], model="HIER")
 ```
+
+Here ω² is estimated at 0. That is expected, because the simulated data have no variation
+between effects within a study beyond sampling error.
+
+## Sensitivity to rho
+
+Under `"CORR"`, `rho` enters only the τ² estimate, and hence the weights. robumeta recommends
+checking that the results don't depend on it:
+
+```{python}
+for rho in (0.0, 0.2, 0.5, 0.8, 1.0):
+    r = gd.rve(es, study, X=X, rho=rho)
+    print(f"rho={rho:.1f}  tau2={r.tau2:.4f}  dose={r.coefficients[1]:.4f}  SE={r.se[1]:.4f}")
+```
+
+The estimates barely move, which is typical. You can also fix τ² yourself with `tau2=`.
+
+## Without the small-sample correction
+
+`small_sample=False` gives robumeta's `small = FALSE` estimator, which clubSandwich calls CR1p.
+The sandwich is scaled by N/(N − p), where N is the number of studies and p the number of
+coefficients, and every coefficient is tested on N − p df:
+
+```{python}
+gd.rve(es, study, X=X, coef_names=["intercept", "dose"], small_sample=False)
+```
+
+This is reasonable with many studies. With few, it gives tests that are too liberal, so keep
+the default.
+
+## Few studies
+
+With very few studies, the Satterthwaite df show how little information there is. Five studies
+of four effect sizes each give df below 4, and the output flags it:
+
+```{python}
+rng = np.random.default_rng(42)
+small_es = gd.EffectSizeResult(
+    yi=rng.normal(0.3, 0.4, 20), vi=rng.uniform(0.02, 0.08, 20), measure="SMD"
+)
+gd.rve(small_es, np.repeat(np.arange(1, 6), 4))
+```
+
+A related problem arises when a moderator is nonzero in a single study, such as a dummy for
+one study. That study then has full leverage, so CR2 needs a generalized inverse (as in
+robumeta and clubSandwich), and `rve()` issues a `RuntimeWarning`. The test of that moderator
+is then unreliable.
