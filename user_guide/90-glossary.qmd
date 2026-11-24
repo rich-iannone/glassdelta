@@ -61,8 +61,10 @@ The return type of `egger_test()`. Holds the bias coefficient and its standard e
 statistic and p-value, the limit estimate with its confidence interval, and the model settings.
 
 **Empirical Bayes (EB)**
-A τ² estimator that finds the fixed point of the DL-like shrinkage function $g(\tau^2)$. GlassDelta
-solves the root $g(\tau^2) - \tau^2 = 0$ via `brentq` to avoid oscillation in the naive iteration.
+A τ² estimator defined by the fixed point of Morris's (1983) update
+$\tau^2 \leftarrow \tau^2 + \left(Q^*(\tau^2)\,k/(k-p) - k\right) / \sum w_i$. The fixed point is
+where $Q^*(\tau^2) = k - p$, which is the Paule-Mandel estimating equation, so EB and PM give the
+same estimate (as in metafor).
 
 **EffectSizeResult**
 The return type of `effect_size()`. Holds per-study effect-size estimates `yi`, sampling variances
@@ -164,8 +166,10 @@ The within-study variance of the effect-size estimate, denoted $v_i$. Depends on
 own data (sample size, event counts, etc.) and drives the inverse-variance weight.
 
 **Sidik-Jonkman (SJ)**
-An iterative τ² estimator initialized from the naive sample variance of the effects. Iterates
-$\tau^2_{t+1} = (1/k) \sum (y_i - \hat\mu)^2$ to convergence. Performs well when τ² is large.
+A one-step τ² estimator (Sidik and Jonkman 2005). Starting from the sample variance of the effects,
+$\tau_0^2 = \sum (y_i - \bar y)^2 / k$, it takes $\hat\tau^2 = \tau_0^2\, Q^*(\tau_0^2) / (k - p)$,
+where $Q^*$ is the generalized Q statistic with weights $1/(v_i + \tau_0^2)$. Always positive.
+Performs well when τ² is large.
 
 **SubgroupResult**
 The return type of `subgroup()`. Holds a per-group `results` dict of `MetaResult` objects, the
