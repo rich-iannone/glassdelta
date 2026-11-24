@@ -786,26 +786,32 @@ class MetaResult:
         alpha: float = 0.05,
         d_target: float | None = None,
         d_missing: float = 0.0,
+        weighted: bool = True,
     ) -> Any:
-        """Compute Rosenthal and Orwin fail-safe N statistics.
+        """Compute the Rosenthal, Orwin and Rosenberg fail-safe N statistics.
 
         Parameters
         ----------
         es : EffectSizeResult
             Effect sizes and sampling variances used to fit this result.
         alpha : float
-            Significance level for Rosenthal's formula. Default 0.05.
+            Significance level: one-sided for Rosenthal's N, two-sided for Rosenberg's N.
+            Default 0.05.
         d_target : float, optional
-            Orwin's target (trivial) effect size. Defaults to half the
-            pooled absolute estimate.
+            Orwin's target effect. Defaults to half of Orwin's mean effect.
         d_missing : float
-            Effect size assumed for hypothetical missing studies. Default 0.0.
+            Effect size of the missing studies in Orwin's N. Default 0.0.
+        weighted : bool
+            Whether Orwin's mean is inverse-variance weighted. Default `True`.
 
         Returns
         -------
         FailsafeResult
+            See `failsafe()`. The statistics are computed from `es` alone.
         """
-        return failsafe(es, self, alpha=alpha, d_target=d_target, d_missing=d_missing)
+        return failsafe(
+            es, self, alpha=alpha, d_target=d_target, d_missing=d_missing, weighted=weighted
+        )
 
     def selection_model(
         self,
@@ -924,13 +930,14 @@ class MetaResult:
         Parameters
         ----------
         es : EffectSizeResult
-            Effect sizes used to fit this result.
+            Effect sizes used to fit this result. They are only checked against it.
         lower : float
-            Lower equivalence bound.
+            Lower equivalence bound. Must be less than `upper`.
         upper : float
             Upper equivalence bound.
         alpha : float
-            One-sided significance level. Default 0.05.
+            One-sided significance level, in (0, 0.5). Default 0.05. The tests use t(k − 1)
+            if this result uses the Hartung-Knapp adjustment, otherwise the normal.
 
         Returns
         -------
@@ -945,6 +952,9 @@ class MetaResult:
         conf_level: float | None = None,
     ) -> Any:
         """Compute a profile likelihood CI for the pooled effect.
+
+        The profile is that of the random-effects ML likelihood whatever τ² estimator this
+        result used, or of the fixed-effect model for FE/CE results. See `profile_ci()`.
 
         Parameters
         ----------
@@ -3772,101 +3782,165 @@ def gosh(
 # ── Fail-safe N ───────────────────────────────────────────────────────────────
 
 
+def _round_fsn(n: float) -> int | float:
+    """Round a fail-safe N up to a whole number of studies, as metafor's `fsn()` does: values
+    within √eps of an integer are rounded to it, and `inf` is kept."""
+    if not np.isfinite(n):
+        return float(n)
+    if abs(n - round(n)) >= np.sqrt(np.finfo(float).eps):
+        return int(np.ceil(n))
+    return int(round(n))
+
+
 class FailsafeResult:
-    """Results of Rosenthal and Orwin fail-safe N calculations.
+    """Results of the Rosenthal, Orwin and Rosenberg fail-safe N calculations.
 
     Attributes
     ----------
     n_rosenthal : int
-        Rosenthal's fail-safe N: minimum number of null-result studies needed
-        to push the pooled p-value above `alpha`.
-    n_orwin : int
-        Orwin's fail-safe N: minimum number of studies with effect `d_missing`
-        needed to reduce |pooled estimate| below `d_target`.
-    k : int
-        Number of studies in the meta-analysis.
-    alpha : float
-        Significance level used for Rosenthal's formula.
+        Rosenthal's fail-safe N: the number of studies with z = 0 that would make the Stouffer
+        combined test of all studies non-significant at one-sided level `alpha`.
+    p_rosenthal : float
+        One-sided p-value of the Stouffer test |Σz_i| / √k of the observed studies.
+    n_orwin : int or float
+        Orwin's fail-safe N: the number of studies with effect `d_missing` that would bring the
+        mean effect down to `d_target`. `inf` if the target can't be reached.
+    orwin_estimate : float
+        The mean effect that Orwin's N starts from: inverse-variance weighted, or unweighted
+        if `weighted=False`.
     d_target : float
-        Target (trivial) effect size used for Orwin's formula.
+        Orwin's target effect, with the sign of `orwin_estimate`.
     d_missing : float
-        Assumed effect size of hypothetical missing studies.
+        Effect size assumed for the missing studies in Orwin's N.
+    weighted : bool
+        Whether Orwin's mean is inverse-variance weighted.
+    n_rosenberg : int
+        Rosenberg's fail-safe N: the number of studies with effect 0 and average weight that
+        would make the fixed-effect z test non-significant at two-sided level `alpha`.
+    p_rosenberg : float
+        Two-sided p-value of the fixed-effect z test of the observed studies.
+    k : int
+        Number of studies.
+    alpha : float
+        Significance level of Rosenthal's (one-sided) and Rosenberg's (two-sided) N.
     measure : str
         Effect-size measure code.
+    original : MetaResult or None
+        The `result` passed to `failsafe()`, if any.
     """
 
     def __init__(
         self,
         *,
         n_rosenthal: int,
-        n_orwin: int,
-        k: int,
-        alpha: float,
+        p_rosenthal: float,
+        n_orwin: int | float,
+        orwin_estimate: float,
         d_target: float,
         d_missing: float,
+        weighted: bool,
+        n_rosenberg: int,
+        p_rosenberg: float,
+        k: int,
+        alpha: float,
         measure: str,
-        original: MetaResult,
+        original: MetaResult | None,
     ) -> None:
         self.n_rosenthal = n_rosenthal
+        self.p_rosenthal = p_rosenthal
         self.n_orwin = n_orwin
-        self.k = k
-        self.alpha = alpha
+        self.orwin_estimate = orwin_estimate
         self.d_target = d_target
         self.d_missing = d_missing
+        self.weighted = weighted
+        self.n_rosenberg = n_rosenberg
+        self.p_rosenberg = p_rosenberg
+        self.k = k
+        self.alpha = alpha
         self.measure = measure
         self.original = original
 
     def __repr__(self) -> str:
+        def fmt_n(n: int | float) -> str:
+            return "inf" if not np.isfinite(n) else f"{int(n):,}"
+
+        def fmt_p(p: float) -> str:
+            return f"{p:.4f}" if p >= 0.0001 else "<0.0001"
+
+        mean = "weighted" if self.weighted else "unweighted"
         return (
-            f"FailsafeResult(method={self.original.method!r}, k={self.k}, "
-            f"alpha={self.alpha})\n"
-            f"  Rosenthal's N = {self.n_rosenthal:,}  "
-            f"(studies needed to nullify significance)\n"
-            f"  Orwin's N     = {self.n_orwin:,}  "
-            f"(studies needed to reduce |est| to {self.d_target:.3f}; "
-            f"assumed effect of missing = {self.d_missing:.3f})"
+            f"FailsafeResult(k={self.k}, alpha={self.alpha})\n"
+            f"  Rosenthal's N = {fmt_n(self.n_rosenthal)}  "
+            f"(Stouffer test, one-sided p={fmt_p(self.p_rosenthal)})\n"
+            f"  Orwin's N     = {fmt_n(self.n_orwin)}  "
+            f"({mean} mean {self.orwin_estimate:.4f} to target {self.d_target:.4f}; "
+            f"missing studies' effect = {self.d_missing:.4f})\n"
+            f"  Rosenberg's N = {fmt_n(self.n_rosenberg)}  "
+            f"(fixed-effect z test, two-sided p={fmt_p(self.p_rosenberg)})"
         )
 
 
 def failsafe(
     es: EffectSizeResult,
-    result: MetaResult,
+    result: MetaResult | None = None,
     *,
     alpha: float = 0.05,
     d_target: float | None = None,
     d_missing: float = 0.0,
+    weighted: bool = True,
 ) -> FailsafeResult:
-    """Compute Rosenthal and Orwin fail-safe N statistics.
+    """Compute the Rosenthal, Orwin and Rosenberg fail-safe N statistics.
 
-    Both statistics answer "how many additional studies with null or trivial
-    results would overturn the pooled finding?" They quantify robustness to
-    publication bias without requiring a visual asymmetry assessment.
+    Each statistic asks how many unpublished studies with null or trivial results would have to
+    exist to overturn the finding. They follow `fsn()` in the R package metafor (types
+    `"Rosenthal"`, `"Orwin"` and `"Rosenberg"`) and match it numerically.
 
     Parameters
     ----------
     es : EffectSizeResult
         Effect sizes and sampling variances from `effect_size()`.
-    result : MetaResult
-        Pooled result from `meta()`.
+    result : MetaResult, optional
+        Pooled result from `meta()`. It is only stored on the result: all three statistics are
+        computed from `es`, as in metafor.
     alpha : float
-        Two-tailed significance level for Rosenthal's formula. Default 0.05.
+        Significance level. Default 0.05. Rosenthal's N uses it one-sided, and Rosenberg's N
+        two-sided, as in metafor.
     d_target : float, optional
-        Orwin's trivial-effect threshold. Defaults to half the absolute pooled
-        estimate; set explicitly for domain-specific benchmarks.
+        Orwin's target effect. Defaults to half of Orwin's mean effect. Its sign is taken from
+        that mean, so only its magnitude matters.
     d_missing : float
-        Effect size assumed for the hypothetical missing studies in Orwin's
-        formula. Default 0.0 (pure null studies).
+        Effect size of the missing studies in Orwin's N. Default 0.0. metafor's `fsn()` has
+        no such option and always uses 0.
+    weighted : bool
+        Whether Orwin's N starts from the inverse-variance weighted mean (default, as in
+        metafor) or from the unweighted mean (Orwin's original formulation).
 
     Returns
     -------
     FailsafeResult
 
+    Raises
+    ------
+    ValueError
+        If there are fewer than two studies, the inputs are not finite, a sampling variance is
+        not positive, `alpha` is not in (0, 1), or `d_target` or `d_missing` is not finite.
+
     Notes
     -----
-    Rosenthal's formula uses individual study Z-scores `z_i = y_i / √v_i` and
-    is sensitive to the distribution of those Z-scores, not just the pooled
-    result. Orwin's formula operates on the pooled estimate and is therefore
-    independent of study-level Z-scores.
+    With z_i = y_i / √v_i, Rosenthal's N is (Σz_i)² / z_α² − k, where z_α is the one-sided
+    critical value.
+
+    Orwin's N is k(ȳ − d_target) / (d_target − d_missing), where ȳ is the mean effect. It
+    assumes the missing studies have the average weight. It is 0 when |ȳ| is already at or
+    below |d_target|. It is `inf` unless `d_missing` lies past the target (further from ȳ than
+    the target is), because no number of such studies can reach it; a target of 0 with null
+    missing studies is an example.
+
+    Rosenberg's N, ((Σw_i y_i / z_{α/2})² − Σw_i) · k / Σw_i, adds studies with effect 0 and
+    average weight w = 1/v to the fixed-effect model.
+
+    Every N is rounded up to a whole number of studies. None of them corrects the pooled
+    estimate; for that, see `trimfill()` or `selection_model()`.
 
     Examples
     --------
@@ -3881,38 +3955,64 @@ def failsafe(
         "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
     })
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
-    m = gd.meta(es)
-    gd.failsafe(es, m)
+    gd.failsafe(es)
     ```
     """
-    k = es.k
-    yi = es.yi
-    vi = es.vi
+    if not 0.0 < alpha < 1.0:
+        raise ValueError("`alpha` must be in (0, 1).")
+    if d_target is not None and not np.isfinite(d_target):
+        raise ValueError("`d_target` must be finite.")
+    if not np.isfinite(d_missing):
+        raise ValueError("`d_missing` must be finite.")
+    yi = np.asarray(es.yi, dtype=float)
+    vi = np.asarray(es.vi, dtype=float)
+    k = len(yi)
+    if k < 2:
+        raise ValueError("failsafe() needs at least two studies.")
+    if not (np.all(np.isfinite(yi)) and np.all(np.isfinite(vi))):
+        raise ValueError("failsafe() needs finite effect sizes and sampling variances.")
+    if np.any(vi <= 0.0):
+        raise ValueError("failsafe() needs positive sampling variances.")
 
-    z_scores = yi / np.sqrt(vi)
-    z_alpha = float(norm.ppf(1.0 - alpha / 2.0))
-    sum_z = float(z_scores.sum())
-    n_rosenthal = max(0, int((sum_z**2 / z_alpha**2) - k))
+    # Rosenthal: Stouffer's combined z, one-sided.
+    sum_z = float(np.sum(yi / np.sqrt(vi)))
+    z_alpha = float(norm.isf(alpha))
+    p_rosenthal = float(norm.sf(abs(sum_z) / np.sqrt(k)))
+    n_rosenthal = int(_round_fsn(max(0.0, sum_z**2 / z_alpha**2 - k)))
 
-    mu = float(result.estimate)
-    if d_target is None:
-        d_target = abs(mu) / 2.0
-
-    if abs(mu) <= abs(d_target) or abs(d_target) <= abs(d_missing):
-        n_orwin = 0
+    # Orwin: the mean effect, diluted by studies with effect d_missing and the average weight.
+    w = 1.0 / vi
+    w_orwin = w if weighted else np.ones(k)
+    est = float(np.sum(w_orwin * yi) / np.sum(w_orwin))
+    target = est / 2.0 if d_target is None else float(d_target)
+    if target != 0.0 and np.sign(target) != np.sign(est):
+        target = -target
+    if abs(est) <= abs(target):
+        n_orwin: int | float = 0
+    elif (target - d_missing) * np.sign(est) <= 0.0:
+        n_orwin = float("inf")
     else:
-        n_orwin = max(
-            0,
-            int(np.ceil(k * (abs(mu) - abs(d_target)) / (abs(d_target) - abs(d_missing)))),
-        )
+        n_orwin = _round_fsn(k * (est - target) / (target - d_missing))
+
+    # Rosenberg: the fixed-effect z test, two-sided.
+    sum_w = float(np.sum(w))
+    sum_wy = float(np.sum(w * yi))
+    p_rosenberg = float(2.0 * norm.sf(abs(sum_wy) / np.sqrt(sum_w)))
+    z_half = float(norm.isf(alpha / 2.0))
+    n_rosenberg = int(_round_fsn(max(0.0, ((sum_wy / z_half) ** 2 - sum_w) * k / sum_w)))
 
     return FailsafeResult(
         n_rosenthal=n_rosenthal,
+        p_rosenthal=p_rosenthal,
         n_orwin=n_orwin,
+        orwin_estimate=est,
+        d_target=target,
+        d_missing=float(d_missing),
+        weighted=weighted,
+        n_rosenberg=n_rosenberg,
+        p_rosenberg=p_rosenberg,
         k=k,
         alpha=alpha,
-        d_target=d_target,
-        d_missing=d_missing,
         measure=es.measure,
         original=result,
     )
@@ -6270,6 +6370,15 @@ def meta_mh(
 # ── Equivalence testing (TOST) ────────────────────────────────────────────────
 
 
+def _check_es_matches(es: EffectSizeResult, result: MetaResult, fn: str) -> None:
+    """Raise if `es` can't be the data that `result` was fitted to."""
+    if es.k != result.k or es.measure != result.measure:
+        raise ValueError(
+            f"{fn}() needs the `es` that `result` was fitted to: `es` has k={es.k} "
+            f"({es.measure}), `result` has k={result.k} ({result.measure})."
+        )
+
+
 class EquivResult:
     """Results of a TOST (Two One-Sided Tests) equivalence analysis.
 
@@ -6278,15 +6387,18 @@ class EquivResult:
     estimate : float
         Pooled estimate.
     se : float
-        Standard error of the pooled estimate.
+        Standard error of the pooled estimate (Hartung-Knapp adjusted, if the result is).
+    df : int or None
+        Degrees of freedom of the t reference distribution, k − 1, when the result uses the
+        Hartung-Knapp adjustment. `None` for the standard normal.
     lower : float
         Lower equivalence bound.
     upper : float
         Upper equivalence bound.
-    z_lower : float
-        z-statistic for H₀: θ ≤ lower.
-    z_upper : float
-        z-statistic for H₀: θ ≥ upper.
+    stat_lower : float
+        Test statistic (estimate − lower) / se for H₀: θ ≤ lower.
+    stat_upper : float
+        Test statistic (estimate − upper) / se for H₀: θ ≥ upper.
     p_lower : float
         One-sided p-value for the lower bound test.
     p_upper : float
@@ -6294,7 +6406,7 @@ class EquivResult:
     p_tost : float
         Combined TOST p-value: max(p_lower, p_upper).
     alpha : float
-        Significance level.
+        Significance level of each one-sided test.
     equivalent : bool
         `True` when `p_tost < alpha` (equivalence established).
     ci_low : float
@@ -6313,10 +6425,11 @@ class EquivResult:
         *,
         estimate: float,
         se: float,
+        df: int | None,
         lower: float,
         upper: float,
-        z_lower: float,
-        z_upper: float,
+        stat_lower: float,
+        stat_upper: float,
         p_lower: float,
         p_upper: float,
         p_tost: float,
@@ -6329,10 +6442,11 @@ class EquivResult:
     ) -> None:
         self.estimate = estimate
         self.se = se
+        self.df = df
         self.lower = lower
         self.upper = upper
-        self.z_lower = z_lower
-        self.z_upper = z_upper
+        self.stat_lower = stat_lower
+        self.stat_upper = stat_upper
         self.p_lower = p_lower
         self.p_upper = p_upper
         self.p_tost = p_tost
@@ -6345,15 +6459,16 @@ class EquivResult:
 
     def __repr__(self) -> str:
         verdict = "EQUIVALENT" if self.equivalent else "not established"
-        pct = int(self.ci_level * 100)
         p_str = "< 0.0001" if self.p_tost < 0.0001 else f"{self.p_tost:.4f}"
+        ref = "z" if self.df is None else f"t, df = {self.df}"
+        bounds = f"[{self.lower:.4f}, {self.upper:.4f}]"
         return (
-            f"EquivResult(bounds=[{self.lower}, {self.upper}], α={self.alpha})\n"
-            f"  estimate = {self.estimate:.4f}  SE = {self.se:.4f}\n"
+            f"EquivResult(bounds={bounds}, α={self.alpha})\n"
+            f"  estimate = {self.estimate:.4f}  SE = {self.se:.4f}  ({ref})\n"
             f"  p_lower  = {self.p_lower:.4f}  p_upper = {self.p_upper:.4f}\n"
             f"  p_TOST   = {p_str}  →  {verdict}\n"
-            f"  {pct}% CI [{self.ci_low:.4f}, {self.ci_high:.4f}]  "
-            f"bounds [{self.lower}, {self.upper}]"
+            f"  {100 * self.ci_level:g}% CI [{self.ci_low:.4f}, {self.ci_high:.4f}]  "
+            f"bounds {bounds}"
         )
 
 
@@ -6375,24 +6490,36 @@ def equiv_test(
     Parameters
     ----------
     es : EffectSizeResult
-        Effect sizes used to fit `result` (used for bookkeeping only).
+        Effect sizes used to fit `result`. They are only checked against `result` (same number
+        of studies and measure); the tests use the pooled estimate and its SE.
     result : MetaResult
         Pooled result from `meta()`.
     lower : float
-        Lower equivalence bound (must be < upper and typically < 0 for
-        two-sided equivalence regions).
+        Lower equivalence bound. Must be less than `upper`.
     upper : float
         Upper equivalence bound.
     alpha : float
-        One-sided significance level for each TOST component. Default 0.05,
+        One-sided significance level for each TOST component, in (0, 0.5). Default 0.05,
         giving a 90% CI for the CI-based decision rule.
 
     Returns
     -------
     EquivResult
 
+    Raises
+    ------
+    ValueError
+        If `lower` or `upper` is not finite, `lower >= upper`, `alpha` is not in (0, 0.5), or
+        `es` does not match `result`.
+
     Notes
     -----
+    The tests use the reference distribution of `result`: the standard normal, or t with
+    k − 1 degrees of freedom when `result` uses the Hartung-Knapp adjustment (as metafor's
+    `rma(test="knha")` does). `meta()` ignores `hartung_knapp` for FE/CE results, so those
+    always use the normal. The CI is then the one `meta()` would report at level
+    1 − 2·alpha, and matches metafor's `rma(level=100*(1-2*alpha))`.
+
     For log-scale measures (OR, RR, etc.) the bounds should be provided on
     the *log* scale (e.g., lower=log(0.8), upper=log(1.25) for a ±25%
     margin). Back-transform the estimate yourself before specifying bounds if
@@ -6417,36 +6544,47 @@ def equiv_test(
     gd.equiv_test(es, m, lower=-np.log(2), upper=np.log(2))
     ```
     """
+    if not (np.isfinite(lower) and np.isfinite(upper)):
+        raise ValueError("`lower` and `upper` must be finite.")
+    if not lower < upper:
+        raise ValueError(f"`lower` must be less than `upper`; got lower={lower}, upper={upper}.")
+    if not 0.0 < alpha < 0.5:
+        raise ValueError("`alpha` must be in (0, 0.5).")
+    _check_es_matches(es, result, "equiv_test")
+
     mu = float(result.estimate)
     se = float(result.se)
+    stat_lo = (mu - lower) / se
+    stat_hi = (mu - upper) / se
 
-    z_lo = (mu - lower) / se
-    z_hi = (mu - upper) / se
-    p_lo = float(norm.sf(z_lo))
-    p_hi = float(norm.cdf(z_hi))
+    df: int | None = None
+    if result.hartung_knapp and result.method not in _METHODS_FE:
+        df = result.k - 1
+        p_lo = float(t_dist.sf(stat_lo, df))
+        p_hi = float(t_dist.cdf(stat_hi, df))
+        crit = float(t_dist.isf(alpha, df))
+    else:
+        p_lo = float(norm.sf(stat_lo))
+        p_hi = float(norm.cdf(stat_hi))
+        crit = float(norm.isf(alpha))
     p_tost = max(p_lo, p_hi)
-    equivalent = p_tost < alpha
-
-    ci_level = 1.0 - 2.0 * alpha
-    z_crit = float(norm.ppf(1.0 - alpha))
-    ci_low = mu - z_crit * se
-    ci_high = mu + z_crit * se
 
     return EquivResult(
         estimate=mu,
         se=se,
-        lower=lower,
-        upper=upper,
-        z_lower=z_lo,
-        z_upper=z_hi,
+        df=df,
+        lower=float(lower),
+        upper=float(upper),
+        stat_lower=stat_lo,
+        stat_upper=stat_hi,
         p_lower=p_lo,
         p_upper=p_hi,
         p_tost=p_tost,
         alpha=alpha,
-        equivalent=equivalent,
-        ci_low=ci_low,
-        ci_high=ci_high,
-        ci_level=ci_level,
+        equivalent=p_tost < alpha,
+        ci_low=mu - crit * se,
+        ci_high=mu + crit * se,
+        ci_level=1.0 - 2.0 * alpha,
         original=result,
     )
 
@@ -6454,26 +6592,45 @@ def equiv_test(
 # ── Profile likelihood CI ─────────────────────────────────────────────────────
 
 
-def _profile_ll_at_mu(
-    mu_fixed: float,
-    yi: NDArray[_F64],
-    vi: NDArray[_F64],
-    reml: bool,
-) -> float:
-    """Profile log-likelihood at a fixed μ, optimized over τ²."""
+def _ml_profile_loglik(mu: float, yi: NDArray[_F64], vi: NDArray[_F64]) -> float:
+    """The random-effects ML log-likelihood at a fixed μ, maximized over τ².
 
-    eps = 1e-8
+    The maximum lies in [0, max (yᵢ − μ)²], since the score in τ² is negative beyond it. The
+    likelihood in τ² can be multimodal, so a grid uniform in τ finds the global maximum, and
+    bounded Brent refines it.
+    """
+    r2 = (yi - mu) ** 2
 
-    def neg_ll(log_tau2: float) -> float:
-        tau2 = max(0.0, float(np.exp(log_tau2)) - eps)
-        wi = 1.0 / (vi + tau2)
-        ll = -0.5 * float(np.sum(np.log(vi + tau2)) + np.sum(wi * (yi - mu_fixed) ** 2))
-        if reml:
-            ll -= 0.5 * float(np.log(wi.sum()))
-        return -ll
+    def ll(tau2: NDArray[_F64]) -> NDArray[_F64]:
+        v = vi + tau2[:, None]
+        return -0.5 * np.sum(np.log(2.0 * np.pi * v) + r2 / v, axis=1)
 
-    res = minimize_scalar(neg_ll, bounds=(-15.0, 15.0), method="bounded")
-    return -float(res.fun)
+    r2_max = float(r2.max())
+    grid = r2_max * np.linspace(0.0, 1.0, 101) ** 2
+    vals = ll(grid)
+    i = int(np.argmax(vals))
+    best = float(vals[i])
+    if r2_max == 0.0:
+        return best
+    res = minimize_scalar(
+        lambda t: -float(ll(np.array([t]))[0]),
+        bounds=(float(grid[max(i - 1, 0)]), float(grid[min(i + 1, 100)])),
+        method="bounded",
+        options={"xatol": 1e-14 * r2_max},
+    )
+    return max(best, -float(res.fun))
+
+
+def _profile_limit(f: Any, start: float, direction: float, step: float) -> float:
+    """The root of `f` (positive at `start`) in `direction` from `start`, bracketed by doubling."""
+    h = step
+    for _ in range(100):
+        edge = start + direction * h
+        if f(edge) < 0.0:
+            a, b = sorted((start, edge))
+            return float(brentq(f, a, b, xtol=1e-13 * step, maxiter=1000))
+        h *= 2.0
+    raise RuntimeError("profile_ci() could not bracket a confidence limit.")
 
 
 class ProfileCIResult:
@@ -6486,20 +6643,27 @@ class ProfileCIResult:
     ci_high : float
         Upper profile likelihood CI bound.
     wald_ci_low : float
-        Standard Wald CI lower bound (for comparison).
+        Wald CI lower bound of the profiled model, estimate − z·se (for comparison).
     wald_ci_high : float
-        Standard Wald CI upper bound.
+        Wald CI upper bound of the profiled model.
     estimate : float
-        Pooled estimate (MLE of μ).
+        Maximum likelihood estimate of μ: the maximum of the profile.
+    se : float
+        Standard error of `estimate`, 1 / √Σwᵢ with wᵢ = 1 / (vᵢ + τ²).
+    tau2 : float
+        Maximum likelihood estimate of τ² (0 for FE/CE results).
+    loglik : float
+        Maximized log-likelihood, including the constant, as metafor's `logLik()` reports it.
     conf_level : float
         Confidence level.
     method : str
-        Pooling method from the original result.
+        The model whose likelihood is profiled: `"ML"` (random effects) or `"FE"`.
     k : int
         Number of studies.
     symmetric : bool
-        `True` when the profile CI is very close to the Wald CI (FE/CE or
-        large k).
+        `True` when the profile CI is within 0.001·se of the Wald CI (always for FE/CE).
+    original : MetaResult
+        The result passed to `profile_ci()`.
     """
 
     def __init__(
@@ -6510,30 +6674,43 @@ class ProfileCIResult:
         wald_ci_low: float,
         wald_ci_high: float,
         estimate: float,
+        se: float,
+        tau2: float,
+        loglik: float,
         conf_level: float,
         method: str,
         k: int,
         symmetric: bool,
+        original: MetaResult,
     ) -> None:
         self.ci_low = ci_low
         self.ci_high = ci_high
         self.wald_ci_low = wald_ci_low
         self.wald_ci_high = wald_ci_high
         self.estimate = estimate
+        self.se = se
+        self.tau2 = tau2
+        self.loglik = loglik
         self.conf_level = conf_level
         self.method = method
         self.k = k
         self.symmetric = symmetric
+        self.original = original
 
     def __repr__(self) -> str:
-        pct = int(self.conf_level * 100)
         sym = " (≈ Wald)" if self.symmetric else ""
-        return (
-            f"ProfileCIResult(method={self.method!r}, k={self.k}){sym}\n"
-            f"  estimate   = {self.estimate:.4f}\n"
-            f"  profile CI = [{self.ci_low:.4f}, {self.ci_high:.4f}]  ({pct}%)\n"
-            f"  Wald CI    = [{self.wald_ci_low:.4f}, {self.wald_ci_high:.4f}]"
-        )
+        lines = [
+            f"ProfileCIResult(method={self.method!r}, k={self.k}){sym}",
+            f"  estimate   = {self.estimate:.4f}  (τ² = {self.tau2:.4f})",
+            f"  profile CI = [{self.ci_low:.4f}, {self.ci_high:.4f}]  ({100 * self.conf_level:g}%)",
+            f"  Wald CI    = [{self.wald_ci_low:.4f}, {self.wald_ci_high:.4f}]",
+        ]
+        if self.method == "ML" and self.original.method != "ML":
+            lines.append(
+                f"  (ML profile; the {self.original.method} estimate is "
+                f"{self.original.estimate:.4f})"
+            )
+        return "\n".join(lines)
 
 
 def profile_ci(
@@ -6548,24 +6725,45 @@ def profile_ci(
     candidate μ value, producing more accurate and potentially asymmetric
     intervals. This is especially useful for small k or high heterogeneity.
 
+    The profile is that of the random-effects maximum likelihood (Hardy & Thompson, 1996),
+    whatever τ² estimator `result` used: the restricted likelihood of REML does not involve
+    μ, and DL, PM, EB and SJ have no likelihood. The interval is therefore centred on the ML
+    estimate, which can differ from `result.estimate`. For FE/CE results the profile is that
+    of the fixed-effect model, which gives the Wald CI exactly.
+
     Parameters
     ----------
     es : EffectSizeResult
-        Effect sizes and sampling variances from `effect_size()`.
+        Effect sizes and sampling variances that `result` was fitted to.
     result : MetaResult
-        Pooled result from `meta()`.
+        Pooled result from `meta()`. It sets the model (random or fixed effects) and the
+        default confidence level; the Hartung-Knapp adjustment does not apply.
     conf_level : float, optional
-        Confidence level. Defaults to `result.conf_level`.
+        Confidence level, in (0, 1). Defaults to `result.conf_level`.
 
     Returns
     -------
     ProfileCIResult
 
+    Raises
+    ------
+    ValueError
+        If `conf_level` is not in (0, 1), the effect sizes or sampling variances are not
+        finite, a sampling variance is not positive, or `es` does not match `result`.
+    RuntimeError
+        If a confidence limit can't be bracketed.
+
     Notes
     -----
-    Profile CIs are computed by numerically solving for the μ values where
-    the profile log-likelihood drops by χ²₁(conf_level)/2 from its maximum.
-    For FE/CE methods the profile reduces to the Wald CI.
+    The profile log-likelihood is ℓ_p(μ) = max over τ² ≥ 0 of the ML log-likelihood
+    ℓ(μ, τ²). The CI holds the μ values where ℓ_p(μ) is within χ²₁(conf_level)/2 of its
+    maximum, ℓ_p at the ML estimate of μ. metafor has no profile CI for μ. The results match
+    an independent R implementation anchored at metafor's `rma(method="ML")` fit.
+
+    References
+    ----------
+    Hardy, R. J., & Thompson, S. G. (1996). A likelihood approach to meta-analysis with random
+    effects. *Statistics in Medicine*, 15(6), 619–629.
 
     Examples
     --------
@@ -6580,57 +6778,46 @@ def profile_ci(
         "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
     })
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
-    m = gd.meta(es, method="REML")
+    m = gd.meta(es, method="ML")
     gd.profile_ci(es, m)
     ```
     """
     if conf_level is None:
         conf_level = result.conf_level
+    if not 0.0 < conf_level < 1.0:
+        raise ValueError("`conf_level` must be in (0, 1).")
+    _check_es_matches(es, result, "profile_ci")
+    yi = np.asarray(es.yi, dtype=float)
+    vi = np.asarray(es.vi, dtype=float)
+    if not (np.all(np.isfinite(yi)) and np.all(np.isfinite(vi))):
+        raise ValueError("profile_ci() needs finite effect sizes and sampling variances.")
+    if np.any(vi <= 0.0):
+        raise ValueError("profile_ci() needs positive sampling variances.")
 
-    yi = es.yi.copy()
-    vi = es.vi.copy()
-    mu_hat = float(result.estimate)
-    se = float(result.se)
-
-    reml = result.method.upper() == "REML"
-    is_fe = result.method.upper() in {"FE", "CE"}
-
-    wald_lo = float(result.ci_low)
-    wald_hi = float(result.ci_high)
+    is_fe = result.method in _METHODS_FE
+    tau2 = 0.0 if is_fe else _tau2(yi, vi, "ML")
+    wi = 1.0 / (vi + tau2)
+    mu_hat = float(np.sum(wi * yi) / np.sum(wi))
+    se = float(np.sqrt(1.0 / np.sum(wi)))
+    z = float(norm.isf((1.0 - conf_level) / 2.0))
+    wald_lo = mu_hat - z * se
+    wald_hi = mu_hat + z * se
 
     if is_fe:
-        return ProfileCIResult(
-            ci_low=wald_lo,
-            ci_high=wald_hi,
-            wald_ci_low=wald_lo,
-            wald_ci_high=wald_hi,
-            estimate=mu_hat,
-            conf_level=conf_level,
-            method=result.method,
-            k=es.k,
-            symmetric=True,
-        )
+        # With τ² fixed at 0 the log-likelihood is quadratic in μ, so the profile CI is Wald.
+        loglik = -0.5 * float(np.sum(np.log(2.0 * np.pi * vi) + (yi - mu_hat) ** 2 / vi))
+        ci_lo, ci_hi = wald_lo, wald_hi
+    else:
+        loglik = _ml_profile_loglik(mu_hat, yi, vi)
+        target = loglik - float(chi2.ppf(conf_level, df=1)) / 2.0
 
-    threshold = chi2.ppf(conf_level, df=1) / 2.0
-    ll_max = _profile_ll_at_mu(mu_hat, yi, vi, reml)
-    target = ll_max - threshold
+        def _f(mu: float) -> float:
+            return _ml_profile_loglik(mu, yi, vi) - target
 
-    def _f(mu: float) -> float:
-        return _profile_ll_at_mu(mu, yi, vi, reml) - target
+        ci_lo = _profile_limit(_f, mu_hat, -1.0, z * se)
+        ci_hi = _profile_limit(_f, mu_hat, 1.0, z * se)
 
-    half_width = max(abs(wald_hi - mu_hat), abs(mu_hat - wald_lo)) * 3.0 + 1.0
-
-    try:
-        ci_lo = float(brentq(_f, mu_hat - half_width, mu_hat, xtol=1e-8, maxiter=200))
-    except ValueError:  # pragma: no cover
-        ci_lo = wald_lo
-
-    try:
-        ci_hi = float(brentq(_f, mu_hat, mu_hat + half_width, xtol=1e-8, maxiter=200))
-    except ValueError:  # pragma: no cover
-        ci_hi = wald_hi
-
-    sym_tol = 1e-4
+    sym_tol = 1e-3 * se
     symmetric = abs(ci_lo - wald_lo) < sym_tol and abs(ci_hi - wald_hi) < sym_tol
 
     return ProfileCIResult(
@@ -6639,8 +6826,12 @@ def profile_ci(
         wald_ci_low=wald_lo,
         wald_ci_high=wald_hi,
         estimate=mu_hat,
+        se=se,
+        tau2=tau2,
+        loglik=loglik,
         conf_level=conf_level,
-        method=result.method,
+        method="FE" if is_fe else "ML",
         k=es.k,
         symmetric=symmetric,
+        original=result,
     )
