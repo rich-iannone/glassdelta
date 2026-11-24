@@ -49,6 +49,7 @@ def _load_data() -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]]:
 REF = _load("pubbias")
 TAU2 = _load("tau2")
 SEL = _load("selmodel")
+PU = _load("puniform")
 DATA = _load_data()
 
 _BCG = pd.DataFrame(
@@ -299,6 +300,39 @@ def test_selection_model(case: str) -> None:
             _check(case, f"se_delta{j + 1}", sm.weights_se[j], TOL_SEL, SEL)
 
 
+# The fixtures are puniform() run to tight tolerances (see make_fixtures.R). For method "P",
+# puniform reads the Irwin-Hall quantiles of its CI from a table rounded to 8 digits; glassdelta
+# computes them exactly.
+TOL_PU_IRWIN = 1e-7
+
+_PU_KEYS = {
+    "estimate": "estimate",
+    "ci_lb": "ci_low",
+    "ci_ub": "ci_high",
+    "L0": "effect_stat",
+    "pval0": "p_effect",
+    "Lpb": "bias_stat",
+    "pvalpb": "p_bias",
+    "est_fe": "fe_estimate",
+    "se_fe": "fe_se",
+    "ci_lb_fe": "fe_ci_low",
+    "ci_ub_fe": "fe_ci_high",
+}
+
+
+@pytest.mark.parametrize("case", _cases("puniform", PU))
+def test_puniform(case: str) -> None:
+    _, dname, side, alpha, method = case.split("|")
+    yi, vi, _ = DATA[dname]
+    es = EffectSizeResult(yi=yi.copy(), vi=vi.copy(), measure="GEN")
+    pu = gd.puniform(es, gd.meta(es), side=side, method=method, alpha=float(alpha))
+
+    assert pu.k_sig == int(PU[case]["ksig"])
+    for key, attr in _PU_KEYS.items():
+        tol = TOL_PU_IRWIN if method == "P" and key in ("ci_lb", "ci_ub") else TOL_ITER
+        _check(case, key, getattr(pu, attr), tol, PU)
+
+
 def test_fixture_is_complete() -> None:
     assert REF["meta"]["metafor_version"]
     assert len(_cases("trimfill")) == 3 * 7 * 2 * 3
@@ -311,3 +345,5 @@ def test_fixture_is_complete() -> None:
     assert len(ES) == 33
     assert SEL["meta"]["metafor_version"]
     assert len(_cases("selmodel", SEL)) == 8 * 2
+    assert PU["meta"]["puniform_version"]
+    assert len(_cases("puniform", PU)) == 6 * 4
