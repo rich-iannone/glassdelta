@@ -2911,15 +2911,17 @@ def baujat_plot(
 ) -> Any:
     """Render a Baujat diagnostic scatter plot.
 
-    Each study is plotted as a point:
+    Each study is plotted as a point, as in metafor's `baujat()`:
 
-    - x-axis: contribution to Cochran's Q (fixed-effects weights)
-    - y-axis: absolute shift in the pooled estimate under leave-one-out
+    - x-axis: the squared Pearson residual (y_i − μ̂)² / (v_i + τ²), which for fixed effects is
+      the study's contribution to Cochran's Q
+    - y-axis: the standardized squared shift in the pooled estimate under leave-one-out,
+      (μ̂_{(−i)} − μ̂)² / SE(μ̂_{(−i)})²
 
     Dashed reference lines at the mean of each axis divide the plot into four
     quadrants. Studies in the top-right quadrant drive both heterogeneity and
     the pooled estimate; studies in the top-left are influential but
-    homogeneous; those in the bottom-right inflate Q without shifting the
+    homogeneous; those in the bottom-right add heterogeneity without shifting the
     estimate much.
 
     Parameters
@@ -2940,43 +2942,51 @@ def baujat_plot(
     rows = [
         {
             "label": result.labels[i],
-            "contrib_q": float(result.contrib_q[i]),
+            "heterogeneity": float(result.heterogeneity[i]),
             "influence": float(result.influence[i]),
         }
         for i in range(result.k)
     ]
 
-    mean_q = float(result.contrib_q.mean())
+    mean_het = float(result.heterogeneity.mean())
     mean_inf = float(result.influence.mean())
+
+    # metafor's axis titles
+    x_title = (
+        "Contribution to overall heterogeneity"
+        if result.method in ("FE", "EE", "CE")
+        else "Squared Pearson residual"
+    )
+    y_title = "Influence on overall result"
 
     base = alt.Chart(alt.Data(values=rows))
 
     points = base.mark_point(filled=True, size=70, color="#1e6091").encode(
         x=alt.X(
-            "contrib_q:Q",
-            title="Contribution to Cochran's Q",
+            "heterogeneity:Q",
+            title=x_title,
             scale=alt.Scale(zero=True),
         ),
         y=alt.Y(
             "influence:Q",
-            title="Influence on pooled estimate (|Δ|)",
+            title=y_title,
             scale=alt.Scale(zero=True),
         ),
         tooltip=[
             alt.Tooltip("label:N", title="Study"),
-            alt.Tooltip("contrib_q:Q", title="Q contribution", format=".4f"),
-            alt.Tooltip("influence:Q", title="Influence |Δ|", format=".4f"),
+            alt.Tooltip("heterogeneity:Q", title=x_title, format=".4f"),
+            alt.Tooltip("influence:Q", title=y_title, format=".4f"),
         ],
     )
 
     labels = base.mark_text(align="left", dx=6, dy=-4, fontSize=10, color="#444").encode(
-        x=alt.X("contrib_q:Q"),
+        x=alt.X("heterogeneity:Q"),
         y=alt.Y("influence:Q"),
         text=alt.Text("label:N"),
     )
 
     ref_q = (
-        alt.Chart(alt.Data(values=[{"x": mean_q}]))
+        alt.Chart(alt.Data(values=[{"x": mean_het}]))
         .mark_rule(color="#aaa", strokeDash=[3, 3], strokeWidth=1)
         .encode(x=alt.X("x:Q"))
     )
@@ -3012,7 +3022,10 @@ def baujat_plot(
 _STAT_ATTRS: dict[str, str] = {
     "cook_d": "cook_d",
     "dffits": "dffits",
+    "dfbetas": "dfbetas",
+    "cov_r": "cov_r",
     "leverage": "hat",
+    "weight": "weight",
     "rstudent": "rstudent",
     "tau2_del": "tau2_del",
     "q_del": "q_del",
@@ -3021,7 +3034,10 @@ _STAT_ATTRS: dict[str, str] = {
 _STAT_LABELS: dict[str, str] = {
     "cook_d": "Cook's D",
     "dffits": "DFFITS",
+    "dfbetas": "DFBETAS",
+    "cov_r": "Covariance ratio",
     "leverage": "Leverage (hat)",
+    "weight": "Weight (%)",
     "rstudent": "Ext. studentized residual",
     "tau2_del": "LOO τ²",
     "q_del": "LOO Q",
@@ -3040,6 +3056,8 @@ def _influence_stat_plot(
     import altair as alt
     import pandas as pd
 
+    from glassdelta._models import _influence_cutoffs
+
     if stat not in _STAT_ATTRS:
         valid = ", ".join(f"'{s}'" for s in _STAT_ATTRS)
         raise ValueError(f"stat={stat!r} is not available. Valid stats: {valid}.")
@@ -3052,10 +3070,15 @@ def _influence_stat_plot(
     k = result.k
 
     if threshold is None:
-        if stat == "cook_d":
-            threshold = 4.0 / k
-        elif stat == "dffits":
-            threshold = 3.0 * float(np.sqrt(1.0 / k))
+        hat_cut, cook_cut, dffits_cut = _influence_cutoffs(k)
+        threshold = {
+            "cook_d": cook_cut,
+            "dffits": dffits_cut,
+            "dfbetas": 1.0,
+            "cov_r": 1.0,
+            "leverage": hat_cut,
+            "rstudent": 1.96,
+        }.get(stat)
 
     total_height = k * height
 
@@ -3137,17 +3160,18 @@ def influence_plot(
         Output of `influence()`.
     stat : str, optional
         Statistic to plot in single-stat mode. One of `'cook_d'`, `'dffits'`,
-        `'leverage'`, `'rstudent'`, `'tau2_del'`, `'q_del'`. When `None`
-        (default), the four-panel overview is shown.
+        `'dfbetas'`, `'cov_r'`, `'leverage'`, `'weight'`, `'rstudent'`, `'tau2_del'`,
+        `'q_del'`. When `None` (default), the four-panel overview is shown.
     width : int
         Total chart width. Default 650 for overview; 500 for single-stat.
     height : int
         Per-study row height in pixels for single-stat mode (ignored for
         overview). Default 40.
     threshold : float, optional
-        Reference line for single-stat mode. For `'cook_d'` defaults to
-        `4/k`; for `'dffits'` defaults to `3*sqrt(1/k)`; otherwise no
-        default.
+        Reference line for single-stat mode. The defaults are metafor's cutoffs:
+        the χ²(1) median (0.455) for `'cook_d'`, `3*sqrt(1/(k-1))` for `'dffits'`,
+        1 for `'dfbetas'`, `3/k` for `'leverage'`, and the reference values 1 for
+        `'cov_r'` and 1.96 for `'rstudent'`. The other statistics have no default.
 
     Returns
     -------
@@ -3178,8 +3202,11 @@ def influence_plot(
 
     import altair as alt
 
+    from glassdelta._models import _influence_cutoffs
+
     k = result.k
     panel_w = max(80, width // 4)
+    hat_cut, cook_cut, dffits_cut = _influence_cutoffs(k)
 
     rows = [
         {
@@ -3235,22 +3262,22 @@ def influence_plot(
 
     # Threshold reference lines
     hat_ref = (
-        alt.Chart(alt.Data(values=[{"x": 2.0 / k}]))
+        alt.Chart(alt.Data(values=[{"x": hat_cut}]))
         .mark_rule(color="orange", strokeDash=[3, 3], strokeWidth=1)
         .encode(x=alt.X("x:Q"))
     )
     cookd_ref = (
-        alt.Chart(alt.Data(values=[{"x": 4.0 / k}]))
+        alt.Chart(alt.Data(values=[{"x": cook_cut}]))
         .mark_rule(color="orange", strokeDash=[3, 3], strokeWidth=1)
         .encode(x=alt.X("x:Q"))
     )
     dffits_ref_pos = (
-        alt.Chart(alt.Data(values=[{"x": 1.0}]))
+        alt.Chart(alt.Data(values=[{"x": dffits_cut}]))
         .mark_rule(color="orange", strokeDash=[3, 3], strokeWidth=1)
         .encode(x=alt.X("x:Q"))
     )
     dffits_ref_neg = (
-        alt.Chart(alt.Data(values=[{"x": -1.0}]))
+        alt.Chart(alt.Data(values=[{"x": -dffits_cut}]))
         .mark_rule(color="orange", strokeDash=[3, 3], strokeWidth=1)
         .encode(x=alt.X("x:Q"))
     )
@@ -3262,8 +3289,8 @@ def influence_plot(
 
     footer = (
         f"Influence diagnostics: {result.method}, k={result.k}  |  "
-        f"Orange lines: hat > 2/k={2 / k:.3f},  Cook's D > 4/k={4 / k:.3f},  "
-        f"|DFFITS| > 1,  |rstudent| > 1.96"
+        f"Orange lines: hat > 3/k={hat_cut:.3f},  Cook's D > {cook_cut:.3f},  "
+        f"|DFFITS| > {dffits_cut:.3f},  |rstudent| > 1.96"
     )
 
     chart = (
