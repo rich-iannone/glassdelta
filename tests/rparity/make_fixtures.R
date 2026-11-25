@@ -82,11 +82,13 @@ for (d in names(datasets)) {
           tau2 = rk$fit$tau2)
     }
 
-    for (side in c("left", "right")) {
+    # "auto" leaves `side` out, so trimfill() chooses it from the slope of yi on sqrt(vi).
+    for (side in c("left", "right", "auto")) {
       for (est in c("L0", "R0", "Q0")) {
         case <- paste("trimfill", d, meth, side, est, sep = "|")
         tf <- tryCatch(
-          suppressWarnings(trimfill(res, side = side, estimator = est)),
+          suppressWarnings(if (side == "auto") trimfill(res, estimator = est)
+                           else trimfill(res, side = side, estimator = est)),
           error = function(e) NULL
         )
         if (is.null(tf)) {
@@ -95,7 +97,8 @@ for (d in names(datasets)) {
           # trimfill() refits the filled data without passing on `control`, so that fit stops at
           # metafor's default threshold. Refit metafor's filled data with the tight settings.
           fit <- suppressWarnings(rma(tf$yi, tf$vi, method = meth, control = TIGHT))
-          add(case, k0 = tf$k0, se_k0 = tf$se.k0, estimate = c(fit$beta), tau2 = fit$tau2)
+          add(case, k0 = tf$k0, se_k0 = tf$se.k0, estimate = c(fit$beta), tau2 = fit$tau2,
+              side = tf$side)
         }
       }
     }
