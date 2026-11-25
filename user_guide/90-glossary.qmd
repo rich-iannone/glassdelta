@@ -55,13 +55,15 @@ Fast and closed-form but can be biased downward when k is small.
 **Egger's test**
 A weighted regression of each study's effect size on its standard error, testing whether the
 coefficient on the standard error (the bias term) is zero. A non-zero bias term indicates
-funnel-plot asymmetry. The default is a mixed-effects version, as in metafor's `regtest()`.
-Low power when k < 10; inflated Type I error in the presence of heterogeneity. Implemented by
-`egger_test()`.
+funnel-plot asymmetry. The default is a mixed-effects version, as in metafor's `regtest()`, and
+the standard error can be replaced by the sampling variance or a function of the sample size
+(`predictor=`). Low power when k < 10; inflated Type I error in the presence of heterogeneity.
+Implemented by `egger_test()` and `MetaResult.egger_test()`.
 
 **EggerResult**
 The return type of `egger_test()`. Holds the bias coefficient and its standard error, the test
-statistic and p-value, the limit estimate with its confidence interval, and the model settings.
+statistic and p-value, the limit estimate with its confidence interval, the predictor, and the
+model settings.
 
 **Empirical Bayes (EB)**
 A τ² estimator defined by the fixed point of Morris's (1983) update
@@ -71,7 +73,8 @@ same estimate (as in metafor).
 
 **EffectSizeResult**
 The return type of `effect_size()`. Holds per-study effect-size estimates `yi`, sampling variances
-`vi`, the measure code, optional study labels, and derived properties `sei` and `k`.
+`vi`, the measure code, optional study labels, the study sample sizes `ni` (as metafor's
+`escalc()` records them), and derived properties `sei` and `k`.
 
 **Fixed effects**
 A pooling model that assumes a single shared true effect. τ² = 0 and weights are $1/v_i$.
