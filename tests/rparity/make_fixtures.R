@@ -757,6 +757,52 @@ for (d in names(tau2_data)) {
 invisible(dev.off())
 write_fixture("influence")
 
+# ── Mantel-Haenszel: rma.mh() ────────────────────────────────────────────────
+#
+# Case mh|dataset|measure|variant, where the variant changes one argument from rma.mh()'s
+# defaults: add0 (add = 0), keep00 (drop00 = FALSE), nocorrect (correct = FALSE) or level90.
+# Keys est/se/ci_lb/ci_ub are on the log scale for OR and RR; NA is written as NaN. The tables
+# go to tests/fixtures/metafor_mh_data.csv (`dataset`, `ai`, `bi`, `ci`, `di`).
+
+add("meta", metafor_version = as.character(packageVersion("metafor")))
+
+nissen_table <- function(event) with(dat.nissen2007, data.frame(
+  ai = get(paste0("treat.", event)), bi = treat.total - get(paste0("treat.", event)),
+  ci = get(paste0("cont.", event)), di = cont.total - get(paste0("cont.", event))
+))
+mh_data <- list(
+  bcg = with(dat.bcg, data.frame(ai = tpos, bi = tneg, ci = cpos, di = cneg)),
+  nissen_mi = nissen_table("infarction"),     # sparse, with double-zero studies
+  nissen_death = nissen_table("death"),
+  zero_ctrl = data.frame(ai = c(3, 1, 0, 4), bi = c(47, 49, 50, 46), ci = c(0, 0, 0, 0),
+                         di = c(50, 50, 50, 50))  # no control events: OR and RR are NA
+)
+nan_na <- function(x) if (is.null(x) || is.na(x)) NaN else x
+mh_variants <- list(
+  default = list(), add0 = list(add = 0), keep00 = list(drop00 = FALSE),
+  nocorrect = list(correct = FALSE), level90 = list(level = 90)
+)
+for (d in names(mh_data)) {
+  tab <- mh_data[[d]]
+  for (meas in c("OR", "RR", "RD")) {
+    for (v in names(mh_variants)) {
+      args <- c(list(ai = tab$ai, bi = tab$bi, ci = tab$ci, di = tab$di, measure = meas),
+                mh_variants[[v]])
+      fit <- suppressWarnings(do.call(rma.mh, args))
+      add(paste("mh", d, meas, v, sep = "|"),
+          est = nan_na(fit$beta[1]), se = nan_na(fit$se), zval = nan_na(fit$zval),
+          pval = nan_na(fit$pval), ci_lb = nan_na(fit$ci.lb), ci_ub = nan_na(fit$ci.ub),
+          QE = nan_na(fit$QE), QEp = nan_na(fit$QEp), I2 = nan_na(fit$I2), H2 = nan_na(fit$H2),
+          k = fit$k, k_yi = fit$k.yi, MH = nan_na(fit$MH), MHp = nan_na(fit$MHp),
+          TA = nan_na(fit$TA), TAp = nan_na(fit$TAp), k_pos = nan_na(fit$k.pos))
+    }
+  }
+}
+write_fixture("mh")
+mh_rows <- do.call(rbind, lapply(names(mh_data), function(d) cbind(dataset = d, mh_data[[d]])))
+write.csv(mh_rows, "tests/fixtures/metafor_mh_data.csv", row.names = FALSE)
+cat("Wrote", nrow(mh_rows), "rows to tests/fixtures/metafor_mh_data.csv\n")
+
 # ── Effect sizes: escalc() ───────────────────────────────────────────────────
 #
 # One row per study, in tests/fixtures/metafor_es.csv: `case` (glassdelta measure|dataset),
