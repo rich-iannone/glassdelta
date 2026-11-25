@@ -448,6 +448,23 @@ _REQUIRED_COLS: dict[str, list[str]] = {
 }
 
 
+def _sample_sizes(measure: str, cols: dict[str, NDArray[_F64]]) -> NDArray[_F64] | None:
+    """Study sample sizes as metafor's `escalc()` records them, from the uncorrected inputs."""
+    if measure in ("SMD", "MD"):
+        return cols["n1"] + cols["n2"]
+    if measure in ("ROM", "CVR", "VR"):
+        return cols["n1i"] + cols["n2i"]
+    if measure in ("OR", "RR", "RD", "PETO"):
+        return cols["ai"] + cols["bi"] + cols["ci"] + cols["di"]
+    if measure == "IRR":
+        return cols["t1i"] + cols["t2i"]
+    if measure == "IR":
+        return cols["t1i"].copy()
+    if "ni" in cols:  # COR, ZCOR, PLO, PRAW, PFT, SMCR, SMCC
+        return cols["ni"].copy()
+    return None  # MN
+
+
 # ── Result object ─────────────────────────────────────────────────────────────
 
 
@@ -464,6 +481,12 @@ class EffectSizeResult:
         Effect-size measure code (e.g. `"SMD"`, `"OR"`).
     labels : list[str] or None
         Study labels, if provided.
+    ni : ndarray, shape (k,), or None
+        Study sample sizes, as metafor's `escalc()` records them (its `ni` attribute) for the
+        sample-size predictors of `egger_test()`: the total of both groups (or all four cells of
+        a 2×2 table), the single-group n, or the total person-time for `"IR"` and `"IRR"`. Counts
+        are taken before any continuity correction. `None` for `"MN"`, which is computed from
+        standard errors, and when not given.
     """
 
     def __init__(
@@ -472,11 +495,13 @@ class EffectSizeResult:
         vi: NDArray[_F64],
         measure: str,
         labels: list[str] | None = None,
+        ni: NDArray[_F64] | None = None,
     ) -> None:
         self.yi = yi
         self.vi = vi
         self.measure = measure
         self.labels = labels
+        self.ni = ni
 
     @property
     def k(self) -> int:
@@ -603,6 +628,7 @@ def effect_size(
     frame = nw.from_native(data, eager_only=True)
 
     cols: dict[str, NDArray[_F64]] = {key: _arr(frame[col_args[key]]) for key in required}
+    ni = _sample_sizes(measure, cols)
 
     if cc is not None and measure in {"OR", "RR", "RD", "PETO"}:
         ai_c = cols["ai"].copy()
@@ -716,4 +742,4 @@ def effect_size(
     else:
         raise RuntimeError(f"Unhandled measure {measure!r}.")  # pragma: no cover
 
-    return EffectSizeResult(yi=yi, vi=vi, measure=measure, labels=study_labels)
+    return EffectSizeResult(yi=yi, vi=vi, measure=measure, labels=study_labels, ni=ni)
