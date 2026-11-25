@@ -3114,22 +3114,25 @@ def trimfill(
 class BaujatResult:
     """Results for a Baujat diagnostic plot.
 
-    Each study is characterised by two quantities:
+    Each study is characterised by two quantities, as in metafor's `baujat()`:
 
-    - `contrib_q`: its contribution to Cochran's Q (fixed-effects weights)
-    - `influence`: the absolute shift in the pooled estimate when that study is removed (computed
-    with the same method as the original fit)
+    - `heterogeneity`: its squared Pearson residual (y_i − μ̂)² / (v_i + τ²) under the fitted
+    model. For fixed effects this is the study's contribution to Cochran's Q.
+    - `influence`: the squared shift in the pooled estimate when the study is removed,
+    standardized by the variance of the leave-one-out estimate, (μ̂_{(−i)} − μ̂)² / Var(μ̂_{(−i)}).
 
     Studies with large values on both axes exert a disproportionate effect on both the heterogeneity
-    statistic and the pooled estimate.
+    and the pooled estimate.
 
     Attributes
     ----------
-    contrib_q : ndarray, shape (k,)
-        Per-study contribution to Cochran's Q: w_i * (y_i - μ̂_FE)².
+    heterogeneity : ndarray, shape (k,)
+        Squared Pearson residuals, (y_i − μ̂)² / (v_i + τ²), with the estimate and τ² of the
+        original fit. They sum to Cochran's Q for fixed effects.
     influence : ndarray, shape (k,)
-        Absolute LOO shift: |μ̂_full - μ̂_{(-i)}|, using the same method and settings as the original
-        fit.
+        Standardized squared leave-one-out shifts, (μ̂_{(−i)} − μ̂)² / SE(μ̂_{(−i)})². Each
+        leave-one-out fit uses the method and settings of the original fit, so SE(μ̂_{(−i)}) is
+        Hartung-Knapp adjusted when the original fit is.
     labels : list[str]
         Study labels.
     k : int
@@ -3145,7 +3148,7 @@ class BaujatResult:
     def __init__(
         self,
         *,
-        contrib_q: NDArray[_F64],
+        heterogeneity: NDArray[_F64],
         influence: NDArray[_F64],
         labels: list[str],
         k: int,
@@ -3153,7 +3156,7 @@ class BaujatResult:
         conf_level: float,
         original: MetaResult,
     ) -> None:
-        self.contrib_q = contrib_q
+        self.heterogeneity = heterogeneity
         self.influence = influence
         self.labels = labels
         self.k = k
@@ -3181,13 +3184,13 @@ class BaujatResult:
 
     def __repr__(self) -> str:
         lines = [f"BaujatResult(method={self.method!r}, k={self.k})"]
-        max_q = int(np.argmax(self.contrib_q))
+        max_het = int(np.argmax(self.heterogeneity))
         max_inf = int(np.argmax(self.influence))
         lines.append(
-            f"  Highest Q contribution: {self.labels[max_q]} ({self.contrib_q[max_q]:.4f})"
+            f"  Highest heterogeneity: {self.labels[max_het]} ({self.heterogeneity[max_het]:.4f})"
         )
         lines.append(
-            f"  Highest influence:      {self.labels[max_inf]} ({self.influence[max_inf]:.4f})"
+            f"  Highest influence:     {self.labels[max_inf]} ({self.influence[max_inf]:.4f})"
         )
         return "\n".join(lines)
 
@@ -3198,18 +3201,21 @@ def baujat(
 ) -> BaujatResult:
     """Compute Baujat statistics for a diagnostic scatter plot.
 
-    For each study, computes:
+    For each study, computes the two coordinates of metafor's `baujat()`:
 
-    - its contribution to Cochran's Q (fixed-effects weights)
-    - the absolute shift in the pooled estimate when that study is removed (leave-one-out, using the
-    same method and settings as `result`)
+    - its squared Pearson residual under the fitted model, (y_i − μ̂)² / (v_i + τ²). For fixed
+    effects this is the study's contribution to Cochran's Q, as in Baujat et al. (2002).
+    - the standardized squared shift in the pooled estimate when the study is removed,
+    (μ̂_{(−i)} − μ̂)² / SE(μ̂_{(−i)})², with the leave-one-out fits using the same method and
+    settings as `result`
 
     Requires k ≥ 3.
 
     Parameters
     ----------
     es : EffectSizeResult
-        Effect sizes and sampling variances from `effect_size()`.
+        Effect sizes and sampling variances from `effect_size()`. Must be the data `result` was
+        fitted to.
     result : MetaResult
         Original pooled result; provides method, conf_level, and hartung_knapp settings.
 
@@ -3237,25 +3243,20 @@ def baujat(
     k = es.k
     if k < 3:
         raise ValueError("baujat requires k >= 3 studies.")
+    _check_es_matches(es, result, "baujat")
 
-    yi = es.yi
-    vi = es.vi
+    heterogeneity = (es.yi - result.estimate) ** 2 / (es.vi + result.tau2)
 
-    # Contribution to Cochran's Q (fixed-effects weights and estimate)
-    wi_fe = 1.0 / vi
-    W = float(wi_fe.sum())
-    mu_fe = float(np.sum(wi_fe * yi) / W)
-    contrib_q = wi_fe * (yi - mu_fe) ** 2
-
-    # Influence: absolute LOO shift using original method
     loo_res = loo(es, result)
-    influence = np.abs(result.estimate - loo_res.estimates)
+    # A Hartung-Knapp SE of 0 (a leave-one-out fit with no residual variation) gives inf or NaN.
+    with np.errstate(divide="ignore", invalid="ignore"):
+        influence = (loo_res.estimates - result.estimate) ** 2 / loo_res.ses**2
 
     default_labels = [f"Study {i + 1}" for i in range(k)]
     labels = es.labels if es.labels is not None else default_labels
 
     return BaujatResult(
-        contrib_q=contrib_q,
+        heterogeneity=heterogeneity,
         influence=influence,
         labels=labels,
         k=k,
@@ -3271,26 +3272,37 @@ def baujat(
 class InfluenceResult:
     """Per-study influence diagnostics for a meta-analysis.
 
+    The diagnostics are those of metafor's `influence()`. Each study i is deleted in turn and the
+    model refitted with the same method and settings; quantities subscripted (−i) come from that
+    refit. Under the Hartung-Knapp adjustment, s²_{(−i)} is the refit's scale factor (the
+    weighted residual sum of squares over k − 2); otherwise it is 1.
+
     Attributes
     ----------
     hat : ndarray, shape (k,)
-        Leverage values: w_i^RE / Σw_j^RE. High leverage (> 2/k) means the study has an outsized
-        effect on the pooled mean.
+        Leverage values: w_i / Σw_j, with the weights of the full fit.
+    weight : ndarray, shape (k,)
+        Weights of the full fit, in percent (100 × `hat`).
     rstudent : ndarray, shape (k,)
-        Externally studentized residuals. Study i is excluded, a new model is fitted, and the
-        residual y_i − μ̂_{(−i)} is scaled by the prediction standard error
-        sqrt(v_i + τ²_{(−i)} + Var(μ̂_{(−i)})). Values with |rstudent| > 1.96 suggest potential
-        outliers.
-    cook_d : ndarray, shape (k,)
-        Cook's D: (μ̂ − μ̂_{(−i)})² × Σw_j^RE. Measures the total shift in the weighted fit when study
-        i is removed. Values > 4/k are often flagged.
+        Externally studentized residuals, (y_i − μ̂_{(−i)}) /
+        sqrt(s²_{(−i)}(v_i + τ²_{(−i)}) + SE(μ̂_{(−i)})²). Values beyond ±1.96 suggest outliers.
     dffits : ndarray, shape (k,)
-        DFFITS: (μ̂ − μ̂_{(−i)}) / sqrt(Var(μ̂_{(−i)})). The signed and scaled shift in the pooled
-        estimate. |dffits| > 1 is a common cutoff.
+        DFFITS: (μ̂ − μ̂_{(−i)}) / sqrt(s²_{(−i)} h_i (τ²_{(−i)} + v_i)).
+    cook_d : ndarray, shape (k,)
+        Cook's distance: (μ̂ − μ̂_{(−i)})² / SE(μ̂)².
+    cov_r : ndarray, shape (k,)
+        Covariance ratio: SE(μ̂_{(−i)})² / SE(μ̂)². Values below 1 mean that deleting the study
+        makes the estimate more precise.
+    dfbetas : ndarray, shape (k,)
+        DFBETAS: (μ̂ − μ̂_{(−i)}) / sqrt(s²_{(−i)} / Σ_j 1/(v_j + τ²_{(−i)})), the sum over all
+        k studies.
     tau2_del : ndarray, shape (k,)
         τ² estimated after deleting each study.
     q_del : ndarray, shape (k,)
         Cochran's Q after deleting each study.
+    is_influential : ndarray of bool, shape (k,)
+        metafor's flag for an influential study: |DFFITS| > 3 sqrt(1/(k − 1)), the χ²(1) CDF of
+        Cook's distance > 0.5, hat > 3/k, or |DFBETAS| > 1.
     labels : list[str]
         Study labels.
     k : int
@@ -3307,11 +3319,15 @@ class InfluenceResult:
         self,
         *,
         hat: NDArray[_F64],
+        weight: NDArray[_F64],
         rstudent: NDArray[_F64],
-        cook_d: NDArray[_F64],
         dffits: NDArray[_F64],
+        cook_d: NDArray[_F64],
+        cov_r: NDArray[_F64],
+        dfbetas: NDArray[_F64],
         tau2_del: NDArray[_F64],
         q_del: NDArray[_F64],
+        is_influential: NDArray[np.bool_],
         labels: list[str],
         k: int,
         method: str,
@@ -3319,11 +3335,15 @@ class InfluenceResult:
         original: MetaResult,
     ) -> None:
         self.hat = hat
+        self.weight = weight
         self.rstudent = rstudent
-        self.cook_d = cook_d
         self.dffits = dffits
+        self.cook_d = cook_d
+        self.cov_r = cov_r
+        self.dfbetas = dfbetas
         self.tau2_del = tau2_del
         self.q_del = q_del
+        self.is_influential = is_influential
         self.labels = labels
         self.k = k
         self.method = method
@@ -3347,16 +3367,28 @@ class InfluenceResult:
         return influence_plot(self, width=width)
 
     def __repr__(self) -> str:
-        lines = [f"InfluenceResult(method={self.method!r}, k={self.k})"]
-        hat_thresh = 2.0 / self.k
-        cook_thresh = 4.0 / self.k
-        flagged_hat = [self.labels[i] for i in range(self.k) if self.hat[i] > hat_thresh]
-        flagged_cook = [self.labels[i] for i in range(self.k) if self.cook_d[i] > cook_thresh]
-        flagged_rs = [self.labels[i] for i in range(self.k) if abs(self.rstudent[i]) > 1.96]
-        lines.append(f"  High leverage  (hat > {hat_thresh:.3f}):  {flagged_hat or 'none'}")
-        lines.append(f"  High Cook's D  (D > {cook_thresh:.3f}):    {flagged_cook or 'none'}")
-        lines.append(f"  |rstudent| > 1.96:               {flagged_rs or 'none'}")
+        k = self.k
+        hat_cut, cook_cut, dffits_cut = _influence_cutoffs(k)
+
+        rows = [
+            ("Influential", self.is_influential),
+            (f"High leverage (hat > {hat_cut:.3f})", self.hat > hat_cut),
+            (f"High Cook's D (D > {cook_cut:.3f})", self.cook_d > cook_cut),
+            (f"|DFFITS| > {dffits_cut:.3f}", np.abs(self.dffits) > dffits_cut),
+            ("|DFBETAS| > 1", np.abs(self.dfbetas) > 1.0),
+            ("|rstudent| > 1.96", np.abs(self.rstudent) > 1.96),
+        ]
+        width = max(len(name) for name, _ in rows) + 1
+        lines = [f"InfluenceResult(method={self.method!r}, k={k})"]
+        for name, mask in rows:
+            studies = [self.labels[i] for i in range(k) if mask[i]] or "none"
+            lines.append(f"  {name + ':':<{width}}  {studies}")
         return "\n".join(lines)
+
+
+def _influence_cutoffs(k: int) -> tuple[float, float, float]:
+    """metafor's cutoffs for an intercept-only model: hat, Cook's distance and |DFFITS|."""
+    return 3.0 / k, float(chi2.ppf(0.5, df=1)), 3.0 * float(np.sqrt(1.0 / (k - 1)))
 
 
 def influence(
@@ -3365,13 +3397,18 @@ def influence(
 ) -> InfluenceResult:
     """Compute per-study influence diagnostics.
 
-    For each study, computes leverage, externally studentized residuals, Cook's D, DFFITS, and the
-    τ² and Q values after that study is deleted. Requires k ≥ 3.
+    For each study, computes the case-deletion diagnostics of metafor's `influence()`: leverage,
+    weight, externally studentized residuals, DFFITS, Cook's distance, the covariance ratio,
+    DFBETAS, and the τ² and Q values after that study is deleted. Each deletion refits the model
+    with the same method and settings as `result`, including the Hartung-Knapp adjustment. A study
+    is flagged as influential by metafor's criteria (see `InfluenceResult.is_influential`).
+    Requires k ≥ 3.
 
     Parameters
     ----------
     es : EffectSizeResult
-        Effect sizes and sampling variances from `effect_size()`.
+        Effect sizes and sampling variances from `effect_size()`. Must be the data `result` was
+        fitted to.
     result : MetaResult
         Original pooled result; provides method, conf_level, and hartung_knapp settings.
 
@@ -3399,59 +3436,66 @@ def influence(
     k = es.k
     if k < 3:
         raise ValueError("influence requires k >= 3 studies.")
+    _check_es_matches(es, result, "influence")
 
     yi = es.yi
     vi = es.vi
 
-    # RE weights from the full model
-    tau2 = result.tau2
-    wi_re = 1.0 / (vi + tau2)
-    W = float(wi_re.sum())
-    mu = result.estimate
+    # Leverage from the weights of the full fit
+    wi = 1.0 / (vi + result.tau2)
+    hat = wi / wi.sum()
 
-    # Leverage
-    hat = wi_re / W
-
-    # Run LOO to get per-fold μ̂, SE, τ², Q
     loo_res = loo(es, result)
-    mu_del = loo_res.estimates  # shape (k,)
-    se_del = loo_res.ses  # shape (k,) (SE of LOO pooled estimate)
-    tau2_del = loo_res.tau2s  # shape (k,)
-    q_del = np.array([loo_res.original.q] * k, dtype=float)  # placeholder
+    mu_del = loo_res.estimates
+    var_del = loo_res.ses**2
+    tau2_del = loo_res.tau2s
 
-    # Compute Q_del properly (FE Q for the k-1 studies)
-    q_del_arr = np.empty(k, dtype=float)
+    # Cochran's Q (fixed-effects weights) and the Hartung-Knapp scale of each deletion fit. The
+    # scale is recovered from Var(μ̂_{(−i)}) = s² / Σ_{j≠i} w_j.
+    q_del = np.empty(k, dtype=float)
+    s2w_del = np.ones(k, dtype=float)
     for i in range(k):
-        idx = [j for j in range(k) if j != i]
-        yi_i = yi[idx]
-        vi_i = vi[idx]
-        wi_i = 1.0 / vi_i
-        mu_fe_i = float(np.sum(wi_i * yi_i) / wi_i.sum())
-        q_del_arr[i] = float(np.sum(wi_i * (yi_i - mu_fe_i) ** 2))
+        mask = np.arange(k) != i
+        _, _, q_del[i] = _pool(yi[mask], 1.0 / vi[mask])
+        if result.hartung_knapp:
+            s2w_del[i] = var_del[i] * np.sum(1.0 / (vi[mask] + tau2_del[i]))
 
-    # Externally studentized residuals
-    # Prediction SE: sqrt(v_i + τ²_{(-i)} + Var(μ̂_{(-i)}))
-    # se_del[i] is already sqrt(Var(μ̂_{(-i)})), so Var(μ̂_{(-i)}) = se_del[i]²
-    se_pred = np.sqrt(vi + tau2_del + se_del**2)
-    rstudent = (yi - mu_del) / se_pred
+    delta = result.estimate - mu_del
+    resid = yi - mu_del
+    resid[np.abs(resid) < 100.0 * np.finfo(float).eps] = 0.0
+    # Var(μ̂) with all k studies but the τ² of each deletion fit, for DFBETAS
+    vb_del = 1.0 / np.sum(1.0 / (vi[None, :] + tau2_del[:, None]), axis=1)
+    # Hartung-Knapp scales of 0 (no residual variation) give inf or NaN, as in metafor.
+    with np.errstate(divide="ignore", invalid="ignore"):
+        rstudent = resid / np.sqrt(s2w_del * (vi + tau2_del) + var_del)
+        dffits = delta / np.sqrt(s2w_del * hat * (tau2_del + vi))
+        dfbetas = delta / np.sqrt(s2w_del * vb_del)
+        cook_d = delta**2 / result.se**2
+        cov_r = var_del / result.se**2
 
-    # Cook's D: (μ̂ - μ̂_{(-i)})² × W (total RE weight as scaling)
-    cook_d = (mu - mu_del) ** 2 * W
-
-    # DFFITS: signed scaled shift in pooled estimate
-    # (μ̂ - μ̂_{(-i)}) / SE(μ̂_{(-i)})
-    dffits = (mu - mu_del) / se_del
+    hat_cut, cook_cut, dffits_cut = _influence_cutoffs(k)
+    with np.errstate(invalid="ignore"):
+        is_influential = (
+            (np.abs(dffits) > dffits_cut)
+            | (cook_d > cook_cut)
+            | (hat > hat_cut)
+            | (np.abs(dfbetas) > 1.0)
+        )
 
     default_labels = [f"Study {i + 1}" for i in range(k)]
     labels = es.labels if es.labels is not None else default_labels
 
     return InfluenceResult(
         hat=hat,
+        weight=100.0 * hat,
         rstudent=rstudent,
-        cook_d=cook_d,
         dffits=dffits,
+        cook_d=cook_d,
+        cov_r=cov_r,
+        dfbetas=dfbetas,
         tau2_del=tau2_del,
-        q_del=q_del_arr,
+        q_del=q_del,
+        is_influential=is_influential,
         labels=labels,
         k=k,
         method=result.method,
