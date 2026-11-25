@@ -8,6 +8,7 @@ from __future__ import annotations
 import warnings
 from typing import Any
 
+import narwhals as nw
 import numpy as np
 from numpy.typing import NDArray
 from scipy.optimize import brentq, minimize_scalar
@@ -16,7 +17,7 @@ from scipy.stats import f as f_dist
 from scipy.stats import kendalltau as _kendalltau
 from scipy.stats import t as t_dist
 
-from glassdelta._effect_sizes import EffectSizeResult
+from glassdelta._effect_sizes import EffectSizeResult, effect_size
 
 __all__ = [
     "BaujatResult",
@@ -6409,7 +6410,8 @@ class MetaMHResult:
     Attributes
     ----------
     estimate : float
-        MH pooled estimate on the natural scale (OR, RR, or RD).
+        MH pooled estimate on the natural scale (OR, RR, or RD). nan when it is undefined (no
+        events in one group across all studies, for OR and RR), as in metafor.
     log_estimate : float
         MH pooled estimate on the log scale (for OR and RR; equals `estimate` for RD).
     ci_low : float
@@ -6423,13 +6425,27 @@ class MetaMHResult:
     p_value : float
         Two-tailed p-value.
     q : float
-        Cochran Q heterogeneity statistic.
+        Cochran's Q test for heterogeneity: the per-study estimates around the MH estimate, with
+        inverse-variance weights.
     q_df : int
-        Degrees of freedom for Q (= k − 1).
+        Degrees of freedom for Q: the number of studies with a per-study estimate, minus 1.
     q_pvalue : float
         p-value for Q.
     i2 : float
         I² heterogeneity statistic (%).
+    h2 : float
+        H² heterogeneity statistic, Q / q_df.
+    cmh : float
+        Cochran-Mantel-Haenszel test statistic of no association, on 1 df (`"OR"` only; nan
+        otherwise).
+    cmh_pvalue : float
+        p-value for the CMH test.
+    tarone : float
+        Tarone's test for heterogeneity of the odds ratios (`"OR"` only; nan otherwise).
+    tarone_df : int
+        Degrees of freedom for Tarone's test: the number of informative tables, minus 1.
+    tarone_pvalue : float
+        p-value for Tarone's test (nan with fewer than two informative tables).
     k : int
         Number of studies.
     measure : str
@@ -6452,6 +6468,12 @@ class MetaMHResult:
         q_df: int,
         q_pvalue: float,
         i2: float,
+        h2: float,
+        cmh: float,
+        cmh_pvalue: float,
+        tarone: float,
+        tarone_df: int,
+        tarone_pvalue: float,
         k: int,
         measure: str,
         conf_level: float,
@@ -6467,21 +6489,35 @@ class MetaMHResult:
         self.q_df = q_df
         self.q_pvalue = q_pvalue
         self.i2 = i2
+        self.h2 = h2
+        self.cmh = cmh
+        self.cmh_pvalue = cmh_pvalue
+        self.tarone = tarone
+        self.tarone_df = tarone_df
+        self.tarone_pvalue = tarone_pvalue
         self.k = k
         self.measure = measure
         self.conf_level = conf_level
 
     def __repr__(self) -> str:
+        def fmt_p(p: float) -> str:
+            return "< 0.0001" if p < 0.0001 else f"{p:.4f}"
+
         pct = int(self.conf_level * 100)
-        p_str = "< 0.0001" if self.p_value < 0.0001 else f"{self.p_value:.4f}"
-        q_p_str = "< 0.0001" if self.q_pvalue < 0.0001 else f"{self.q_pvalue:.4f}"
-        return (
-            f"MetaMHResult(measure={self.measure!r}, k={self.k})\n"
+        lines = [
+            f"MetaMHResult(measure={self.measure!r}, k={self.k})",
             f"  MH estimate = {self.estimate:.4f}  "
-            f"{pct}% CI [{self.ci_low:.4f}, {self.ci_high:.4f}]\n"
-            f"  z = {self.z:.4f}  p = {p_str}\n"
-            f"  Q({self.q_df}) = {self.q:.4f}  p(Q) = {q_p_str}  I² = {self.i2:.1f}%"
-        )
+            f"{pct}% CI [{self.ci_low:.4f}, {self.ci_high:.4f}]",
+            f"  z = {self.z:.4f}  p = {fmt_p(self.p_value)}",
+            f"  Q({self.q_df}) = {self.q:.4f}  p(Q) = {fmt_p(self.q_pvalue)}  "
+            f"I² = {self.i2:.1f}%  H² = {self.h2:.4f}",
+        ]
+        if self.measure == "OR":
+            lines.append(f"  CMH = {self.cmh:.4f}  p = {fmt_p(self.cmh_pvalue)}")
+            lines.append(
+                f"  Tarone({self.tarone_df}) = {self.tarone:.4f}  p = {fmt_p(self.tarone_pvalue)}"
+            )
+        return "\n".join(lines)
 
 
 def meta_mh(
@@ -6493,6 +6529,8 @@ def meta_mh(
     di: str,
     measure: str = "OR",
     cc: float | None = 0.5,
+    drop00: bool = True,
+    correct: bool = True,
     conf_level: float = 0.95,
     labels: str | list[str] | None = None,
 ) -> MetaMHResult:
@@ -6500,12 +6538,19 @@ def meta_mh(
 
     The MH estimator is more stable than inverse-variance pooling for sparse data and rare events.
     It pools the raw cell counts directly, without first computing per-study log-odds ratios or
-    risk ratios.
+    risk ratios, so it needs no continuity correction. This follows metafor's `rma.mh()`: the
+    variance is Robins, Breslow and Greenland's for OR, Greenland and Robins's for RR, and Sato,
+    Greenland and Robins's for RD. For OR, the result also has the Cochran-Mantel-Haenszel test and
+    Tarone's test for heterogeneity.
+
+    The per-study estimates are used only for Cochran's Q (and I², H²), which is taken around the
+    MH estimate.
 
     Parameters
     ----------
-    data : DataFrame
-        Study-level data with one row per study.
+    data : DataFrame-like
+        Study-level data with one row per study. Accepts pandas, polars, PyArrow, or any
+        Narwhals-compatible frame.
     ai : str
         Column name for events in the treatment group.
     bi : str
@@ -6517,8 +6562,16 @@ def meta_mh(
     measure : str
         Effect-size measure: `'OR'` (default), `'RR'`, or `'RD'`.
     cc : float or None
-        Continuity correction added to all cells of any study with a zero cell. Default 0.5.
-        Set to `None` to disable.
+        Continuity correction added to all four cells of a study with a zero cell, for the
+        per-study estimates behind Q only (metafor's `add=1/2, to="only0"`). The MH estimate
+        always uses the raw counts. Default 0.5. With `None`, studies with a zero cell have no
+        per-study estimate and drop out of Q.
+    drop00 : bool
+        Leave studies with no events (or only events) in both groups out of Q. Default `True`,
+        as in metafor. They still count in the MH estimate, to which they add nothing for OR and
+        RR.
+    correct : bool
+        Apply the continuity correction of 1/2 in the CMH test. Default `True`.
     conf_level : float
         Confidence level. Default 0.95.
     labels : str or list of str, optional
@@ -6543,114 +6596,143 @@ def meta_mh(
     gd.meta_mh(bcg, ai="tpos", bi="tneg", ci="cpos", di="cneg", measure="OR")
     ```
     """
-    df = data
-    ai_arr = np.asarray(df[ai], dtype=np.float64).copy()
-    bi_arr = np.asarray(df[bi], dtype=np.float64).copy()
-    ci_arr = np.asarray(df[ci], dtype=np.float64).copy()
-    di_arr = np.asarray(df[di], dtype=np.float64).copy()
-    k = len(ai_arr)
-
-    if cc is not None:
-        zero_mask = (ai_arr == 0) | (bi_arr == 0) | (ci_arr == 0) | (di_arr == 0)
-        if zero_mask.any():
-            ai_arr[zero_mask] += cc
-            bi_arr[zero_mask] += cc
-            ci_arr[zero_mask] += cc
-            di_arr[zero_mask] += cc
-
-    n1i = ai_arr + bi_arr
-    n2i = ci_arr + di_arr
-    Ni = n1i + n2i
-
     measure = measure.upper()
     if measure not in {"OR", "RR", "RD"}:
         raise ValueError(f"measure must be 'OR', 'RR', or 'RD'; got {measure!r}.")
 
+    frame = nw.from_native(data, eager_only=True)
+    a, b, c, d = (np.asarray(frame[col].to_numpy(), dtype=np.float64) for col in (ai, bi, ci, di))
+    k = len(a)
+    n1 = a + b
+    n2 = c + d
+    n = n1 + n2
     z_crit = float(norm.ppf((1.0 + conf_level) / 2.0))
+    nan = float("nan")
+    cmh = cmh_p = tarone = tarone_p = nan
+    tarone_df = 0
 
-    if measure == "OR":
-        R = ai_arr * di_arr / Ni
-        S = bi_arr * ci_arr / Ni
-        R_sum = float(R.sum())
-        S_sum = float(S.sum())
-        or_mh = R_sum / S_sum
-        log_or = float(np.log(or_mh))
-        P = (ai_arr + di_arr) / Ni
-        Q = (bi_arr + ci_arr) / Ni
-        var_log = (
-            float(np.sum(P * R)) / (2.0 * R_sum**2)
-            + float(np.sum(P * S + Q * R)) / (2.0 * R_sum * S_sum)
-            + float(np.sum(Q * S)) / (2.0 * S_sum**2)
-        )
-        se_log = float(np.sqrt(var_log))
-        z_stat = log_or / se_log
-        ci_lo = float(np.exp(log_or - z_crit * se_log))
-        ci_hi = float(np.exp(log_or + z_crit * se_log))
-        estimate = float(or_mh)
-        log_estimate = log_or
-        with np.errstate(divide="ignore"):
-            yi_i = np.log(ai_arr * di_arr / (bi_arr * ci_arr))
-            vi_i = 1.0 / ai_arr + 1.0 / bi_arr + 1.0 / ci_arr + 1.0 / di_arr
-            wi_i = 1.0 / vi_i
+    with np.errstate(divide="ignore", invalid="ignore"):
+        if measure == "OR":
+            r = a * d / n
+            s = b * c / n
+            r_sum, s_sum = float(r.sum()), float(s.sum())
+            if r_sum == 0 or s_sum == 0:
+                beta = se = nan
+            else:
+                beta = float(np.log(r_sum / s_sum))
+                p_i = (a + d) / n
+                q_i = (b + c) / n
+                se = float(
+                    np.sqrt(
+                        0.5
+                        * (
+                            np.sum(p_i * r) / r_sum**2
+                            + np.sum(p_i * s + q_i * r) / (r_sum * s_sum)
+                            + np.sum(q_i * s) / s_sum**2
+                        )
+                    )
+                )
+            # Cochran-Mantel-Haenszel test, from the margins.
+            xt = a + c
+            yt = b + d
+            if xt.sum() > 0 and yt.sum() > 0:
+                dev = abs(float(np.sum(a - n1 / n * xt))) - (0.5 if correct else 0.0)
+                cmh = dev**2 / float(np.sum(n1 / n * (n2 / n) * (xt * (yt / (n - 1)))))
+                cmh_p = float(chi2.sf(cmh, 1))
+            # Tarone's test, from the cell counts expected under the MH odds ratio.
+            if np.isfinite(beta):
+                psi = r_sum / s_sum
+                if psi == 1:
+                    n11 = n1 / n * xt
+                else:
+                    big_a = psi * (n1 + xt) + (n2 - xt)
+                    big_b = np.sqrt(big_a**2 - 4.0 * n1 * xt * psi * (psi - 1.0))
+                    n11 = (big_a - big_b) / (2.0 * (psi - 1.0))
+                pos = (n11 > 0) & (xt > 0) & (yt > 0)
+                e11 = n11[pos]
+                e12 = n1[pos] - e11
+                e21 = xt[pos] - e11
+                e22 = e11 - n1[pos] - xt[pos] + n[pos]
+                v = 1.0 / (1.0 / e11 + 1.0 / e12 + 1.0 / e21 + 1.0 / e22)
+                resid = a[pos] - e11
+                breslow_day = max(0.0, float(np.sum(resid**2 / v)))
+                tarone = max(0.0, breslow_day - float(np.sum(resid)) ** 2 / float(np.sum(v)))
+                tarone_df = int(pos.sum()) - 1
+                if tarone_df > 0:
+                    tarone_p = float(chi2.sf(tarone, tarone_df))
+        elif measure == "RR":
+            r_sum = float(np.sum(a * (n2 / n)))
+            s_sum = float(np.sum(c * (n1 / n)))
+            if a.sum() == 0 or c.sum() == 0:
+                beta = se = nan
+            else:
+                beta = float(np.log(r_sum / s_sum))
+                se = float(
+                    np.sqrt(np.sum(n1 / n * (n2 / n) * (a + c) - a / n * c) / (r_sum * s_sum))
+                )
+        else:  # RD
+            w_sum = float(np.sum(n1 * (n2 / n)))
+            beta = float(np.sum(a * (n2 / n) - c * (n1 / n))) / w_sum
+            se = float(
+                np.sqrt(
+                    (
+                        beta
+                        * float(
+                            np.sum(
+                                c * (n1 / n) ** 2
+                                - a * (n2 / n) ** 2
+                                + n1 / n * (n2 / n) * (n2 - n1) / 2
+                            )
+                        )
+                        + float(np.sum(a * (n2 - c) / n + c * (n1 - a) / n)) / 2
+                    )
+                    / w_sum**2
+                )
+            )
 
-    elif measure == "RR":
-        R = ai_arr * n2i / Ni
-        S = ci_arr * n1i / Ni
-        R_sum = float(R.sum())
-        S_sum = float(S.sum())
-        rr_mh = R_sum / S_sum
-        log_rr = float(np.log(rr_mh))
-        var_log = float(
-            np.sum((n1i * n2i * (ai_arr + ci_arr) - ai_arr * ci_arr * Ni) / Ni**2) / (R_sum * S_sum)
-        )
-        se_log = float(np.sqrt(var_log))
-        z_stat = log_rr / se_log
-        ci_lo = float(np.exp(log_rr - z_crit * se_log))
-        ci_hi = float(np.exp(log_rr + z_crit * se_log))
-        estimate = float(rr_mh)
-        log_estimate = log_rr
-        yi_i = np.log((ai_arr / n1i) / (ci_arr / n2i))
-        vi_i = 1.0 / ai_arr - 1.0 / n1i + 1.0 / ci_arr - 1.0 / n2i
-        wi_i = 1.0 / vi_i
+    z_stat = beta / se if np.isfinite(beta) else nan
+    p_val = float(2.0 * norm.sf(abs(z_stat))) if np.isfinite(z_stat) else nan
+    lo, hi = beta - z_crit * se, beta + z_crit * se
+    if measure == "RD":
+        estimate, ci_lo, ci_hi = beta, lo, hi
+    else:
+        estimate, ci_lo, ci_hi = float(np.exp(beta)), float(np.exp(lo)), float(np.exp(hi))
 
-    else:  # RD
-        W = n1i * n2i / Ni
-        W_sum = float(W.sum())
-        rd_mh = float(np.sum(W * (ai_arr / n1i - ci_arr / n2i)) / W_sum)
-        var_rd = float(
-            np.sum(W**2 * (ai_arr * bi_arr / n1i**3 + ci_arr * di_arr / n2i**3)) / W_sum**2
-        )
-        se_log = float(np.sqrt(var_rd))
-        z_stat = rd_mh / se_log
-        ci_lo = rd_mh - z_crit * se_log
-        ci_hi = rd_mh + z_crit * se_log
-        estimate = rd_mh
-        log_estimate = rd_mh
-        yi_i = ai_arr / n1i - ci_arr / n2i
-        vi_i = ai_arr * bi_arr / n1i**3 + ci_arr * di_arr / n2i**3
-        wi_i = 1.0 / vi_i
-
-    p_val = float(2.0 * norm.sf(abs(z_stat)))
-
-    with np.errstate(invalid="ignore"):
-        mu_iv = float((wi_i * yi_i).sum() / wi_i.sum())
-        q_stat = float((wi_i * (yi_i - mu_iv) ** 2).sum())
-    q_df = k - 1
-    q_pval = float(chi2.sf(q_stat, df=q_df))
-    i2 = max(0.0, 100.0 * (q_stat - q_df) / q_stat) if q_stat > 0 else 0.0
+    # Heterogeneity, from the per-study estimates (escalc's, with `drop00` and Inf/NaN as NA).
+    with np.errstate(divide="ignore", invalid="ignore"):
+        es = effect_size(data, measure=measure, cc=cc, ai=ai, bi=bi, ci=ci, di=di)
+    keep = np.isfinite(es.yi) & np.isfinite(es.vi)
+    if drop00:
+        keep &= ~(((a == 0) & (c == 0)) | ((b == 0) & (d == 0)))
+    yi, vi = es.yi[keep], es.vi[keep]
+    k_yi = len(yi)
+    if k_yi > 1:
+        q_stat = max(0.0, float(np.sum((yi - beta) ** 2 / vi))) if np.isfinite(beta) else nan
+        q_df = k_yi - 1
+        q_pval = float(chi2.sf(q_stat, df=q_df)) if np.isfinite(q_stat) else nan
+        i2 = max(0.0, 100.0 * (q_stat - q_df) / q_stat) if np.isfinite(q_stat) else nan
+        h2 = q_stat / q_df
+    else:
+        q_stat, q_df, q_pval, i2, h2 = 0.0, 0, 1.0, 0.0, 1.0
 
     return MetaMHResult(
         estimate=estimate,
-        log_estimate=log_estimate,
+        log_estimate=beta,
         ci_low=ci_lo,
         ci_high=ci_hi,
-        se_log=se_log,
+        se_log=se,
         z=z_stat,
         p_value=p_val,
         q=q_stat,
         q_df=q_df,
         q_pvalue=q_pval,
         i2=i2,
+        h2=h2,
+        cmh=cmh,
+        cmh_pvalue=cmh_p,
+        tarone=tarone,
+        tarone_df=tarone_df,
+        tarone_pvalue=tarone_p,
         k=k,
         measure=measure,
         conf_level=conf_level,
