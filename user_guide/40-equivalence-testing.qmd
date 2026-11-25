@@ -114,4 +114,4 @@ gd.equiv_test(es6, gd.meta(es6), lower=-0.12, upper=0.12)
 gd.equiv_test(es6, gd.meta(es6, hartung_knapp=True), lower=-0.12, upper=0.12)
 ```
 
-`meta()` ignores `hartung_knapp` for fixed/common-effect models, so FE/CE results always use the normal.
+This applies to fixed/common-effect results too, because `meta()` applies the Hartung-Knapp adjustment to them, as metafor does.
