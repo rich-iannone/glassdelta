@@ -90,33 +90,97 @@ class TestMetaMH:
         assert "MetaMHResult" in r
         assert "OR" in r
 
-    def test_cc_none_with_zero_cell_nonfinite(self) -> None:
-        df = pd.DataFrame(
-            {
-                "tpos": [0, 6],
-                "tneg": [10, 300],
-                "cpos": [5, 29],
-                "cneg": [5, 274],
-            }
-        )
-        result = meta_mh(df, ai="tpos", bi="tneg", ci="cpos", di="cneg", measure="OR", cc=None)
+    def test_estimate_ignores_cc(self) -> None:
+        # The MH estimate pools the raw counts; `cc` only enters the per-study estimates for Q.
+        df = pd.DataFrame({"a": [0, 6, 3], "b": [10, 300, 40], "c": [5, 29, 8], "d": [5, 274, 35]})
+        kw = {"ai": "a", "bi": "b", "ci": "c", "di": "d"}
+        raw = meta_mh(df, **kw, cc=None)
+        corrected = meta_mh(df, **kw, cc=0.5)
 
-        # The MH estimate itself may still be finite, but the heterogeneity Q
-        # stat is non-finite because the per-study log-OR is undefined (log 0).
-        assert not np.isfinite(result.q)
+        assert raw.estimate == corrected.estimate
+        assert raw.se_log == corrected.se_log
+        assert raw.q != corrected.q
 
-    def test_cc_applied_with_zero_cell(self) -> None:
-        df = pd.DataFrame(
-            {
-                "tpos": [0, 6],
-                "tneg": [10, 300],
-                "cpos": [5, 29],
-                "cneg": [5, 274],
-            }
-        )
-        result = meta_mh(df, ai="tpos", bi="tneg", ci="cpos", di="cneg", measure="OR", cc=0.5)
+    def test_estimate_from_raw_counts(self) -> None:
+        df = pd.DataFrame({"a": [0, 6], "b": [10, 300], "c": [5, 29], "d": [5, 274]})
+        res = meta_mh(df, ai="a", bi="b", ci="c", di="d")
+        n = np.array([20.0, 609.0])
+        r = np.array([0 * 5, 6 * 274]) / n
+        s = np.array([10 * 5, 300 * 29]) / n
 
-        assert np.isfinite(result.estimate)
+        assert res.estimate == pytest.approx(r.sum() / s.sum(), rel=1e-12)
+
+    def test_cc_none_drops_zero_cell_studies_from_q(self) -> None:
+        df = pd.DataFrame({"a": [0, 6, 3], "b": [10, 300, 40], "c": [5, 29, 8], "d": [5, 274, 35]})
+        kw = {"ai": "a", "bi": "b", "ci": "c", "di": "d"}
+
+        assert meta_mh(df, **kw, cc=None).q_df == 1
+        assert meta_mh(df, **kw, cc=0.5).q_df == 2
+
+    def test_drop00_leaves_double_zero_studies_out_of_q(self) -> None:
+        df = pd.DataFrame({"a": [0, 6, 3], "b": [10, 300, 40], "c": [0, 29, 8], "d": [12, 274, 35]})
+        kw = {"ai": "a", "bi": "b", "ci": "c", "di": "d"}
+        dropped = meta_mh(df, **kw)
+        kept = meta_mh(df, **kw, drop00=False)
+
+        assert dropped.k == kept.k == 3
+        assert dropped.q_df == 1
+        assert kept.q_df == 2
+        assert dropped.estimate == kept.estimate
+
+    def test_q_is_around_the_mh_estimate(self, bcg: pd.DataFrame) -> None:
+        res = meta_mh(bcg, **self._kw(), measure="OR")
+        es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+        q = float(np.sum((es.yi - res.log_estimate) ** 2 / es.vi))
+
+        assert res.q == pytest.approx(q, rel=1e-12)
+        assert res.h2 == pytest.approx(q / 12, rel=1e-12)
+
+    def test_no_control_events_gives_nan_estimate(self) -> None:
+        df = pd.DataFrame({"a": [3, 1, 4], "b": [47, 49, 46], "c": [0, 0, 0], "d": [50, 50, 50]})
+        kw = {"ai": "a", "bi": "b", "ci": "c", "di": "d"}
+        for measure in ("OR", "RR"):
+            res = meta_mh(df, **kw, measure=measure)
+
+            assert np.isnan(res.estimate)
+            assert np.isnan(res.q)
+
+        assert np.isfinite(meta_mh(df, **kw, measure="RD").estimate)
+
+    def test_cmh_and_tarone_for_or(self, bcg: pd.DataFrame) -> None:
+        res = meta_mh(bcg, **self._kw(), measure="OR")
+
+        assert res.cmh > 0 and 0.0 <= res.cmh_pvalue <= 1.0
+        assert res.tarone > 0 and res.tarone_df == 12
+
+    def test_cmh_continuity_correction(self, bcg: pd.DataFrame) -> None:
+        corrected = meta_mh(bcg, **self._kw(), measure="OR")
+        uncorrected = meta_mh(bcg, **self._kw(), measure="OR", correct=False)
+
+        assert uncorrected.cmh > corrected.cmh
+        assert uncorrected.estimate == corrected.estimate
+
+    @pytest.mark.parametrize("measure", ["RR", "RD"])
+    def test_no_cmh_or_tarone_for_rr_rd(self, bcg: pd.DataFrame, measure: str) -> None:
+        res = meta_mh(bcg, **self._kw(), measure=measure)
+
+        assert np.isnan(res.cmh) and np.isnan(res.tarone)
+        assert "CMH" not in repr(res)
+
+    def test_repr_shows_tests_for_or(self, bcg: pd.DataFrame) -> None:
+        r = repr(meta_mh(bcg, **self._kw(), measure="OR"))
+
+        assert "CMH = " in r
+        assert "Tarone(12) = " in r
+        assert "H² = " in r
+
+    def test_polars_input(self, bcg: pd.DataFrame) -> None:
+        pl = pytest.importorskip("polars")
+        res_pd = meta_mh(bcg, **self._kw(), measure="RR")
+        res_pl = meta_mh(pl.from_pandas(bcg), **self._kw(), measure="RR")
+
+        assert res_pl.estimate == res_pd.estimate
+        assert res_pl.q == res_pd.q
 
     def test_invalid_measure_raises(self, bcg: pd.DataFrame) -> None:
         with pytest.raises(ValueError, match="must be"):
