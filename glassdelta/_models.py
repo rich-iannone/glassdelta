@@ -69,6 +69,8 @@ _F64 = np.float64
 _METHODS_FE: frozenset[str] = frozenset({"FE", "CE"})
 _METHODS_RE: frozenset[str] = frozenset({"DL", "REML", "ML", "PM", "EB", "SJ"})
 _METHODS_ALL: frozenset[str] = _METHODS_FE | _METHODS_RE
+# Predictors of egger_test(), as in metafor's regtest().
+_EGGER_PREDICTORS: tuple[str, ...] = ("sei", "vi", "ni", "ninv", "sqrtni", "sqrtninv")
 
 
 # ── Core helpers ──────────────────────────────────────────────────────────────
@@ -611,6 +613,45 @@ class MetaResult:
         CumulativeResult
         """
         return cumulative(es, self, order=order)
+
+    def egger_test(
+        self,
+        es: EffectSizeResult,
+        *,
+        model: str = "rma",
+        predictor: str = "sei",
+        ni: Any = None,
+    ) -> Any:
+        """Egger's regression test for funnel-plot asymmetry, with this result's settings.
+
+        Like metafor's `regtest()` on a fitted model, the regression inherits the τ² method,
+        Hartung-Knapp setting and confidence level. See `egger_test()`.
+
+        Parameters
+        ----------
+        es : EffectSizeResult
+            Effect sizes and sampling variances used to fit this result.
+        model : str
+            `"rma"` (default) or `"lm"` (the classic test, which ignores the settings).
+        predictor : str
+            `"sei"` (default), `"vi"`, `"ni"`, `"ninv"`, `"sqrtni"`, or `"sqrtninv"`.
+        ni : array-like, optional
+            Sample sizes for the sample-size predictors. Defaults to `es.ni`.
+
+        Returns
+        -------
+        EggerResult
+        """
+        _check_es_matches(es, self, "egger_test")
+        return egger_test(
+            es,
+            model=model,
+            predictor=predictor,
+            ni=ni,
+            method=self.method,
+            hartung_knapp=self.hartung_knapp,
+            conf_level=self.conf_level,
+        )
 
     def trimfill(
         self,
@@ -1196,15 +1237,16 @@ def meta(
 class EggerResult:
     """Result of Egger's regression test for funnel-plot asymmetry.
 
-    The test regresses the observed effects on their standard errors,
-    `y_i = b_0 + b_1 se_i`, and tests H₀: b₁ = 0. The coefficient b₁ is the asymmetry (bias)
-    term; it equals the intercept of Egger's original regression of `y_i / se_i` on `1 / se_i`.
-    The coefficient b₀ is the *limit estimate*, the expected effect as `se_i → 0`.
+    The test regresses the observed effects on a measure of precision, by default their standard
+    errors, `y_i = b_0 + b_1 se_i`, and tests H₀: b₁ = 0. The coefficient b₁ is the asymmetry
+    (bias) term; for the standard error it equals the intercept of Egger's original regression of
+    `y_i / se_i` on `1 / se_i`. The coefficient b₀ is the *limit estimate*, the expected effect
+    as `se_i → 0`.
 
     Attributes
     ----------
     bias : float
-        Asymmetry coefficient b₁ (coefficient on the standard error).
+        Asymmetry coefficient b₁ (coefficient on the predictor).
     se : float
         Standard error of `bias`.
     stat : float
@@ -1215,11 +1257,15 @@ class EggerResult:
     df : int or None
         Degrees of freedom (k - 2) for t-based tests; `None` for z-based tests.
     limit_estimate : float
-        Limit estimate b₀ (the effect as `se_i → 0`).
+        Limit estimate b₀ (the effect as `se_i → 0`). `nan` for the predictors `"ni"` and
+        `"sqrtni"`, which grow rather than vanish as precision increases (metafor reports none).
     limit_ci_low, limit_ci_high : float
-        Confidence interval for the limit estimate.
+        Confidence interval for the limit estimate (`nan` when it is).
     model : str
         `"rma"` (mixed-effects meta-regression) or `"lm"` (classic Egger regression).
+    predictor : str
+        Predictor in the regression: `"sei"`, `"vi"`, `"ni"`, `"ninv"`, `"sqrtni"`, or
+        `"sqrtninv"`.
     method : str
         τ² estimator for `model="rma"` (`"FE"` when τ² is fixed at 0); `"lm"` for the classic test.
     tau2 : float
@@ -1246,6 +1292,7 @@ class EggerResult:
         tau2: float,
         conf_level: float,
         k: int,
+        predictor: str = "sei",
     ) -> None:
         self.bias = bias
         self.se = se
@@ -1260,6 +1307,7 @@ class EggerResult:
         self.tau2 = tau2
         self.conf_level = conf_level
         self.k = k
+        self.predictor = predictor
 
     @property
     def stat_label(self) -> str:
@@ -1268,7 +1316,8 @@ class EggerResult:
 
     def __repr__(self) -> str:
         return (
-            f"EggerResult(model={self.model!r}, k={self.k}, bias={self.bias:.4f}, "
+            f"EggerResult(model={self.model!r}, predictor={self.predictor!r}, k={self.k}, "
+            f"bias={self.bias:.4f}, "
             f"se={self.se:.4f}, {self.stat_label}={self.stat:.4f}, p={self.pval:.4f}, "
             f"limit_estimate={self.limit_estimate:.4f})"
         )
@@ -1278,6 +1327,8 @@ def egger_test(
     es: EffectSizeResult,
     *,
     model: str = "rma",
+    predictor: str = "sei",
+    ni: Any = None,
     method: str = "REML",
     hartung_knapp: bool = False,
     conf_level: float = 0.95,
@@ -1294,6 +1345,11 @@ def egger_test(
     which may indicate publication bias or other small-study effects. The intercept b₀ is the
     limit estimate: the expected effect for a hypothetical study with `se_i → 0`. Requires k ≥ 3.
 
+    `predictor` replaces `se_i` with another measure of precision, as in metafor's `regtest()`:
+    the sampling variance `"vi"`, or, from the sample sizes `n_i`, `"ni"`, `"ninv"` (1/n),
+    `"sqrtni"` (√n) or `"sqrtninv"` (1/√n). The limit estimate is reported for the predictors
+    that go to 0 as precision grows (`"sei"`, `"vi"`, `"ninv"`, `"sqrtninv"`).
+
     Two variants are available, matching `regtest()` in metafor (Viechtbauer, 2010):
 
     * `model="rma"` (default) fits a mixed-effects meta-regression with weights
@@ -1309,6 +1365,11 @@ def egger_test(
         Effect sizes and sampling variances from `effect_size()`.
     model : str
         `"rma"` (default) or `"lm"`. See above.
+    predictor : str
+        `"sei"` (default), `"vi"`, `"ni"`, `"ninv"`, `"sqrtni"`, or `"sqrtninv"`. See above.
+    ni : array-like, optional
+        Sample sizes for the sample-size predictors. Defaults to `es.ni`, which `effect_size()`
+        fills in for every measure but `"MN"`.
     method : str
         τ² estimator for `model="rma"`: `"REML"` (default), `"ML"`, `"DL"`, `"PM"`, `"EB"`,
         `"SJ"`, or `"FE"` / `"CE"` (τ² = 0). Ignored when `model="lm"`.
@@ -1355,10 +1416,34 @@ def egger_test(
         raise ValueError(
             f"Unsupported method {method!r} for egger_test(); use one of {sorted(_METHODS_ALL)}."
         )
+    if predictor not in _EGGER_PREDICTORS:
+        raise ValueError(
+            f"`predictor` must be one of {list(_EGGER_PREDICTORS)}; got {predictor!r}."
+        )
 
     yi = es.yi
     vi = es.vi
-    X = np.column_stack([np.ones(k), np.sqrt(vi)])
+    if predictor == "sei":
+        x = np.sqrt(vi)
+    elif predictor == "vi":
+        x = vi
+    else:
+        n = es.ni if ni is None else np.asarray(ni, dtype=np.float64)
+        if n is None:
+            raise ValueError(
+                f"predictor={predictor!r} needs sample sizes: pass `ni`, or compute `es` with "
+                "effect_size()."
+            )
+        if n.shape != (k,):
+            raise ValueError(f"`ni` must have one value per study ({k}); got shape {n.shape}.")
+        x = {"ni": n, "ninv": 1.0 / n, "sqrtni": np.sqrt(n), "sqrtninv": 1.0 / np.sqrt(n)}[
+            predictor
+        ]
+    X = np.column_stack([np.ones(k), x])
+    if np.linalg.matrix_rank(X) < 2:
+        raise ValueError(
+            f"The predictor {predictor!r} is constant across studies, so the test is undefined."
+        )
     df_resid = k - 2
     alpha = 1.0 - conf_level
 
@@ -1391,7 +1476,12 @@ def egger_test(
         pval = float(2.0 * t_dist.sf(abs(stat), df=df))
         crit = float(t_dist.ppf(1.0 - alpha / 2.0, df=df))
 
-    limit = float(beta[0])
+    if predictor in ("ni", "sqrtni"):  # no limit as precision grows
+        limit = limit_lo = limit_hi = float("nan")
+    else:
+        limit = float(beta[0])
+        limit_lo = limit - crit * float(se_all[0])
+        limit_hi = limit + crit * float(se_all[0])
     return EggerResult(
         bias=bias,
         se=se_bias,
@@ -1399,13 +1489,14 @@ def egger_test(
         pval=pval,
         df=df,
         limit_estimate=limit,
-        limit_ci_low=limit - crit * float(se_all[0]),
-        limit_ci_high=limit + crit * float(se_all[0]),
+        limit_ci_low=limit_lo,
+        limit_ci_high=limit_hi,
         model=model,
         method=method_used,
         tau2=tau2,
         conf_level=conf_level,
         k=k,
+        predictor=predictor,
     )
 
 
