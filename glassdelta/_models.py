@@ -12,6 +12,7 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.optimize import brentq, minimize_scalar
 from scipy.stats import chi2, norm, rankdata
+from scipy.stats import f as f_dist
 from scipy.stats import kendalltau as _kendalltau
 from scipy.stats import t as t_dist
 
@@ -1768,8 +1769,9 @@ def loo(
 class SubgroupResult:
     """Results of a subgroup analysis.
 
-    Each subgroup is pooled independently using the same settings as the original model.
-    Between-group heterogeneity is tested with Cochran's Q_between statistic.
+    Each subgroup is pooled independently using the same settings as the original model, with its
+    own τ². Subgroup differences are tested with Q_between, a Wald-type test of the subgroup
+    estimates.
 
     Attributes
     ----------
@@ -1778,11 +1780,13 @@ class SubgroupResult:
     results : dict[str, MetaResult]
         Pooled result for each group, keyed by group label.
     q_between : float
-        Cochran's Q_between = Q_total_FE − Σ Q_within_g_FE.
+        Test of subgroup differences, Σ w_g (μ̂_g − μ̄)², with μ̂_g the subgroup estimates,
+        w_g = 1/SE_g² and μ̄ their weighted mean. For fixed effects without the Hartung-Knapp
+        adjustment, this is Cochran's Q_total − Σ Q_within. NaN if a subgroup's SE is 0.
     q_between_df : int
         Degrees of freedom for Q_between (number of groups − 1).
     q_between_pvalue : float
-        Two-sided p-value for Q_between under χ²(q_between_df).
+        p-value of Q_between under χ²(q_between_df).
     original : MetaResult
         The pooled result for the full dataset (all k studies).
     k : int
@@ -1928,14 +1932,18 @@ def subgroup(
     """Run a subgroup analysis.
 
     Pools effect sizes independently within each group using the same method, conf_level,
-    hartung_knapp and pi_type settings as `result`. Between-group heterogeneity is tested with
-    Q_between = Q_total_FE − Σ Q_within_g_FE, which follows χ²(G − 1) under homogeneity. Requires at
-    least 2 groups and at least 2 studies per group.
+    hartung_knapp and pi_type settings as `result`, so each subgroup has its own τ². Subgroup
+    differences are tested with Q_between = Σ w_g (μ̂_g − μ̄)², with w_g = 1/SE_g² from the subgroup
+    fits, which follows χ²(G − 1) when the subgroups share one true effect. This is the default
+    test of R's meta package (`tau.common = FALSE`), and metafor's for subgroups with separate τ²:
+    a fixed-effects meta-regression of the subgroup estimates on the subgroup. With fixed effects,
+    it is Cochran's Q_total − Σ Q_within. Requires at least 2 groups and at least 2 studies per
+    group.
 
     Parameters
     ----------
     es : EffectSizeResult
-        Effect sizes and sampling variances from `effect_size()`.
+        Effect sizes and sampling variances from `effect_size()`, the ones `result` was fitted to.
     result : MetaResult
         Original pooled result from `meta()`. Provides the method, conf_level, hartung_knapp and
         pi_type settings.
@@ -1967,6 +1975,7 @@ def subgroup(
     gd.subgroup(es, m, bcg["latitude"])
     ```
     """
+    _check_es_matches(es, result, "subgroup")
     yi = es.yi
     vi = es.vi
     k = es.k
@@ -1989,9 +1998,6 @@ def subgroup(
     default_labels = [f"Study {i + 1}" for i in range(k)]
     all_labels = es.labels if es.labels is not None else default_labels
 
-    # FE Q within each group (for Q_between computation)
-    q_within_total = 0.0
-
     results: dict[str, MetaResult] = {}
     for g in group_names:
         mask = np.array([gl == g for gl in group_list])
@@ -2003,11 +2009,6 @@ def subgroup(
         vi_g = vi[mask]
         labels_g = [all_labels[i] for i in range(k) if group_list[i] == g]
         es_g = EffectSizeResult(yi=yi_g, vi=vi_g, measure=es.measure, labels=labels_g)
-        # FE Q within group (always, for Q_between computation)
-        wi_fe_g = 1.0 / vi_g
-        _, _, q_g = _pool(yi_g, wi_fe_g)
-        q_within_total += q_g
-        # Group pooled estimate with original settings
         results[g] = meta(
             es_g,
             method=result.method,
@@ -2016,12 +2017,18 @@ def subgroup(
             pi_type=result.pi_type,
         )
 
-    # Q_between = Q_total_FE - sum(Q_within_g_FE)
-    wi_fe_all = 1.0 / vi
-    _, _, q_total_fe = _pool(yi, wi_fe_all)
-    q_between = float(max(0.0, q_total_fe - q_within_total))
+    # Wald-type test of the subgroup estimates, weighted by 1 / SE². With fixed effects, this is
+    # Q_total − Σ Q_within. A Hartung-Knapp SE of 0 (a group with no residual variation) leaves
+    # it undefined.
+    est_g = np.array([results[g].estimate for g in group_names])
+    se_g = np.array([results[g].se for g in group_names])
     q_between_df = n_groups - 1
-    q_between_pvalue = float(chi2.sf(q_between, df=q_between_df))
+    if np.all(se_g > 0.0):
+        _, _, q_between = _pool(est_g, 1.0 / se_g**2)
+        q_between = float(q_between)
+        q_between_pvalue = float(chi2.sf(q_between, df=q_between_df))
+    else:
+        q_between = q_between_pvalue = float("nan")
 
     return SubgroupResult(
         group_names=group_names,
@@ -2084,11 +2091,6 @@ def _build_design_matrix(moderators: Any, k: int) -> tuple[NDArray[_F64], list[s
     return np.column_stack(cols), names
 
 
-def _tau2_reml_mixed(yi: NDArray[_F64], vi: NDArray[_F64], X: NDArray[_F64]) -> float:
-    """REML τ² for a mixed-effects meta-regression model with design matrix X."""
-    return _tau2_mixed(yi, vi, X, "REML")
-
-
 class MetaRegResult:
     """Results of a meta-regression.
 
@@ -2097,32 +2099,45 @@ class MetaRegResult:
     coef : dict[str, float]
         Regression coefficients, keyed by predictor name (including `"intercept"`).
     se : dict[str, float]
-        Standard errors of the coefficients.
-    tval : dict[str, float]
-        t-statistics for each coefficient.
+        Standard errors of the coefficients (Hartung-Knapp adjusted, if the result is).
+    stat : dict[str, float]
+        Test statistics, coefficient / SE: z-values, or t-values under the Hartung-Knapp
+        adjustment.
     pval : dict[str, float]
-        Two-sided p-values (t-distribution with df = k − p).
+        Two-sided p-values, from the standard normal or, under the Hartung-Knapp adjustment,
+        t(k − p).
     ci_low : dict[str, float]
         Lower confidence-interval bounds for each coefficient.
     ci_high : dict[str, float]
         Upper confidence-interval bounds for each coefficient.
+    df : int or None
+        Degrees of freedom of the t reference distribution, k − p, under the Hartung-Knapp
+        adjustment. `None` for the standard normal.
     tau2 : float
-        Between-study variance estimate for the mixed model (0 for FE).
+        Residual between-study variance (0 for fixed effects).
+    i2 : float
+        Residual I² (%): the share of the residual variability due to τ², 100·τ²/(τ² + ṽ), with
+        ṽ = (k − p)/tr(P) the typical within-study variance. Q_E-based for fixed effects.
+    h2 : float
+        Residual H², τ²/ṽ + 1, or Q_E/(k − p) for fixed effects.
     r2 : float
-        Pseudo-R²: proportion of τ² explained by moderators
-        (max(0, (τ²_null − τ²_model) / τ²_null); 0 when τ²_null = 0).
+        Pseudo-R², the proportion of τ² explained by the moderators: max(0, (τ²₀ − τ²)/τ²₀), with
+        τ²₀ the τ² of the intercept-only model (0 when τ²₀ = 0). For fixed effects, the adjusted R²
+        of the weighted least-squares fit, floored at 0. A proportion, not a percentage.
     q_model : float
-        Omnibus Wald test statistic for all non-intercept coefficients.
+        Omnibus Wald test of all non-intercept coefficients: χ²(q_model_df), or under the
+        Hartung-Knapp adjustment the F statistic, Q_M / q_model_df, on (q_model_df, df) degrees of
+        freedom.
     q_model_df : int
-        Degrees of freedom for Q_model (number of predictors, excluding intercept).
+        Number of moderator coefficients (p − 1).
     q_model_pvalue : float
-        p-value for Q_model under χ²(q_model_df).
+        p-value of the omnibus test.
     q_residual : float
-        Residual heterogeneity Q statistic (k − p df).
+        Residual heterogeneity statistic Q_E, with fixed-effects weights.
     q_residual_df : int
         k − p.
     q_residual_pvalue : float
-        p-value for residual heterogeneity.
+        p-value of Q_E under χ²(k − p).
     k : int
         Number of studies.
     p : int
@@ -2131,6 +2146,8 @@ class MetaRegResult:
         Pooling method used for τ² estimation.
     conf_level : float
         Confidence level.
+    hartung_knapp : bool
+        Whether the Knapp-Hartung adjustment was applied.
     predictor_names : list[str]
         All predictor names, including `"intercept"`.
     """
@@ -2140,11 +2157,14 @@ class MetaRegResult:
         *,
         coef: dict[str, float],
         se: dict[str, float],
-        tval: dict[str, float],
+        stat: dict[str, float],
         pval: dict[str, float],
         ci_low: dict[str, float],
         ci_high: dict[str, float],
+        df: int | None,
         tau2: float,
+        i2: float,
+        h2: float,
         r2: float,
         q_model: float,
         q_model_df: int,
@@ -2156,17 +2176,21 @@ class MetaRegResult:
         p: int,
         method: str,
         conf_level: float,
+        hartung_knapp: bool,
         predictor_names: list[str],
         _X: NDArray[_F64] | None = None,
         _beta: NDArray[_F64] | None = None,
     ) -> None:
         self.coef = coef
         self.se = se
-        self.tval = tval
+        self.stat = stat
         self.pval = pval
         self.ci_low = ci_low
         self.ci_high = ci_high
+        self.df = df
         self.tau2 = tau2
+        self.i2 = i2
+        self.h2 = h2
         self.r2 = r2
         self.q_model = q_model
         self.q_model_df = q_model_df
@@ -2178,9 +2202,16 @@ class MetaRegResult:
         self.p = p
         self.method = method
         self.conf_level = conf_level
+        self.hartung_knapp = hartung_knapp
         self.predictor_names = predictor_names
         self._X = _X
         self._beta = _beta
+
+    def _q_model_label(self) -> str:
+        """The omnibus test as `Q_model(m)`, or as `F(m, k − p)` under Hartung-Knapp."""
+        if self.df is None:
+            return f"Q_model({self.q_model_df})"
+        return f"F({self.q_model_df}, {self.df})"
 
     def plot(
         self,
@@ -2311,16 +2342,17 @@ class MetaRegResult:
         level_pct = int(self.conf_level * 100)
         lines = [
             f"MetaRegResult(method={self.method!r}, k={self.k}, p={self.p}, "
-            f"{level_pct}% CI,  τ²={self.tau2:.4f},  R²={self.r2:.1%})",
+            f"{level_pct}% CI,  τ²={self.tau2:.4f},  I²={self.i2:.1f}%,  R²={self.r2:.1%})",
         ]
+        stat_name = "z" if self.df is None else "t"
         for name in self.predictor_names:
             lines.append(
                 f"  {name:<28s}  coef={self.coef[name]:+.4f}  "
                 f"SE={self.se[name]:.4f}  "
-                f"t={self.tval[name]:+.3f}  p={self.pval[name]:.4f}"
+                f"{stat_name}={self.stat[name]:+.3f}  p={self.pval[name]:.4f}"
             )
         lines.append(
-            f"  Q_model({self.q_model_df}) = {self.q_model:.3f}, "
+            f"  {self._q_model_label()} = {self.q_model:.3f}, "
             f"p = {self.q_model_pvalue:.4f};  "
             f"Q_res({self.q_residual_df}) = {self.q_residual:.3f}, "
             f"p = {self.q_residual_pvalue:.4f}"
@@ -2335,16 +2367,21 @@ def metareg(
 ) -> MetaRegResult:
     """Fit a mixed-effects meta-regression.
 
-    Regresses the effect sizes on one or more moderators using weighted least squares with τ²
-    re-estimated via REML (or set to 0 for fixed effects). Requires k > p (more studies than
+    Regresses the effect sizes on one or more moderators by weighted least squares, as metafor's
+    `rma(mods = )` does. The residual τ² is estimated with the same method as `result` (and is 0
+    for fixed effects). The coefficients get z-tests and the moderators a χ² omnibus test, unless
+    `result` uses the Hartung-Knapp adjustment: then the covariance matrix is scaled by the
+    weighted residual sum of squares over k − p (Knapp & Hartung, 2003), the coefficients get
+    t(k − p) tests and the omnibus test is an F-test. Requires k > p (more studies than
     parameters).
 
     Parameters
     ----------
     es : EffectSizeResult
-        Effect sizes and sampling variances from `effect_size()`.
+        Effect sizes and sampling variances from `effect_size()`, the ones `result` was fitted to.
     result : MetaResult
-        Original pooled result; provides method and conf_level settings.
+        Original pooled result. Provides the method, conf_level and hartung_knapp settings, and
+        the τ² of the intercept-only model for R².
     moderators : dict[str, array-like] or DataFrame
         Moderator variables. Dict keys or DataFrame column names become predictor names. Numeric
         arrays are used as-is; string/categorical arrays are dummy-coded with the first category as
@@ -2374,6 +2411,7 @@ def metareg(
     gd.metareg(es, m, {"ablat": bcg["ablat"]})
     ```
     """
+    _check_es_matches(es, result, "metareg")
     yi = es.yi
     vi = es.vi
     k = es.k
@@ -2383,84 +2421,103 @@ def metareg(
 
     if k <= p:
         raise ValueError(f"metareg requires k > p (k={k} studies, p={p} parameters).")
+    df_res = k - p
 
-    # Estimate τ² for the mixed model
-    if result.method in _METHODS_FE:
-        tau2 = 0.0
-    else:
-        tau2 = _tau2_reml_mixed(yi, vi, X)
+    # Residual heterogeneity: Q_E with the fixed-effects weights, and the typical within-study
+    # variance (k − p) / tr(P) for I² and H², as in metafor.
+    wi_fe = 1.0 / vi
+    _, cov_fe, resid_fe = _wls_fit(yi, X, wi_fe)
+    q_residual = float(np.sum(wi_fe * resid_fe**2))
+    q_residual_pvalue = float(chi2.sf(q_residual, df=df_res))
+    tr_p = float(wi_fe.sum() - np.trace(cov_fe @ ((X.T * wi_fe**2) @ X)))
+    vt = df_res / tr_p
 
-    # WLS fit
+    fe = result.method in _METHODS_FE
+    tau2 = 0.0 if fe else _tau2_mixed(yi, vi, X, result.method)
     wi = 1.0 / (vi + tau2)
-    XtW = X.T * wi
-    XtWX = XtW @ X
-    XtWy = XtW @ yi
-    beta = np.linalg.solve(XtWX, XtWy)
-    cov_beta = np.linalg.inv(XtWX)
+    beta, cov_beta, resid = _wls_fit(yi, X, wi)
 
-    # Degrees of freedom for t-tests
-    df_t = k - p
+    hk = result.hartung_knapp
+    if hk:
+        # Knapp & Hartung (2003): scale by the weighted residual sum of squares over k − p, which
+        # metafor sets to 0 when it is ≤ machine epsilon.
+        rss = float(np.sum(wi * resid**2))
+        cov_beta = cov_beta * (rss / df_res if rss > np.finfo(float).eps else 0.0)
+        df: int | None = df_res
+    else:
+        df = None
+
     alpha = 1.0 - result.conf_level
-    t_crit = float(t_dist.ppf(1.0 - alpha / 2.0, df=df_t))
+    if df is None:
+        crit = float(norm.ppf(1.0 - alpha / 2.0))
+    else:
+        crit = float(t_dist.ppf(1.0 - alpha / 2.0, df=df))
 
-    coef: dict[str, float] = {}
-    se: dict[str, float] = {}
-    tval: dict[str, float] = {}
-    pval: dict[str, float] = {}
-    ci_low_d: dict[str, float] = {}
-    ci_high_d: dict[str, float] = {}
+    se_arr = np.sqrt(np.diag(cov_beta))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        stat_arr = beta / se_arr
+    if df is None:
+        pval_arr = 2.0 * norm.sf(np.abs(stat_arr))
+    else:
+        pval_arr = 2.0 * t_dist.sf(np.abs(stat_arr), df=df)
 
-    for j, name in enumerate(names):
-        b = float(beta[j])
-        s = float(np.sqrt(cov_beta[j, j]))
-        tv = b / s
-        coef[name] = b
-        se[name] = s
-        tval[name] = tv
-        pval[name] = float(2.0 * t_dist.sf(abs(tv), df=df_t))
-        ci_low_d[name] = b - t_crit * s
-        ci_high_d[name] = b + t_crit * s
+    coef = {n: float(beta[j]) for j, n in enumerate(names)}
+    se = {n: float(se_arr[j]) for j, n in enumerate(names)}
+    stat = {n: float(stat_arr[j]) for j, n in enumerate(names)}
+    pval = {n: float(pval_arr[j]) for j, n in enumerate(names)}
+    ci_low_d = {n: float(beta[j] - crit * se_arr[j]) for j, n in enumerate(names)}
+    ci_high_d = {n: float(beta[j] + crit * se_arr[j]) for j, n in enumerate(names)}
 
-    # Q_model: omnibus Wald test for non-intercept coefficients
-    beta_mods = beta[1:]
-    cov_mods = cov_beta[1:, 1:]
+    # Omnibus Wald test of the moderators: χ²(m), or F(m, k − p) = Q_M / m under Hartung-Knapp.
     q_model_df = p - 1
-    if q_model_df > 0:
-        q_model = float(beta_mods @ np.linalg.solve(cov_mods, beta_mods))
-        q_model_pvalue = float(chi2.sf(q_model, df=q_model_df))
-    else:  # pragma: no cover
-        q_model = 0.0
-        q_model_pvalue = 1.0
+    if q_model_df == 0:  # pragma: no cover
+        q_model, q_model_pvalue = 0.0, 1.0
+    elif hk and not np.all(se_arr[1:] > 0.0):
+        q_model, q_model_pvalue = float("nan"), float("nan")
+    else:
+        beta_mods = beta[1:]
+        q_model = float(beta_mods @ np.linalg.solve(cov_beta[1:, 1:], beta_mods))
+        if df is None:
+            q_model_pvalue = float(chi2.sf(q_model, df=q_model_df))
+        else:
+            q_model /= q_model_df
+            q_model_pvalue = float(f_dist.sf(q_model, q_model_df, df))
 
-    # Q_residual: residual heterogeneity
-    residuals = yi - X @ beta
-    q_residual = float(np.sum(wi * residuals**2))
-    q_residual_df = k - p
-    q_residual_pvalue = float(chi2.sf(q_residual, df=q_residual_df))
-
-    # Pseudo-R²: proportion of τ²_null explained
-    tau2_null = result.tau2
-    r2 = max(0.0, (tau2_null - tau2) / tau2_null) if tau2_null > 0.0 else 0.0
+    # I², H² and R², as in metafor. R² is the proportional reduction in τ² from the
+    # intercept-only model with the same estimator (`result.tau2`); for fixed effects, it is the
+    # adjusted R² of the weighted least-squares fit, 1 − (Q_E / (k − p)) / (Q / (k − 1)).
+    if fe:
+        i2 = max(0.0, 100.0 * (q_residual - df_res) / q_residual) if q_residual > 0.0 else 0.0
+        h2 = q_residual / df_res
+        r2 = max(0.0, 1.0 - (q_residual / df_res) / (result.q / (k - 1))) if result.q > 0 else 0.0
+    else:
+        i2 = 100.0 * tau2 / (vt + tau2)
+        h2 = tau2 / vt + 1.0
+        r2 = max(0.0, (result.tau2 - tau2) / result.tau2) if result.tau2 > 0.0 else 0.0
 
     return MetaRegResult(
         coef=coef,
         se=se,
-        tval=tval,
+        stat=stat,
         pval=pval,
         ci_low=ci_low_d,
         ci_high=ci_high_d,
+        df=df,
         tau2=tau2,
+        i2=i2,
+        h2=h2,
         r2=r2,
         q_model=q_model,
         q_model_df=q_model_df,
         q_model_pvalue=q_model_pvalue,
         q_residual=q_residual,
-        q_residual_df=q_residual_df,
+        q_residual_df=df_res,
         q_residual_pvalue=q_residual_pvalue,
         k=k,
         p=p,
         method=result.method,
         conf_level=result.conf_level,
+        hartung_knapp=hk,
         predictor_names=names,
         _X=X,
         _beta=beta,
