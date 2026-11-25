@@ -67,6 +67,32 @@ for (d in names(datasets)) {
   add(paste("egger_lm", d, sep = "|"),
       stat = rl$zval, pval = rl$pval, limit = rl$est, lo = rl$ci.lb, hi = rl$ci.ub)
 
+  # Other predictors. The sample sizes are the `ni` attribute that escalc() attaches (none for
+  # `sel`, so its sample-size predictors error). Fits: the classic lm test, three τ² methods, and
+  # REML with the Knapp-Hartung adjustment.
+  for (pred in c("vi", "ni", "ninv", "sqrtni", "sqrtninv")) {
+    for (fit in c("lm", "REML", "FE", "DL", "REML-knha")) {
+      case <- paste("egger_pred", d, pred, fit, sep = "|")
+      meth <- sub("-knha", "", fit)
+      res <- rma(yi, vi, data = dat, method = if (fit == "lm") "REML" else meth,
+                 test = if (grepl("knha", fit)) "knha" else "z", control = TIGHT)
+      rt <- tryCatch(regtest(res, model = if (fit == "lm") "lm" else "rma", predictor = pred),
+                     error = function(e) NULL)
+      if (is.null(rt)) {
+        add(case, error = TRUE)
+        next
+      }
+      if (fit == "lm") {
+        cf <- coef(summary(rt$fit))
+        add(case, stat = rt$zval, pval = rt$pval, bias = cf[2, 1], se = cf[2, 2], tau2 = 0)
+      } else {
+        add(case, stat = rt$zval, pval = rt$pval, bias = rt$fit$beta[2], se = rt$fit$se[2],
+            tau2 = rt$fit$tau2)
+      }
+      if (!is.null(rt$est)) add(case, limit = rt$est, lo = rt$ci.lb, hi = rt$ci.ub)
+    }
+  }
+
   for (meth in c("REML", "FE", "DL", "ML", "PM", "EB", "SJ")) {
     res <- rma(yi, vi, data = dat, method = meth, control = TIGHT)
 
@@ -745,6 +771,9 @@ add_es <- function(measure, dataset, inputs, metafor_measure = measure) {
   for (col in names(inputs)) out[[col]] <- sprintf("%.17g", inputs[[col]])
   out$yi <- sprintf("%.17g", c(es$yi))
   out$vi <- sprintf("%.17g", c(es$vi))
+  # The sample sizes escalc() attaches as attr(yi, "ni"), which regtest() uses for its
+  # sample-size predictors.
+  out$ni_attr <- sprintf("%.17g", attr(es$yi, "ni"))
   es_rows[[length(es_rows) + 1]] <<- out
 }
 
@@ -803,10 +832,10 @@ add_es("SMCR", "morris", with(morris, data.frame(m1i = m_post, m2i = m_pre, sd1i
 add_es("SMCC", "morris", with(morris, data.frame(m1i = m_post, m2i = m_pre, sd1i = sd_post,
                                                  sd2i = sd_pre, ni, ri)))
 
-input_cols <- unique(unlist(lapply(es_rows, function(r) setdiff(names(r), c("case", "study", "yi", "vi")))))
+input_cols <- unique(unlist(lapply(es_rows, function(r) setdiff(names(r), c("case", "study", "yi", "vi", "ni_attr")))))
 es_out <- do.call(rbind, lapply(es_rows, function(r) {
   for (col in setdiff(input_cols, names(r))) r[[col]] <- ""
-  r[c("case", "study", input_cols, "yi", "vi")]
+  r[c("case", "study", input_cols, "yi", "vi", "ni_attr")]
 }))
 write.csv(es_out, "tests/fixtures/metafor_es.csv", row.names = FALSE)
 cat("Wrote", nrow(es_out), "rows to tests/fixtures/metafor_es.csv\n")
