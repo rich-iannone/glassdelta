@@ -14,7 +14,7 @@ gd.enable_tbl_preview(n_head=8, n_tail=3)
 A subgroup analysis pools effect sizes independently within each level of a
 categorical moderator and tests whether the group-level estimates differ from
 one another. GlassDelta implements this through `subgroup()`, which re-fits the
-model within each group and reports the between-group Q test.
+model within each group and reports the test of subgroup differences, Q_between.
 
 ```{python}
 import pandas as pd
@@ -55,8 +55,8 @@ sg = gd.subgroup(es, m, bcg["latitude"])
 sg
 ```
 
-Each row reports the pooled estimate, CI, τ², and I² for that subgroup.
-The last line gives the between-group Q test.
+Each row reports the pooled estimate, CI, τ², and I² for that subgroup. Each
+subgroup has its own τ². The last line gives the test of subgroup differences.
 
 ## The subgroup comparison plot
 
@@ -73,9 +73,21 @@ from the others, drives between-group heterogeneity.
 
 ## The Q_between test
 
-Q_between = Q_total_FE − Σ Q_within_g_FE follows χ²(G − 1) under the null
-hypothesis that all group-level true effects are equal. A small p-value means
-the subgroup moderator explains a meaningful share of the heterogeneity.
+Q_between is a Wald-type test of the subgroup estimates μ̂_g. Each is weighted
+by w_g = 1/SE_g², with the SEs from the subgroup fits, and with μ̄ their weighted
+mean,
+
+```
+Q_between = Σ w_g (μ̂_g − μ̄)²
+```
+
+It follows χ²(G − 1) under the null hypothesis that all group-level true effects
+are equal. A small p-value means the subgroup estimates differ by more than their
+standard errors allow. This is the default test of the R package meta
+(`tau.common = FALSE`), and metafor's for subgroups with separate τ²: a
+fixed-effects meta-regression of the subgroup estimates on the subgroup.
+GlassDelta matches both numerically. With fixed effects it is Cochran's
+Q_total − Σ Q_within, the part of the total Q that lies between the groups.
 
 ```{python}
 print(f"Q_between({sg.q_between_df}) = {sg.q_between:.3f},  p = {sg.q_between_pvalue:.3f}")
@@ -112,13 +124,20 @@ sg.plot(back_transform=False)
 ## Settings inheritance
 
 `subgroup()` inherits method, confidence level, Hartung-Knapp setting and
-prediction-interval type (`pi_type`) from the original `MetaResult`. To run subgroup analysis with different settings,
-fit a new result first.
+prediction-interval type (`pi_type`) from the original `MetaResult`. To run
+subgroup analysis with different settings, fit a new result first.
 
 ```{python}
 m_hk = gd.meta(es, method="REML", hartung_knapp=True)
 sg_hk = m_hk.subgroup(es, bcg["latitude"])
 sg_hk.plot()
+```
+
+Under the Hartung-Knapp adjustment, Q_between uses the adjusted SEs of the
+subgroup estimates, so it is smaller here:
+
+```{python}
+print(f"Q_between({sg_hk.q_between_df}) = {sg_hk.q_between:.3f},  p = {sg_hk.q_between_pvalue:.3f}")
 ```
 
 ## Groups as any sequence
