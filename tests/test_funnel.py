@@ -208,6 +208,97 @@ class TestEggerTest:
         eg = gd.egger_test(_es())
         assert isinstance(eg, gd.EggerResult)
 
+    def test_default_predictor_is_sei(self) -> None:
+        eg = egger_test(_es())
+        assert eg.predictor == "sei"
+        assert "predictor='sei'" in repr(eg)
+
+    @pytest.mark.parametrize(
+        ("predictor", "column"),
+        [
+            ("vi", lambda vi, n: vi),
+            ("ni", lambda vi, n: n),
+            ("ninv", lambda vi, n: 1 / n),
+            ("sqrtni", lambda vi, n: np.sqrt(n)),
+            ("sqrtninv", lambda vi, n: 1 / np.sqrt(n)),
+        ],
+    )
+    def test_predictor_is_the_regression_column(self, predictor: str, column) -> None:
+        # Under FE the slope is the weighted least-squares slope of yi on the predictor.
+        n = _BCG_N1 + _BCG_N2
+        es = EffectSizeResult(yi=BCG_YI.copy(), vi=BCG_VI.copy(), measure="RR", ni=n)
+        X = np.column_stack([np.ones(len(n)), column(BCG_VI, n)])
+        w = 1.0 / BCG_VI
+        beta = np.linalg.solve((X.T * w) @ X, (X.T * w) @ BCG_YI)
+        eg = egger_test(es, predictor=predictor, method="FE")
+        assert eg.predictor == predictor
+        assert eg.bias == pytest.approx(float(beta[1]), rel=1e-8)
+        if predictor in ("ni", "sqrtni"):
+            assert np.isnan(eg.limit_estimate)
+        else:
+            assert eg.limit_estimate == pytest.approx(float(beta[0]), rel=1e-8)
+
+    def test_ni_argument_overrides_es_ni(self) -> None:
+        n = _BCG_N1 + _BCG_N2
+        es = EffectSizeResult(yi=BCG_YI.copy(), vi=BCG_VI.copy(), measure="RR", ni=n)
+        a = egger_test(es, predictor="ninv")
+        b = egger_test(_bcg(), predictor="ninv", ni=list(n))
+        assert a.bias == pytest.approx(b.bias, rel=1e-12)
+        c = egger_test(es, predictor="ninv", ni=n * 2)
+        assert c.bias == pytest.approx(2 * a.bias, rel=1e-8)
+
+    def test_sample_size_predictor_without_ni_raises(self) -> None:
+        with pytest.raises(ValueError, match="sample sizes"):
+            egger_test(_bcg(), predictor="ni")
+
+    def test_ni_wrong_length_raises(self) -> None:
+        with pytest.raises(ValueError, match="one value per study"):
+            egger_test(_bcg(), predictor="ni", ni=[10, 20])
+
+    def test_unknown_predictor_raises(self) -> None:
+        with pytest.raises(ValueError, match="predictor"):
+            egger_test(_es(), predictor="sqrtvi")
+
+    def test_constant_predictor_raises(self) -> None:
+        es = EffectSizeResult(yi=YI.copy(), vi=VI.copy(), measure="SMD", ni=np.full(K, 50.0))
+        with pytest.raises(ValueError, match="constant"):
+            egger_test(es, predictor="ni")
+
+    def test_effect_size_supplies_ni(self) -> None:
+        import pandas as pd
+
+        import glassdelta as gd
+
+        df = pd.DataFrame({"a": _BCG_A, "b": _BCG_N1 - _BCG_A, "c": _BCG_C, "d": _BCG_N2 - _BCG_C})
+        es = gd.effect_size(df, measure="RR", ai="a", bi="b", ci="c", di="d")
+        np.testing.assert_array_equal(es.ni, _BCG_N1 + _BCG_N2)
+        assert egger_test(es, predictor="sqrtninv").predictor == "sqrtninv"
+
+
+class TestEggerTestMethod:
+    @pytest.mark.parametrize("method", ["FE", "DL", "REML"])
+    @pytest.mark.parametrize("hk", [False, True])
+    def test_inherits_settings(self, method: str, hk: bool) -> None:
+        m = meta(_bcg(), method=method, hartung_knapp=hk, conf_level=0.9)
+        eg = m.egger_test(_bcg())
+        ref = egger_test(_bcg(), method=method, hartung_knapp=hk, conf_level=0.9)
+        assert eg.method == ref.method
+        assert eg.conf_level == 0.9
+        assert eg.df == ref.df
+        assert eg.stat == pytest.approx(ref.stat, rel=1e-12)
+        assert eg.limit_ci_low == pytest.approx(ref.limit_ci_low, rel=1e-12)
+
+    def test_lm_and_predictor_pass_through(self) -> None:
+        m = meta(_bcg())
+        assert m.egger_test(_bcg(), model="lm").model == "lm"
+        n = _BCG_N1 + _BCG_N2
+        eg = m.egger_test(_bcg(), predictor="ni", ni=n)
+        assert eg.bias == pytest.approx(egger_test(_bcg(), predictor="ni", ni=n).bias)
+
+    def test_es_mismatch_raises(self) -> None:
+        with pytest.raises(ValueError, match="egger_test"):
+            meta(_bcg()).egger_test(_es())
+
 
 # ── funnel_plot ───────────────────────────────────────────────────────────────
 
