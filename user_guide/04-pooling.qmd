@@ -98,8 +98,8 @@ REML is preferred for inference. DL works as a quick check.
 
 ## Heterogeneity statistics
 
-All heterogeneity statistics are computed from fixed-effects weights, regardless of the pooling
-method. This keeps them comparable across models.
+Cochran's Q always uses fixed-effects weights, whatever the pooling method. I² and H² are defined
+as in metafor: from τ² for random-effects models, and from Q for fixed effects.
 
 ```{python}
 m = gd.meta(es, method="REML")
@@ -113,13 +113,17 @@ print(f"τ²  = {m.tau2:.4f}  (REML)")
 **Cochran's Q** tests the null hypothesis of homogeneity (all true effects equal). A significant p
 means more variability than expected from sampling error alone. **I²** is the proportion of total
 variability due to heterogeneity (0% = no heterogeneity, 100% = all variability is between-study).
-**H²** is Q/(k−1). H² = 1 means no excess heterogeneity.
+For random-effects models it is τ²/(τ² + ṽ), where ṽ = (k−1)Σwᵢ/((Σwᵢ)² − Σwᵢ²) is the "typical"
+within-study variance (Higgins & Thompson, 2002), and H² = τ²/ṽ + 1. Both therefore depend on the
+τ² estimator. For fixed-effects models, I² = max(0, (Q − (k−1))/Q) and H² = Q/(k−1), which can be
+below 1. H² = 1 means no excess heterogeneity.
 
 ## Hartung-Knapp adjustment
 
 The Hartung-Knapp (2001) adjustment improves coverage of the confidence interval for the pooled
-estimate in small-k settings. It scales the standard error by $\sqrt{Q^*/(k-1)}$ and uses a
-$t_{k-1}$ reference distribution instead of the standard normal.
+estimate in small-k settings. It scales the standard error by $\sqrt{Q^*/(k-1)}$, where $Q^*$ is
+the weighted residual sum of squares of the fitted model, and uses a $t_{k-1}$ reference
+distribution instead of the standard normal.
 
 ```{python}
 m_hk = gd.meta(es, method="REML", hartung_knapp=True)
@@ -129,8 +133,17 @@ print(f"With HK:     [{m_hk.ci_low:.4f}, {m_hk.ci_high:.4f}]")
 ```
 
 The HK-adjusted interval is wider, especially when Q\* is large relative to k−1 (highly
-heterogeneous evidence). For k ≥ 20 the adjustment has little effect. It is ignored for
-fixed-effects models.
+heterogeneous evidence). For k ≥ 20 the adjustment has little effect.
+
+As in metafor's `rma(method="FE", test="knha")`, the adjustment also applies to fixed-effects
+models. There $Q^*$ is Cochran's Q, so the standard error grows by $\sqrt{Q/(k-1)}$:
+
+```{python}
+m_fe = gd.meta(es, method="FE")
+m_fe_hk = gd.meta(es, method="FE", hartung_knapp=True)
+print(f"FE:       [{m_fe.ci_low:.4f}, {m_fe.ci_high:.4f}]")
+print(f"FE + HK:  [{m_fe_hk.ci_low:.4f}, {m_fe_hk.ci_high:.4f}]")
+```
 
 ## Confidence level
 
