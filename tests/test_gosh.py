@@ -32,6 +32,17 @@ def _result(es: EffectSizeResult | None = None, method: str = "DL"):
 
 
 class TestGosh:
+    @pytest.mark.parametrize("method", ["FE", "DL", "REML"])
+    def test_i2_as_in_meta(self, method: str) -> None:
+        # Each subset's I² is the one meta() reports for it: τ²-based for random effects.
+        es = _es()
+        gr = gosh(es, _result(es, method))
+        for mask in (3, 7, 21, 63):
+            idx = [i for i in range(len(YI)) if mask & (1 << i)]
+            sub = meta(EffectSizeResult(yi=YI[idx], vi=VI[idx], measure="SMD"), method=method)
+            assert gr.i2s[mask - 1] == pytest.approx(sub.i2, rel=1e-9, abs=1e-9)
+            assert gr.estimates[mask - 1] == pytest.approx(sub.estimate, rel=1e-9)
+
     def test_returns_gosh_result(self) -> None:
         es = _es()
         gr = gosh(es, _result(es))
