@@ -279,8 +279,12 @@ class TestMetaFE:
 
         assert 0.0 <= m.i2 <= 100.0
 
-    def test_h2_geq_one(self) -> None:
-        assert meta(_make_es(), method="FE").h2 >= 1.0
+    def test_h2_is_q_over_df(self) -> None:
+        # metafor: H² = Q / (k − 1) for fixed effects, with no floor at 1.
+        assert meta(_make_es(), method="FE").h2 == pytest.approx(Q_FE / (K - 1), rel=1e-12)
+        homogeneous = meta(_make_es(np.array([0.3, 0.31, 0.29, 0.3, 0.3])), method="FE")
+        assert homogeneous.h2 < 1.0
+        assert homogeneous.i2 == 0.0
 
     def test_weights_sum_to_100(self) -> None:
         m = meta(_make_es(), method="FE")
@@ -364,6 +368,18 @@ class TestMetaRE:
 
         assert m.estimate == pytest.approx(0.5)
         assert m.se == pytest.approx(0.2)
+        assert (m.i2, m.h2) == (0.0, 1.0)
+
+    @pytest.mark.parametrize("method", ["DL", "REML", "PM"])
+    def test_re_i2_h2_from_tau2(self, method: str) -> None:
+        # metafor: I² = τ² / (τ² + ṽ) and H² = τ² / ṽ + 1, with ṽ = (k − 1) Σw / ((Σw)² − Σw²).
+        m = meta(_make_es(), method=method)
+        w = 1.0 / VI
+        vt = (K - 1) * w.sum() / (w.sum() ** 2 - (w**2).sum())
+        assert m.i2 == pytest.approx(100 * m.tau2 / (m.tau2 + vt), rel=1e-12)
+        assert m.h2 == pytest.approx(m.tau2 / vt + 1, rel=1e-12)
+        assert m.i2_ci_low is not None and m.i2_ci_high is not None
+        assert m.i2_ci_low <= m.i2 <= m.i2_ci_high
 
 
 # ── Hartung-Knapp ─────────────────────────────────────────────────────────────
@@ -405,12 +421,27 @@ class TestHartungKnapp:
 
         assert m.hartung_knapp is True
 
-    def test_hk_ignored_for_fe(self) -> None:
-        # hartung_knapp has no effect on FE; CI is still z-based
-        m_fe = meta(_make_es(), method="FE", hartung_knapp=False)
-        m_fe_hk = meta(_make_es(), method="FE", hartung_knapp=True)
+    def test_hk_applies_to_fe(self) -> None:
+        # As metafor's rma(method="FE", test="knha"): SE·sqrt(Q / (k − 1)) and t(k − 1).
+        m_fe = meta(_make_es(), method="FE")
+        m_hk = meta(_make_es(), method="FE", hartung_knapp=True)
+        assert m_hk.estimate == m_fe.estimate
+        assert m_hk.se == pytest.approx(m_fe.se * np.sqrt(Q_FE / (K - 1)), rel=1e-12)
+        half = float(t_dist.ppf(0.975, df=K - 1)) * m_hk.se
+        assert m_hk.ci_high - m_hk.estimate == pytest.approx(half, rel=1e-12)
+        assert m_hk.pval == pytest.approx(2 * t_dist.sf(abs(m_hk.zval), df=K - 1), rel=1e-12)
+        assert m_hk.pred_low is None
 
-        assert m_fe.ci_low == pytest.approx(m_fe_hk.ci_low, rel=1e-10)
+    def test_hk_needs_two_studies(self) -> None:
+        es1 = EffectSizeResult(yi=np.array([0.5]), vi=np.array([0.04]), measure="SMD")
+        with pytest.raises(ValueError, match="Hartung-Knapp adjustment requires k ≥ 2"):
+            meta(es1, method="FE", hartung_knapp=True)
+
+    def test_hk_zero_residuals(self) -> None:
+        # metafor sets the scale to 0 when the weighted residual sum of squares is ~0.
+        m = meta(_make_es(np.full(K, 0.3)), method="FE", hartung_knapp=True)
+        assert m.se == 0.0
+        assert m.ci_low == m.ci_high == pytest.approx(0.3)
 
 
 # ── MetaResult properties ─────────────────────────────────────────────────────
@@ -484,16 +515,16 @@ class TestPredictionInterval:
         assert m.pred_low is None
         assert m.pred_high is None
 
-    def test_k2_pi_is_none(self) -> None:
-        es2 = EffectSizeResult(
-            yi=np.array([0.2, 0.4]),
-            vi=np.array([0.01, 0.02]),
-            measure="SMD",
-        )
-        m = meta(es2, method="REML")
+    def test_k2_has_pi(self) -> None:
+        es2 = EffectSizeResult(yi=np.array([0.2, 0.9]), vi=np.array([0.01, 0.02]), measure="SMD")
+        m = meta(es2, method="DL")
+        riley = meta(es2, method="DL", pi_type="riley")
+        assert m.pred_low is not None and m.pred_high is not None
+        assert riley.pred_low is not None and riley.pred_high is not None
 
-        assert m.pred_low is None
-        assert m.pred_high is None
+        # "riley" uses t(k − 2), with the degrees of freedom floored at 1.
+        pi_se = np.sqrt(m.se**2 + m.tau2)
+        assert riley.pred_high - m.estimate == pytest.approx(t_dist.ppf(0.975, 1) * pi_se)
 
     def test_pi_wider_than_ci(self) -> None:
         m = meta(_make_es(), method="REML")
@@ -510,21 +541,34 @@ class TestPredictionInterval:
         half_hi = m.pred_high - m.estimate
         assert half_lo == pytest.approx(half_hi, rel=1e-10)
 
-    def test_pi_values_match_formula(self) -> None:
-        # Reference: Higgins et al. (2009) — μ ± t_{k-2} * sqrt(τ² + se²)
-        # where se² = 1/sum(wi) is the variance of the pooled mean.
-        m = meta(_make_es(), method="DL")
+    @pytest.mark.parametrize(
+        ("pi_type", "hk", "crit"),
+        [
+            ("default", False, norm.ppf(0.975)),
+            ("default", True, t_dist.ppf(0.975, df=K - 1)),
+            ("riley", False, t_dist.ppf(0.975, df=K - 2)),
+            ("riley", True, t_dist.ppf(0.975, df=K - 2)),
+            ("t", False, t_dist.ppf(0.975, df=K - 1)),
+        ],
+    )
+    def test_pi_values_match_formula(self, pi_type: str, hk: bool, crit: float) -> None:
+        # metafor's predict(): μ ± c · sqrt(SE² + τ²), where SE is the (HK-adjusted) SE of μ.
+        m = meta(_make_es(), method="DL", hartung_knapp=hk, pi_type=pi_type)
         assert m.pred_low is not None and m.pred_high is not None
+        assert m.pi_type == pi_type
 
-        wi = 1.0 / (VI + m.tau2)
-        v_mu = 1.0 / wi.sum()
-        pi_se = float(np.sqrt(m.tau2 + v_mu))
-        t_crit = float(t_dist.ppf(0.975, df=K - 2))
-        expected_lo = m.estimate - t_crit * pi_se
-        expected_hi = m.estimate + t_crit * pi_se
+        pi_se = float(np.sqrt(m.tau2 + m.se**2))
+        assert m.pred_low == pytest.approx(m.estimate - crit * pi_se, rel=1e-10)
+        assert m.pred_high == pytest.approx(m.estimate + crit * pi_se, rel=1e-10)
 
-        assert m.pred_low == pytest.approx(expected_lo, rel=1e-10)
-        assert m.pred_high == pytest.approx(expected_hi, rel=1e-10)
+    def test_simple_pi(self) -> None:
+        m = meta(_make_es(), method="DL", hartung_knapp=True, pi_type="simple")
+        assert m.pred_high is not None
+        assert m.pred_high - m.estimate == pytest.approx(norm.ppf(0.975) * np.sqrt(m.tau2))
+
+    def test_invalid_pi_type(self) -> None:
+        with pytest.raises(ValueError, match="pi_type"):
+            meta(_make_es(), pi_type="higgins")
 
     @pytest.mark.parametrize("method", ["DL", "REML", "ML", "PM", "EB", "SJ"])
     def test_all_re_methods_have_pi(self, method: str) -> None:
