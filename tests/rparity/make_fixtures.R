@@ -610,6 +610,83 @@ for (d in names(gosh_data)) {
 }
 write_fixture("gosh")
 
+# ── Meta-regression: rma(mods = ) ────────────────────────────────────────────
+#
+# Moderators `x` (~ x) and `x2` (~ x + x²), for each τ² estimator, with test = "z" and "knha".
+# Coefficient j (0 is the intercept) has keys b{j}, se{j}, stat{j}, pval{j}, ci_lb{j}, ci_ub{j}.
+# Under knha, QM is the F statistic. R² is in percent.
+
+add("meta", metafor_version = as.character(packageVersion("metafor")))
+
+for (d in setdiff(names(tau2_data), "bimodal")) {  # see the tau2_mods cases
+  dat <- tau2_data[[d]]
+  ctl <- tight_for(dat)
+  for (meth in c("FE", "DL", "REML", "ML", "PM", "SJ")) {
+    for (test in c("z", "knha")) {
+      for (mods in c("x", "x2")) {
+        f <- if (mods == "x") ~ x else ~ x + I(x^2)
+        fit <- suppressWarnings(rma(yi, vi, mods = f, data = dat, method = meth, test = test,
+                                    control = ctl))
+        vals <- list(tau2 = fit$tau2, QM = fit$QM, QMp = fit$QMp, QE = fit$QE, QEp = fit$QEp,
+                     I2 = fit$I2, H2 = fit$H2, R2 = fit$R2)
+        for (j in seq_along(fit$beta)) {
+          vals[[paste0("b", j - 1)]] <- fit$beta[j]
+          vals[[paste0("se", j - 1)]] <- fit$se[j]
+          vals[[paste0("stat", j - 1)]] <- fit$zval[j]
+          vals[[paste0("pval", j - 1)]] <- fit$pval[j]
+          vals[[paste0("ci_lb", j - 1)]] <- fit$ci.lb[j]
+          vals[[paste0("ci_ub", j - 1)]] <- fit$ci.ub[j]
+        }
+        do.call(add, c(list(paste("metareg", d, meth, test, mods, sep = "|")), vals))
+      }
+    }
+  }
+}
+write_fixture("metareg")
+
+# ── Subgroups: test of subgroup differences ──────────────────────────────────
+#
+# metafor has no subgroup function. With a separate τ² in each subgroup, its recommended test of
+# subgroup differences is the Wald-type QM of a fixed-effects meta-regression of the subgroup
+# estimates (with their standard errors, Hartung-Knapp adjusted under knha) on the subgroup. This
+# is also the default of meta's subgroup analysis (tau.common = FALSE), and each RE case is checked
+# against it. `halves` splits at the median of x, and `thirds` by the rank of x (ties in order).
+
+suppressMessages(library(meta))
+add("meta", metafor_version = as.character(packageVersion("metafor")),
+    meta_version = as.character(packageVersion("meta")))
+
+for (d in names(tau2_data)) {
+  dat <- tau2_data[[d]]
+  # A subgroup's τ² can exceed metafor's default upper bound for PM (100) on raw-unit data.
+  ctl <- modifyList(tight_for(dat), list(tau2.max = max(100, 100 * var(dat$yi))))
+  k <- nrow(dat)
+  splits <- list(halves = ifelse(dat$x > median(dat$x), "hi", "lo"))
+  if (k >= 6) splits$thirds <- paste0("t", ceiling(3 * rank(dat$x, ties.method = "first") / k))
+  for (s in names(splits)) {
+    g <- splits[[s]]
+    for (meth in c("FE", "DL", "REML", "PM")) {
+      for (test in c("z", "knha")) {
+        fits <- lapply(split(seq_len(k), g), function(i) {
+          suppressWarnings(rma(yi, vi, data = dat[i, ], method = meth, test = test,
+                               control = ctl))
+        })
+        est <- sapply(fits, function(f) c(f$beta))
+        se <- sapply(fits, function(f) f$se)
+        qb <- rma(est, sei = se, mods = ~ factor(names(est)), method = "FE")
+        if (meth != "FE") {
+          mg <- suppressWarnings(metagen(dat$yi, sqrt(dat$vi), method.tau = meth, common = FALSE,
+                                         method.random.ci = if (test == "knha") "HK" else "classic",
+                                         subgroup = g, control = ctl))
+          stopifnot(isTRUE(all.equal(qb$QM, mg$Q.b.random, tolerance = 1e-4)))
+        }
+        add(paste("subgroup", d, s, meth, test, sep = "|"), QM = qb$QM, QMp = qb$QMp)
+      }
+    }
+  }
+}
+write_fixture("subgroup")
+
 # ── Effect sizes: escalc() ───────────────────────────────────────────────────
 #
 # One row per study, in tests/fixtures/metafor_es.csv: `case` (glassdelta measure|dataset),
