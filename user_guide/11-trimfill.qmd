@@ -46,12 +46,14 @@ m = gd.meta(es, method="REML")
 ## Running trim-and-fill
 
 Pass `trimfill()` the effect sizes and the pooled result. The `side` argument
-tells the algorithm where to look for missing studies. For the BCG data, the
-protective effects cluster on the left side of the null; studies near the null
-(on the right) may be under-published, so `side="right"` is appropriate here.
+tells the algorithm where to look for missing studies. When it is not given,
+`trimfill()` chooses it from the data, as metafor does (see
+[Choosing the side](#choosing-the-side)). For the BCG data, the protective effects
+cluster on the left side of the null, and the small studies show the strongest
+protection, so it looks for missing studies on the right, near the null.
 
 ```{python}
-tf = gd.trimfill(es, m, side="right")
+tf = gd.trimfill(es, m)
 tf
 ```
 
@@ -75,22 +77,32 @@ imputed studies appear on the `side` being examined and pull the adjusted estima
 
 ## Choosing the side
 
-The `side` argument specifies where studies are assumed to be *missing*. For
-most meta-analyses of beneficial interventions, `side="left"` (the default)
-assumes that small studies with null or negative results are unpublished.
-For the BCG data, where all effects are protective (negative log OR), missing
-studies would more likely have weak effects closer to the null (use
-`side="right"`).
+The `side` argument specifies where studies are assumed to be *missing*.
+`side="left"` assumes that small studies with low effects are unpublished,
+`side="right"` that small studies with high effects are.
 
-Egger's test can inform this choice, and it is the rule metafor uses to pick a side
-automatically: a positive `bias` coefficient means small studies report larger effects, so
-studies are presumably missing on the left (use `side="left"`); a negative one suggests they
-are missing on the right (use `side="right"`).
+By default (`side=None`), `trimfill()` uses metafor's rule: it fits the
+Egger-type meta-regression of the effects on their standard errors √vᵢ, with the
+τ² method of the pooled result. A positive slope means the small studies report
+larger effects, so studies are presumably missing on the left; a negative slope
+gives `"right"`. The chosen side is stored as `tf.side`:
 
 ```{python}
-eg = gd.egger_test(es)
+print(f"side = {tf.side!r}")
+```
+
+This slope is the `bias` coefficient of Egger's test, `egger_test()`, fitted with
+the same τ² method:
+
+```{python}
+eg = gd.egger_test(es, method=m.method)
 print(f"Egger's bias = {eg.bias:.3f}  (p = {eg.pval:.3f})")
 ```
+
+The rule only looks at the sign of the slope, not at its significance. When
+there is a substantive reason to expect suppression on one side (for example,
+missing null results for a beneficial intervention), pass `side` explicitly.
+With equal sampling variances the slope is undefined, and `side` must be given.
 
 ## Choosing the estimator
 
@@ -118,7 +130,7 @@ prediction-interval type (`pi_type`) from the `MetaResult`. The adjusted pool is
 
 ```{python}
 m_dl = gd.meta(es, method="DL")
-tf_dl = m_dl.trimfill(es, side="right")
+tf_dl = m_dl.trimfill(es)
 print(f"DL: k0={tf_dl.k0}, adjusted OR={np.exp(tf_dl.adjusted.estimate):.3f}")
 ```
 
@@ -127,7 +139,7 @@ print(f"DL: k0={tf_dl.k0}, adjusted OR={np.exp(tf_dl.adjusted.estimate):.3f}")
 `trimfill()` is also available as a method on `MetaResult`:
 
 ```{python}
-tf2 = m.trimfill(es, side="right")
+tf2 = m.trimfill(es)
 print(f"k0 = {tf2.k0}")
 ```
 
