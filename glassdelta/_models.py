@@ -616,8 +616,9 @@ class MetaResult:
         self,
         es: EffectSizeResult,
         *,
-        side: str = "left",
+        side: str | None = None,
         estimator: str = "L0",
+        maxiter: int = 100,
     ) -> Any:
         """Run trim-and-fill publication-bias correction.
 
@@ -625,16 +626,19 @@ class MetaResult:
         ----------
         es : EffectSizeResult
             Effect sizes and sampling variances used to fit this result.
-        side : str
-            Side on which studies are assumed missing. `"left"` (default) or `"right"`.
+        side : str, optional
+            Side on which studies are assumed missing: `"left"` or `"right"`. By default it is
+            chosen from the sign of the Egger-type slope, as in metafor. See `trimfill()`.
         estimator : str
-            Estimator for k0. Currently only `"L0"` is supported.
+            Estimator for k0: `"L0"` (default), `"R0"`, or `"Q0"`.
+        maxiter : int
+            Maximum number of iterations. Default 100.
 
         Returns
         -------
         TrimFillResult
         """
-        return trimfill(es, self, side=side, estimator=estimator)
+        return trimfill(es, self, side=side, estimator=estimator, maxiter=maxiter)
 
     def baujat(self, es: EffectSizeResult) -> Any:
         """Compute Baujat statistics for a diagnostic scatter plot.
@@ -2869,7 +2873,8 @@ class TrimFillResult:
         Standard error of the k0 estimate (Duval & Tweedie, 2000a). `nan` when the variance
         approximation is negative.
     side : str
-        Side on which studies are assumed missing (`"left"` or `"right"`).
+        Side on which studies are assumed missing (`"left"` or `"right"`), as given or as chosen
+        automatically.
     estimator : str
         k0 estimator used (`"L0"`, `"R0"`, or `"Q0"`).
     adjusted : MetaResult
@@ -2966,11 +2971,24 @@ class TrimFillResult:
         )
 
 
+def _tf_side(yi: NDArray[_F64], vi: NDArray[_F64], method: str) -> str:
+    """metafor's default trim-and-fill side: `"right"` if the slope of yᵢ on √vᵢ is negative."""
+    if np.all(vi == vi[0]):
+        raise ValueError(
+            "trimfill() cannot choose `side` when all sampling variances are equal; "
+            "pass side='left' or side='right'."
+        )
+    X = np.column_stack([np.ones_like(vi), np.sqrt(vi)])
+    tau2 = 0.0 if method in _METHODS_FE else _tau2_mixed(yi, vi, X, method)
+    beta, _, _ = _wls_fit(yi, X, 1.0 / (vi + tau2))
+    return "right" if beta[1] < 0.0 else "left"
+
+
 def trimfill(
     es: EffectSizeResult,
     result: MetaResult,
     *,
-    side: str = "left",
+    side: str | None = None,
     estimator: str = "L0",
     maxiter: int = 100,
 ) -> TrimFillResult:
@@ -2990,10 +3008,13 @@ def trimfill(
     result : MetaResult
         Original pooled result; provides the method, conf_level, hartung_knapp and pi_type
         settings.
-    side : str
-        Side on which studies are assumed missing due to publication bias. `"left"` (default)
-        assumes small studies with null or negative effects are unpublished. `"right"` reverses the
-        direction.
+    side : str, optional
+        Side of the funnel on which studies are assumed missing due to publication bias. `"left"`
+        assumes that small studies with low effects are unpublished; `"right"` assumes the same
+        for high effects. By default the side is chosen as in metafor: from the slope of a
+        meta-regression of the effects on their standard errors √vᵢ (the Egger-type test), fitted
+        with the result's τ² method. A negative slope (small studies with low effects in excess)
+        gives `"right"`, otherwise `"left"`. The chosen side is stored on the result.
     estimator : str
         Estimator for k0: `"L0"` (default), `"R0"`, or `"Q0"` (Duval & Tweedie, 2000a, 2000b).
         Estimates are rounded to the nearest integer and truncated at zero.
@@ -3030,10 +3051,13 @@ def trimfill(
 
     if k < 3:
         raise ValueError("trimfill requires k >= 3 studies.")
-    if side not in ("left", "right"):
-        raise ValueError("`side` must be 'left' or 'right'.")
+    _check_es_matches(es, result, "trimfill")
+    if side is not None and side not in ("left", "right"):
+        raise ValueError("`side` must be 'left', 'right' or None.")
     if estimator not in _TF_ESTIMATORS:
         raise ValueError(f"`estimator` must be one of {list(_TF_ESTIMATORS)}; got {estimator!r}.")
+    if side is None:
+        side = _tf_side(yi_orig, vi_orig, result.method)
 
     def _fit(yi_sub: NDArray[_F64], vi_sub: NDArray[_F64]) -> MetaResult:
         return meta(
