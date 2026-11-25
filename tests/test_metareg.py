@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from scipy.stats import chi2, f, norm, t
 
 from glassdelta._effect_sizes import EffectSizeResult
 from glassdelta._models import MetaRegResult, meta, metareg
@@ -88,9 +89,9 @@ class TestMetareg:
         mr = _mr()
         assert set(mr.se.keys()) == set(mr.predictor_names)
 
-    def test_tval_keys_match_predictor_names(self) -> None:
+    def test_stat_keys_match_predictor_names(self) -> None:
         mr = _mr()
-        assert set(mr.tval.keys()) == set(mr.predictor_names)
+        assert set(mr.stat.keys()) == set(mr.predictor_names)
 
     def test_pval_keys_match_predictor_names(self) -> None:
         mr = _mr()
@@ -124,6 +125,99 @@ class TestMetareg:
 
         assert mr.coef["intercept"] == pytest.approx(float(beta_manual[0]), rel=1e-8)
         assert mr.coef["x"] == pytest.approx(float(beta_manual[1]), rel=1e-8)
+
+    def test_z_tests_by_default(self) -> None:
+        mr = _mr()
+        assert mr.df is None
+        assert mr.hartung_knapp is False
+        z = norm.ppf(0.975)
+        for name in mr.predictor_names:
+            assert mr.stat[name] == pytest.approx(mr.coef[name] / mr.se[name], rel=1e-14)
+            assert mr.pval[name] == pytest.approx(2 * norm.sf(abs(mr.stat[name])), rel=1e-12)
+            assert mr.ci_high[name] == pytest.approx(mr.coef[name] + z * mr.se[name], rel=1e-14)
+        assert mr.q_model == pytest.approx(mr.stat["x"] ** 2, rel=1e-12)
+        assert mr.q_model_pvalue == pytest.approx(chi2.sf(mr.q_model, 1), rel=1e-12)
+
+    @pytest.mark.parametrize("method", ["REML", "FE"])
+    def test_hartung_knapp(self, method: str) -> None:
+        # YI is exactly linear in X_MOD, so add residuals.
+        yi = YI + np.array([0.05, -0.03, 0.02, -0.04, 0.01, 0.03])
+        es = EffectSizeResult(yi=yi, vi=VI.copy(), measure="SMD")
+        plain = metareg(es, meta(es, method=method), {"x": X_MOD})
+        mr = metareg(es, meta(es, method=method, hartung_knapp=True), {"x": X_MOD})
+        assert mr.hartung_knapp is True
+        assert mr.df == K - 2
+        assert mr.coef == plain.coef
+        # The covariance is scaled by the weighted RSS / (k − p); for FE that RSS is Q_E.
+        X = np.column_stack([np.ones(K), X_MOD])
+        resid = yi - X @ np.array([mr.coef["intercept"], mr.coef["x"]])
+        s2w = float(np.sum(resid**2 / (VI + mr.tau2))) / (K - 2)
+        if method == "FE":
+            assert s2w * (K - 2) == pytest.approx(mr.q_residual, rel=1e-12)
+        crit = t.ppf(0.975, K - 2)
+        for name in mr.predictor_names:
+            assert mr.se[name] == pytest.approx(plain.se[name] * np.sqrt(s2w), rel=1e-12)
+            assert mr.pval[name] == pytest.approx(2 * t.sf(abs(mr.stat[name]), K - 2), rel=1e-12)
+            assert mr.ci_low[name] == pytest.approx(mr.coef[name] - crit * mr.se[name], rel=1e-12)
+        assert mr.q_model == pytest.approx(mr.stat["x"] ** 2, rel=1e-12)  # F(1, k − p)
+        assert mr.q_model_pvalue == pytest.approx(f.sf(mr.q_model, 1, K - 2), rel=1e-12)
+        assert mr.q_model_pvalue == pytest.approx(mr.pval["x"], rel=1e-12)
+
+    def test_hartung_knapp_zero_residuals(self) -> None:
+        es = _es()  # YI = 0.2 · X_MOD − 0.1 exactly
+        mr = metareg(es, meta(es, method="FE", hartung_knapp=True), {"x": X_MOD})
+        assert mr.se["x"] == 0.0
+        assert mr.pval["x"] == 0.0
+        assert np.isnan(mr.q_model) and np.isnan(mr.q_model_pvalue)
+
+    @pytest.mark.parametrize("method", ["DL", "REML", "ML", "PM", "SJ"])
+    def test_tau2_uses_result_method(self, method: str) -> None:
+        from glassdelta._models import _tau2_mixed
+
+        es = _es()
+        mr = metareg(es, meta(es, method=method), {"x": X_MOD})
+        X = np.column_stack([np.ones(K), X_MOD])
+        assert mr.tau2 == _tau2_mixed(YI, VI, X, method)
+
+    def test_r2_against_intercept_only_tau2(self) -> None:
+        es = EffectSizeResult(yi=YI + 0.3 * X_MOD**2, vi=VI.copy(), measure="SMD")
+        m = meta(es, method="DL")
+        mr = metareg(es, m, {"x": X_MOD})
+        assert m.tau2 > mr.tau2 > 0
+        assert mr.r2 == pytest.approx((m.tau2 - mr.tau2) / m.tau2, rel=1e-12)
+
+    def test_fe_r2_is_adjusted_r2(self) -> None:
+        es = _es()
+        m = meta(es, method="FE")
+        mr = metareg(es, m, {"x": X_MOD})
+        expected = 1 - (mr.q_residual / (K - 2)) / (m.q / (K - 1))
+        assert mr.r2 == pytest.approx(max(0.0, expected), rel=1e-12)
+
+    def test_residual_heterogeneity_uses_fe_weights(self) -> None:
+        mr = _mr()
+        X = np.column_stack([np.ones(K), X_MOD])
+        w = 1.0 / VI
+        beta = np.linalg.solve((X.T * w) @ X, (X.T * w) @ YI)
+        assert mr.q_residual == pytest.approx(float(np.sum(w * (YI - X @ beta) ** 2)), rel=1e-12)
+
+    def test_i2_h2(self) -> None:
+        es = EffectSizeResult(yi=YI + 0.3 * X_MOD**2, vi=VI.copy(), measure="SMD")
+        mr = metareg(es, meta(es), {"x": X_MOD})
+        X = np.column_stack([np.ones(K), X_MOD])
+        W = np.diag(1.0 / VI)
+        P = W - W @ X @ np.linalg.inv(X.T @ W @ X) @ X.T @ W
+        vt = (K - 2) / np.trace(P)
+        assert mr.i2 == pytest.approx(100 * mr.tau2 / (vt + mr.tau2), rel=1e-12)
+        assert mr.h2 == pytest.approx(mr.tau2 / vt + 1, rel=1e-12)
+        fe = metareg(es, meta(es, method="FE"), {"x": X_MOD})
+        assert fe.h2 == pytest.approx(fe.q_residual / (K - 2), rel=1e-12)
+        assert fe.i2 == pytest.approx(100 * (fe.q_residual - (K - 2)) / fe.q_residual, rel=1e-12)
+
+    def test_es_must_match_result(self) -> None:
+        es = _es()
+        m = meta(EffectSizeResult(yi=YI[:4], vi=VI[:4], measure="SMD"))
+        with pytest.raises(ValueError, match="fitted to"):
+            metareg(es, m, {"x": X_MOD})
 
     def test_too_few_studies_raises_value_error(self) -> None:
         # k=2, p=3 (intercept + 2 moderators) → should raise
@@ -238,7 +332,15 @@ class TestMetaregRepr:
         assert "MetaRegResult" in repr(_mr())
 
     def test_repr_contains_q_model(self) -> None:
-        assert "Q_model" in repr(_mr())
+        rep = repr(_mr())
+        assert "Q_model(1) = " in rep
+        assert "z=" in rep
+
+    def test_repr_hartung_knapp(self) -> None:
+        es = _es()
+        rep = repr(metareg(es, meta(es, hartung_knapp=True), {"x": X_MOD}))
+        assert f"F(1, {K - 2}) = " in rep
+        assert "t=" in rep
 
     def test_repr_contains_predictor_names(self) -> None:
         rep = repr(_mr())
@@ -299,3 +401,10 @@ class TestMetaregPlot:
         mr = _mr()
         spec_str = str(metareg_plot(mr, exclude_intercept=False).to_dict())
         assert "x" in spec_str
+
+    def test_footer_names_the_omnibus_test(self) -> None:
+        pytest.importorskip("altair")
+        es = _es()
+        assert "Q_model(1)=" in str(metareg_plot(_mr()).to_dict())
+        mr = metareg(es, meta(es, hartung_knapp=True), {"x": X_MOD})
+        assert f"F(1, {K - 2})=" in str(metareg_plot(mr).to_dict())
