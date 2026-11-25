@@ -4312,59 +4312,115 @@ def failsafe(
 # ── 3-level meta-analysis ─────────────────────────────────────────────────────
 
 
-def _3l_loglik(
-    params: NDArray[_F64],
+def _meta3_blocks(
     yi: NDArray[_F64],
     vi: NDArray[_F64],
-    cluster_ids: NDArray[np.intp],
-    clusters: list[int],
+    groups: list[NDArray[np.intp]],
+    tau2_b: float,
+    tau2_w: float,
+) -> tuple[list[NDArray[_F64]], float, float, list[NDArray[_F64]], float]:
+    """Per-cluster inverses of M = diag(vᵢ + τ²_w) + τ²_b·J and the GLS fit of μ.
+
+    Returns the inverse blocks, Σ 1ᵀM⁻¹1, μ̂, the blocks of M⁻¹(y − μ̂) and log det M.
+    """
+    m_inv: list[NDArray[_F64]] = []
+    log_det = 0.0
+    sw = 0.0
+    swy = 0.0
+    for idx in groups:
+        block = np.diag(vi[idx] + tau2_w) + tau2_b
+        inv = np.linalg.inv(block)
+        log_det += float(np.linalg.slogdet(block)[1])
+        u = inv.sum(axis=1)
+        sw += float(u.sum())
+        swy += float(u @ yi[idx])
+        m_inv.append(inv)
+    mu = swy / sw
+    resid = [inv @ (yi[idx] - mu) for inv, idx in zip(m_inv, groups, strict=True)]
+    return m_inv, sw, mu, resid, log_det
+
+
+def _meta3_loglik(
+    yi: NDArray[_F64],
+    vi: NDArray[_F64],
+    groups: list[NDArray[np.intp]],
+    theta: NDArray[_F64],
     reml: bool,
 ) -> float:
-    eps = 1e-8
-    tau2_w = max(0.0, float(np.exp(params[0])) - eps)
-    tau2_b = max(0.0, float(np.exp(params[1])) - eps)
+    """(Restricted) log-likelihood of the 3-level model at θ = (τ²_b, τ²_w), up to a constant."""
+    _, sw, mu, resid, log_det = _meta3_blocks(yi, vi, groups, float(theta[0]), float(theta[1]))
+    rss = sum(float((yi[idx] - mu) @ q) for idx, q in zip(groups, resid, strict=True))
+    ll = -0.5 * (log_det + rss)
+    return ll - 0.5 * float(np.log(sw)) if reml else ll
 
-    log_det_total = 0.0
-    W = 0.0
-    Wmu = 0.0
-    cluster_cache: list[tuple] = []
 
-    for j in clusters:
-        idx = np.where(cluster_ids == j)[0]
-        y_j = yi[idx]
-        v_j = vi[idx]
-        a_j = 1.0 / (v_j + tau2_w)
-        s_j = float(a_j.sum())
-        log_det = float(np.sum(np.log(v_j + tau2_w)))
-        if tau2_b > 0.0:
-            c_j = 1.0 / tau2_b + s_j
-            vinv_1 = a_j - a_j**2 / c_j
-            log_det += float(np.log(1.0 + tau2_b * s_j))
-        else:
-            c_j = 0.0
-            vinv_1 = a_j
-        log_det_total += log_det
-        w_j = float(vinv_1.sum())
-        W += w_j
-        Wmu += float((vinv_1 * y_j).sum())
-        cluster_cache.append((idx, y_j, a_j, c_j, tau2_b > 0.0))
+def _meta3_fit(
+    yi: NDArray[_F64],
+    vi: NDArray[_F64],
+    groups: list[NDArray[np.intp]],
+    reml: bool,
+    fixed: tuple[bool, bool],
+    maxiter: int = 1000,
+) -> tuple[NDArray[_F64], bool]:
+    """REML/ML estimates of θ = (τ²_b, τ²_w) by Fisher scoring, projected onto θ ≥ 0.
 
-    mu = Wmu / W
-
-    quad = 0.0
-    for idx, y_j, a_j, c_j, use_b in cluster_cache:
-        r_j = y_j - mu
-        if use_b:
-            vinv_r = a_j * r_j - (a_j * float((a_j * r_j).sum())) / c_j
-        else:
-            vinv_r = a_j * r_j
-        quad += float(np.dot(r_j, vinv_r))
-
-    ll = -0.5 * (log_det_total + quad)
-    if reml:
-        ll -= 0.5 * float(np.log(W))
-
-    return -ll
+    A component at 0 whose score points below 0 is held there. `fixed` holds a component at 0
+    when it is not identified (one cluster, or one effect size per cluster).
+    """
+    start = max(float(np.var(yi, ddof=1)) - float(np.mean(vi)), 0.1 * float(np.var(yi, ddof=1)))
+    theta = np.array([0.0 if fixed[0] else start / 2, 0.0 if fixed[1] else start / 2])
+    ll = _meta3_loglik(yi, vi, groups, theta, reml)
+    for _ in range(maxiter):
+        m_inv, sw, _, resid, _ = _meta3_blocks(yi, vi, groups, float(theta[0]), float(theta[1]))
+        s = np.array([float(b.sum()) for b in m_inv])  # 1ᵀM_j⁻¹1
+        u = [b.sum(axis=1) for b in m_inv]  # M_j⁻¹1
+        uu = np.array([float(x @ x) for x in u])
+        # tr(M⁻¹D), u'Du and the information terms for D_b = J (block ones) and D_w = I.
+        tr_b, tr_w = float(s.sum()), float(sum(np.trace(b) for b in m_inv))
+        info = 0.5 * np.array(
+            [
+                [float(np.sum(s**2)), float(uu.sum())],
+                [float(uu.sum()), float(sum(np.sum(b * b) for b in m_inv))],
+            ]
+        )
+        if reml:
+            ud = np.array([float(np.sum(s**2)), float(uu.sum())])  # u'D_b u, u'D_w u
+            cross = np.array(
+                [
+                    [float(np.sum(s**3)), float(np.sum(s * uu))],
+                    [
+                        float(np.sum(s * uu)),
+                        float(sum(float(x @ b @ x) for x, b in zip(u, m_inv, strict=True))),
+                    ],
+                ]
+            )
+            info += 0.5 * (-2.0 * cross / sw + np.outer(ud, ud) / sw**2)
+            tr_b -= ud[0] / sw
+            tr_w -= ud[1] / sw
+        score = np.array(
+            [
+                -0.5 * tr_b + 0.5 * sum(float(q.sum()) ** 2 for q in resid),
+                -0.5 * tr_w + 0.5 * sum(float(q @ q) for q in resid),
+            ]
+        )
+        free = np.array([not fixed[j] and (theta[j] > 0.0 or score[j] > 0.0) for j in range(2)])
+        if not free.any():
+            return theta, True
+        step = np.zeros(2)
+        step[free] = np.linalg.solve(info[np.ix_(free, free)], score[free])
+        new = np.maximum(theta + step, 0.0)
+        new_ll = _meta3_loglik(yi, vi, groups, new, reml)
+        halvings = 0
+        while new_ll < ll - 1e-12 * abs(ll) and halvings < 50:
+            step /= 2.0
+            new = np.maximum(theta + step, 0.0)
+            new_ll = _meta3_loglik(yi, vi, groups, new, reml)
+            halvings += 1
+        change = float(np.max(np.abs(new - theta)))
+        theta, ll = new, new_ll
+        if change <= 1e-12 * max(1.0, float(np.max(theta))):
+            return theta, True
+    return theta, False
 
 
 class Meta3Result:
@@ -4375,33 +4431,43 @@ class Meta3Result:
     estimate : float
         Pooled estimate (μ̂) on the effect-size scale.
     se : float
-        Standard error of the pooled estimate.
+        Standard error of the pooled estimate (scaled under Hartung-Knapp).
     ci_low : float
         Lower confidence-interval bound.
     ci_high : float
         Upper confidence-interval bound.
+    zval : float
+        Test statistic for μ = 0: z, or t on k − 1 df under Hartung-Knapp.
+    pval : float
+        Two-sided p-value of `zval`.
     tau2_within : float
         Within-cluster variance (τ²_w).
     tau2_between : float
         Between-cluster variance (τ²_b).
     i2_within : float
-        Proportion of total variance attributable to within-cluster
-        heterogeneity (%).
+        Share of the total variance due to within-cluster heterogeneity (%).
     i2_between : float
-        Proportion of total variance attributable to between-cluster
-        heterogeneity (%).
+        Share of the total variance due to between-cluster heterogeneity (%).
+    q : float
+        Cochran's Q test for heterogeneity (fixed-effects weights), as in metafor.
+    q_df : int
+        Degrees of freedom for Q (k − 1).
+    q_pvalue : float
+        p-value for Q.
     k : int
         Total number of effect sizes.
     n_clusters : int
         Number of clusters.
     method : str
         Estimation method (`'REML'` or `'ML'`).
+    hartung_knapp : bool
+        Whether the Hartung-Knapp adjustment was applied.
     measure : str
         Effect-size measure code.
     conf_level : float
         Confidence level used.
     converged : bool
-        Whether the optimizer converged.
+        Whether the variance components converged.
     """
 
     def __init__(
@@ -4411,13 +4477,19 @@ class Meta3Result:
         se: float,
         ci_low: float,
         ci_high: float,
+        zval: float,
+        pval: float,
         tau2_within: float,
         tau2_between: float,
         i2_within: float,
         i2_between: float,
+        q: float,
+        q_df: int,
+        q_pvalue: float,
         k: int,
         n_clusters: int,
         method: str,
+        hartung_knapp: bool,
         measure: str,
         conf_level: float,
         converged: bool,
@@ -4426,13 +4498,19 @@ class Meta3Result:
         self.se = se
         self.ci_low = ci_low
         self.ci_high = ci_high
+        self.zval = zval
+        self.pval = pval
         self.tau2_within = tau2_within
         self.tau2_between = tau2_between
         self.i2_within = i2_within
         self.i2_between = i2_between
+        self.q = q
+        self.q_df = q_df
+        self.q_pvalue = q_pvalue
         self.k = k
         self.n_clusters = n_clusters
         self.method = method
+        self.hartung_knapp = hartung_knapp
         self.measure = measure
         self.conf_level = conf_level
         self.converged = converged
@@ -4440,15 +4518,21 @@ class Meta3Result:
     def __repr__(self) -> str:
         pct = int(self.conf_level * 100)
         conv = "" if self.converged else " [did not converge]"
+        hk = ", HK" if self.hartung_knapp else ""
+        stat = f"t({self.k - 1})" if self.hartung_knapp else "z"
+        p_str = "< 0.0001" if self.pval < 0.0001 else f"{self.pval:.4f}"
+        q_p_str = "< 0.0001" if self.q_pvalue < 0.0001 else f"{self.q_pvalue:.4f}"
         return (
-            f"Meta3Result(method={self.method!r}, k={self.k}, "
+            f"Meta3Result(method={self.method!r}{hk}, k={self.k}, "
             f"clusters={self.n_clusters}){conv}\n"
             f"  estimate = {self.estimate:.4f}  "
             f"{pct}% CI [{self.ci_low:.4f}, {self.ci_high:.4f}]\n"
+            f"  {stat} = {self.zval:.4f}  p = {p_str}\n"
             f"  τ²_within = {self.tau2_within:.4f}  "
             f"τ²_between = {self.tau2_between:.4f}\n"
             f"  I²_within = {self.i2_within:.1f}%  "
-            f"I²_between = {self.i2_between:.1f}%"
+            f"I²_between = {self.i2_between:.1f}%\n"
+            f"  Q({self.q_df}) = {self.q:.4f}  p(Q) = {q_p_str}"
         )
 
 
@@ -4458,14 +4542,15 @@ def meta3(
     *,
     method: str = "REML",
     conf_level: float = 0.95,
-    hk: bool = False,
+    hartung_knapp: bool = False,
 ) -> Meta3Result:
     """Fit a 3-level (multilevel) meta-analysis model.
 
     The 3-level model extends standard random-effects meta-analysis to handle
     clustered data, such as multiple outcomes reported per study or studies
     nested within research groups. It partitions heterogeneity into
-    within-cluster (τ²_w) and between-cluster (τ²_b) components.
+    within-cluster (τ²_w) and between-cluster (τ²_b) components. It is the
+    model of metafor's `rma.mv(yi, vi, random = ~ 1 | cluster/effect)`.
 
     Parameters
     ----------
@@ -4478,8 +4563,10 @@ def meta3(
         Estimation method. `'REML'` (default) or `'ML'`.
     conf_level : float
         Confidence level for the pooled estimate CI. Default 0.95.
-    hk : bool
-        Apply a Hartung-Knapp variance adjustment to the CI. Default `False`.
+    hartung_knapp : bool
+        Apply the Hartung-Knapp adjustment, as metafor's `test="knha"`: the standard error is
+        scaled by √(RSS/(k − 1)), where RSS is the weighted residual sum of squares of the fitted
+        model, and the test and CI use t on k − 1 df. Default `False`.
 
     Returns
     -------
@@ -4487,9 +4574,12 @@ def meta3(
 
     Notes
     -----
-    Estimation uses numerical optimisation (L-BFGS-B) of the (restricted)
-    log-likelihood. The within- and between-cluster variances are bounded
-    below by zero. Convergence is reported in `Meta3Result.converged`.
+    The variance components are estimated by Fisher scoring on the (restricted)
+    log-likelihood, constrained to be ≥ 0, so a component can be exactly zero.
+    With a single cluster τ²_b is not identified and is set to 0; with one
+    effect size per cluster τ²_w is set to 0. The I² values are Viechtbauer's
+    multilevel I²: each component's share of the components plus the typical
+    sampling variance (k − 1)/tr(P), where P = W − W1(1ᵀW1)⁻¹1ᵀW and W = diag(1/vᵢ).
 
     Examples
     --------
@@ -4512,106 +4602,84 @@ def meta3(
     gd.meta3(es, cluster=dat["cluster"])
     ```
     """
-    try:
-        from scipy.optimize import minimize
-    except ImportError as exc:  # pragma: no cover
-        raise ImportError("scipy is required for meta3().") from exc
-
-    yi = es.yi.copy()
-    vi = es.vi.copy()
+    method = method.upper()
+    if method not in ("REML", "ML"):
+        raise ValueError(f"method must be 'REML' or 'ML'; got {method!r}.")
+    yi = np.asarray(es.yi, dtype=np.float64)
+    vi = np.asarray(es.vi, dtype=np.float64)
     k = es.k
-
     cluster_arr = np.asarray(cluster)
-    unique_clusters, cluster_ids = np.unique(cluster_arr, return_inverse=True)
-    clusters_list = list(range(len(unique_clusters)))
-    n_clusters = len(unique_clusters)
+    if len(cluster_arr) != k:
+        raise ValueError(
+            f"`cluster` needs one label per effect size ({k}); got {len(cluster_arr)}."
+        )
+    if k < 2:
+        raise ValueError(f"meta3() needs at least 2 effect sizes; got {k}.")
 
-    reml = method.upper() == "REML"
-    eps = 1e-8
+    _, cluster_ids = np.unique(cluster_arr, return_inverse=True)
+    groups = [np.flatnonzero(cluster_ids == j) for j in range(int(cluster_ids.max()) + 1)]
+    n_clusters = len(groups)
 
-    x0 = np.array(
-        [
-            np.log(max(float(np.var(yi)) / 2, eps) + eps),
-            np.log(max(float(np.var(yi)) / 2, eps) + eps),
-        ]
+    theta, converged = _meta3_fit(
+        yi, vi, groups, method == "REML", fixed=(n_clusters == 1, n_clusters == k)
     )
+    if not converged:
+        warnings.warn(
+            f"Fisher scoring for the {method} variance components did not converge; treat the "
+            "results with caution.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+    tau2_b, tau2_w = float(theta[0]), float(theta[1])
+    _, sw, mu, resid, _ = _meta3_blocks(yi, vi, groups, tau2_b, tau2_w)
+    se = 1.0 / np.sqrt(sw)
 
-    res = minimize(
-        _3l_loglik,
-        x0,
-        args=(yi, vi, cluster_ids, clusters_list, reml),
-        method="L-BFGS-B",
-        options={"maxiter": 1000, "ftol": 1e-10, "gtol": 1e-8},
-    )
-
-    tau2_w = max(0.0, float(np.exp(res.x[0])) - eps)
-    tau2_b = max(0.0, float(np.exp(res.x[1])) - eps)
-
-    W = 0.0
-    Wmu = 0.0
-    for j in clusters_list:
-        idx = np.where(cluster_ids == j)[0]
-        y_j = yi[idx]
-        v_j = vi[idx]
-        a_j = 1.0 / (v_j + tau2_w)
-        s_j = float(a_j.sum())
-        if tau2_b > 0.0:
-            c_j = 1.0 / tau2_b + s_j
-            vinv_1 = a_j - a_j**2 / c_j
-        else:
-            vinv_1 = a_j
-        W += float(vinv_1.sum())
-        Wmu += float((vinv_1 * y_j).sum())
-
-    mu = Wmu / W
-    se = 1.0 / np.sqrt(W)
-
-    if hk:
-        q_resid = 0.0
-        for j in clusters_list:
-            idx = np.where(cluster_ids == j)[0]
-            y_j = yi[idx]
-            v_j = vi[idx]
-            a_j = 1.0 / (v_j + tau2_w)
-            s_j = float(a_j.sum())
-            r_j = y_j - mu
-            if tau2_b > 0.0:
-                c_j = 1.0 / tau2_b + s_j
-                vinv_r = a_j * r_j - (a_j * float((a_j * r_j).sum())) / c_j
-            else:
-                vinv_r = a_j * r_j
-            q_resid += float(np.dot(r_j, vinv_r))
-        adj = max(1.0, q_resid / (k - 1))
-        se = se * np.sqrt(adj)
-        t_crit = float(t_dist.ppf((1.0 + conf_level) / 2.0, df=k - 1))
-        ci_low = mu - t_crit * se
-        ci_high = mu + t_crit * se
+    if hartung_knapp:
+        rss = sum(float((yi[idx] - mu) @ q) for idx, q in zip(groups, resid, strict=True))
+        s2w = 0.0 if rss <= np.finfo(float).eps else rss / (k - 1)
+        se = se * np.sqrt(s2w)
+        crit = float(t_dist.ppf((1.0 + conf_level) / 2.0, df=k - 1))
     else:
-        z_crit = float(norm.ppf((1.0 + conf_level) / 2.0))
-        ci_low = mu - z_crit * se
-        ci_high = mu + z_crit * se
+        crit = float(norm.ppf((1.0 + conf_level) / 2.0))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        zval = float(mu / se)
+    if hartung_knapp:
+        pval = float(2.0 * t_dist.sf(abs(zval), df=k - 1))
+    else:
+        pval = float(2.0 * norm.sf(abs(zval)))
 
     wi_fe = 1.0 / vi
-    s2 = float((k - 1) * wi_fe.sum() / (wi_fe.sum() ** 2 - (wi_fe**2).sum()))
-    denom = tau2_w + tau2_b + s2
-    i2_within = 100.0 * tau2_w / denom if denom > 0 else 0.0
-    i2_between = 100.0 * tau2_b / denom if denom > 0 else 0.0
+    mu_fe = float(np.sum(wi_fe * yi) / np.sum(wi_fe))
+    q_stat = float(np.sum(wi_fe * (yi - mu_fe) ** 2))
+    q_df = k - 1
+    q_pval = float(chi2.sf(q_stat, df=q_df)) if q_df > 0 else 1.0
+    # Viechtbauer's multilevel I²: the typical sampling variance is (k − 1)/tr(P).
+    tr_p = float(wi_fe.sum() - np.sum(wi_fe**2) / wi_fe.sum())
+    denom = tau2_w + tau2_b + (k - 1) / tr_p
+    i2_within = 100.0 * tau2_w / denom
+    i2_between = 100.0 * tau2_b / denom
 
     return Meta3Result(
         estimate=float(mu),
         se=float(se),
-        ci_low=float(ci_low),
-        ci_high=float(ci_high),
-        tau2_within=float(tau2_w),
-        tau2_between=float(tau2_b),
+        ci_low=float(mu - crit * se),
+        ci_high=float(mu + crit * se),
+        zval=zval,
+        pval=pval,
+        tau2_within=tau2_w,
+        tau2_between=tau2_b,
         i2_within=float(i2_within),
         i2_between=float(i2_between),
+        q=q_stat,
+        q_df=q_df,
+        q_pvalue=q_pval,
         k=k,
         n_clusters=n_clusters,
-        method=method.upper(),
+        method=method,
+        hartung_knapp=hartung_knapp,
         measure=es.measure,
         conf_level=conf_level,
-        converged=bool(res.success),
+        converged=converged,
     )
 
 
