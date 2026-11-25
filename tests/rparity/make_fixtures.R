@@ -431,7 +431,6 @@ write_fixture("fsn")
 # at level 100(1 − 2α). The one-sided p-values come from the z or t(k − 1) statistic, and are
 # checked against rma()'s own test of the shifted data yi − bound. The bounds are est − 2.5·se
 # and est + 3·se ("inside"), or est − 1.2·se and est + 4·se ("outside"), to 3 significant digits.
-# meta() ignores Hartung-Knapp for FE (metafor does not), so FE is only fitted with test = "z".
 
 add("meta", metafor_version = as.character(packageVersion("metafor")))
 
@@ -446,7 +445,6 @@ for (d in names(equiv_data)) {
   ctl <- tight_for(dat)
   for (meth in c("FE", "DL", "REML")) {
     for (test in c("z", "knha")) {
-      if (meth == "FE" && test == "knha") next
       for (a in c(0.05, 0.025)) {
         fit <- suppressWarnings(rma(yi, vi, data = dat, method = meth, test = test,
                                     level = 100 * (1 - 2 * a), control = ctl))
@@ -554,6 +552,63 @@ for (d in names(lfk_data)) {
   do.call(add, c(list(paste("lfk", d, sep = "|")), vals))
 }
 write_fixture("lfk")
+
+# ── Pooled estimate: rma() and predict() ─────────────────────────────────────
+#
+# The CI, p-value, I², H² and Q of rma(), and the prediction interval of predict() for each
+# `pi.type`. Includes test = "knha" for FE, where metafor scales the variance by Q / (k − 1).
+# FE fits have no prediction interval in glassdelta, so none is stored for them.
+
+add("meta", metafor_version = as.character(packageVersion("metafor")))
+
+for (d in names(lfk_data)) {
+  dat <- lfk_data[[d]]
+  ctl <- tight_for(dat)
+  for (meth in c("FE", "DL", "REML", "PM")) {
+    for (test in c("z", "knha")) {
+      for (level in c(95, 90)) {
+        fit <- suppressWarnings(rma(yi, vi, data = dat, method = meth, test = test,
+                                    level = level, control = ctl))
+        vals <- list(est = c(fit$beta), se = fit$se, ci_lb = fit$ci.lb, ci_ub = fit$ci.ub,
+                     pval = fit$pval, tau2 = fit$tau2, I2 = fit$I2, H2 = fit$H2, QE = fit$QE)
+        if (meth != "FE") {
+          for (pt in c("default", "simple", "riley", "t")) {
+            pr <- predict(fit, pi.type = pt)
+            vals[[paste0("pi_lb_", pt)]] <- pr$pi.lb
+            vals[[paste0("pi_ub_", pt)]] <- pr$pi.ub
+          }
+        }
+        do.call(add, c(list(paste("pool", d, meth, test, level, sep = "|")), vals))
+      }
+    }
+  }
+}
+write_fixture("meta")
+
+# ── GOSH: gosh() ─────────────────────────────────────────────────────────────
+#
+# Every subset of a few small datasets. Subsets are keyed by their bitmask (study i ↦ bit i − 1),
+# which is the order in which glassdelta enumerates them.
+
+add("meta", metafor_version = as.character(packageVersion("metafor")))
+
+gosh_data <- c(tau2_data[c("bimodal", "rawunit", "normand")], lfk_data["ties"])
+for (d in names(gosh_data)) {
+  dat <- gosh_data[[d]]
+  ctl <- tight_for(dat)
+  for (meth in c("FE", "DL", "REML")) {
+    g <- suppressWarnings(gosh(rma(yi, vi, data = dat, method = meth, control = ctl),
+                               progbar = FALSE))
+    mask <- c(g$incl %*% 2^(seq_len(ncol(g$incl)) - 1))
+    vals <- list()
+    for (j in order(mask)) {
+      vals[[paste0("est", mask[j])]] <- g$res$estimate[j]
+      vals[[paste0("i2_", mask[j])]] <- g$res$I2[j]
+    }
+    do.call(add, c(list(paste("gosh", d, meth, sep = "|")), vals))
+  }
+}
+write_fixture("gosh")
 
 # ── Effect sizes: escalc() ───────────────────────────────────────────────────
 #
