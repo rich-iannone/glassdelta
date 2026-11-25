@@ -17,8 +17,9 @@ pooling method in many clinical-trial meta-analyses and is the recommended appro
 - several studies have zero-cell tables
 - you want a fixed-effects summary that preserves the original 2×2 count structure
 
-`glassdelta` implements MH-OR, MH-RR, and MH-RD with the standard Robins-Breslow-Greenland
-variance for OR, the Greenland-Robins variance for RR, and the inverse-variance formula for RD.
+`glassdelta` implements MH-OR, MH-RR, and MH-RD as metafor's `rma.mh()` does, with the
+Robins-Breslow-Greenland variance for OR, the Greenland-Robins variance for RR, and the
+Sato-Greenland-Robins variance for RD.
 
 ---
 
@@ -43,8 +44,19 @@ The pooled MH-OR is below 1, indicating that BCG vaccination reduces the risk of
 The confidence interval excludes 1 and the p-value is very small, confirming a statistically
 significant effect.
 
-The heterogeneity statistics (Q and I²) use the study-level inverse-variance weights as an
-approximation for the per-study contributions.
+The heterogeneity statistics (Q, I² and H²) come from the per-study log odds ratios: Q is their
+weighted sum of squared deviations from the MH estimate, with inverse-variance weights. For the
+odds ratio, the result also has two tests on the 2×2 tables:
+
+- the **Cochran-Mantel-Haenszel (CMH) test** of no association (a common OR of 1), on 1 df, with
+  a continuity correction of 1/2 by default (`correct=False` drops it);
+- **Tarone's test** for heterogeneity of the odds ratios, on (number of informative tables − 1)
+  df, an alternative to Q that works from the counts expected under the MH odds ratio.
+
+```{python}
+print(f"CMH = {result_or.cmh:.2f}, p = {result_or.cmh_pvalue:.2g}")
+print(f"Tarone({result_or.tarone_df}) = {result_or.tarone:.2f}, p = {result_or.tarone_pvalue:.2g}")
+```
 
 ---
 
@@ -74,24 +86,34 @@ result_rd
 
 ---
 
-## Continuity correction
+## Zero cells
 
-When any cell in a 2×2 table is zero, the MH-OR and MH-RR are still computable (unlike the
-per-study log-OR), but a zero event count in one arm creates a 0/0 indeterminate term in some
-variance formulas. `meta_mh` applies a continuity correction of `cc=0.5` by default, adding 0.5
-to all four cells of any study with a zero cell before pooling.
+The MH estimator pools the raw counts, so a study with a zero cell needs no correction: it simply
+adds its counts to the sums. A study with no events in either group adds nothing to the MH-OR or
+MH-RR (it does count in the MH-RD, as a difference of zero). The MH estimate is undefined only when
+one group has no events in any study (for OR and RR), and then it is `nan`.
 
-To disable the correction (for example, when you are confident no zero cells exist or when you
-want exact counts), set `cc=None`:
+The per-study estimates behind Q do need a correction. As in metafor, `cc=0.5` is added to all
+four cells of a study with a zero cell for these estimates only, and studies with no events (or
+only events) in both groups are left out of Q (`drop00=True`). With `cc=None`, studies with a zero
+cell drop out of Q.
 
 ```{python}
-result_no_cc = gd.meta_mh(
-    bcg, ai="tpos", bi="tneg", ci="cpos", di="cneg", measure="OR", cc=None
-)
-result_no_cc
+sparse = pd.DataFrame({
+    "ai": [0, 2, 1, 0, 3],
+    "bi": [50, 98, 74, 40, 147],
+    "ci": [2, 5, 0, 0, 6],
+    "di": [48, 95, 75, 40, 144],
+})
+cols = dict(ai="ai", bi="bi", ci="ci", di="di")
+
+for cc in (0.5, None):
+    res = gd.meta_mh(sparse, **cols, cc=cc)
+    print(f"cc={cc}: MH-OR = {res.estimate:.4f}, Q({res.q_df}) = {res.q:.4f}")
 ```
 
-The BCG data has no zero cells, so the result is identical either way.
+The MH-OR is the same both ways. Only Q changes, and it has 3 df with the correction (the fourth
+study, with no events in either group, is left out) and 1 df without it.
 
 ---
 
