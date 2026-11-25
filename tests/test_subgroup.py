@@ -96,27 +96,44 @@ class TestSubgroup:
         expected = float(chi2.sf(sg.q_between, df=sg.q_between_df))
         assert sg.q_between_pvalue == pytest.approx(expected, rel=1e-10)
 
-    def test_q_between_formula(self) -> None:
-        # Q_between = Q_total_FE - sum(Q_within_g_FE)
-        # Verify numerically: compute FE Q values ourselves
-        yi = YI
-        vi = VI
-        wi_all = 1.0 / vi
-        mu_fe = float(np.sum(wi_all * yi) / wi_all.sum())
-        q_total = float(np.sum(wi_all * (yi - mu_fe) ** 2))
+    def test_q_between_fe_is_q_decomposition(self) -> None:
+        # With fixed effects, Q_between = Q_total − Σ Q_within.
+        wi_all = 1.0 / VI
+        mu_fe = float(np.sum(wi_all * YI) / wi_all.sum())
+        q_total = float(np.sum(wi_all * (YI - mu_fe) ** 2))
 
         q_within = 0.0
         for g in ["A", "B"]:
             mask = np.array([gl == g for gl in GROUPS])
-            yi_g = yi[mask]
-            vi_g = vi[mask]
-            wi_g = 1.0 / vi_g
-            mu_g = float(np.sum(wi_g * yi_g) / wi_g.sum())
-            q_within += float(np.sum(wi_g * (yi_g - mu_g) ** 2))
+            wi_g = 1.0 / VI[mask]
+            mu_g = float(np.sum(wi_g * YI[mask]) / wi_g.sum())
+            q_within += float(np.sum(wi_g * (YI[mask] - mu_g) ** 2))
 
-        expected_qb = max(0.0, q_total - q_within)
-        sg = _sg()
-        assert sg.q_between == pytest.approx(expected_qb, rel=1e-8)
+        sg = _sg(method="FE")
+        assert sg.q_between == pytest.approx(q_total - q_within, rel=1e-10)
+
+    @pytest.mark.parametrize("hk", [False, True])
+    @pytest.mark.parametrize("method", ["REML", "DL", "FE"])
+    def test_q_between_tests_the_subgroup_estimates(self, method: str, hk: bool) -> None:
+        es = _es()
+        sg = subgroup(es, meta(es, method=method, hartung_knapp=hk), GROUPS)
+        est = np.array([sg.results[g].estimate for g in sg.group_names])
+        w = 1.0 / np.array([sg.results[g].se for g in sg.group_names]) ** 2
+        mu = float(np.sum(w * est) / w.sum())
+        assert sg.q_between == pytest.approx(float(np.sum(w * (est - mu) ** 2)), rel=1e-12)
+
+    def test_q_between_nan_for_zero_hk_se(self) -> None:
+        # Group A lies exactly on its pooled estimate, so its Hartung-Knapp SE is 0.
+        yi = np.array([0.3, 0.3, 0.3, 0.2, 0.4, 0.6])
+        es = EffectSizeResult(yi=yi, vi=VI.copy(), measure="SMD")
+        sg = subgroup(es, meta(es, method="FE", hartung_knapp=True), GROUPS)
+        assert sg.results["A"].se == 0.0
+        assert np.isnan(sg.q_between) and np.isnan(sg.q_between_pvalue)
+
+    def test_es_must_match_result(self) -> None:
+        m = meta(EffectSizeResult(yi=YI[:4], vi=VI[:4], measure="SMD"))
+        with pytest.raises(ValueError, match="fitted to"):
+            subgroup(_es(), m, GROUPS)
 
     def test_homogeneous_groups_low_q_between(self) -> None:
         # Identical effects per group → Q_between near 0
