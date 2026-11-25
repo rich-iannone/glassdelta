@@ -102,22 +102,27 @@ funnels indicate no publication bias; asymmetric funnels suggest that small stud
 unfavorable results may be missing. Rendered by `MetaResult.funnel()`.
 
 **H²**
-$H^2 = \max(1,\, Q/(k-1))$. H² = 1 means no excess heterogeneity. H² = 4 means four times more
-variability than expected. Related to I² by $I^2 = 1 - 1/H^2$.
+The ratio of total to within-study variability. As in metafor, $H^2 = \hat\tau^2/\tilde v + 1$
+for random-effects models ($\tilde v$ as under **I²**) and $H^2 = Q/(k-1)$ for fixed effects,
+where it can be below 1. H² = 1 means no excess heterogeneity. H² = 4 means four times more
+variability than expected. Related to I² by $I^2 = 1 - 1/H^2$ when H² ≥ 1.
 
 **Hartung-Knapp (HK) adjustment**
-A variance correction for the random-effects pooled estimate that scales the standard error by
-$\sqrt{Q^*/(k-1)}$ and uses a $t_{k-1}$ reference distribution. Improves coverage when k is small.
-Enabled by `hartung_knapp=True` in `meta()`.
+A variance correction for the pooled estimate that scales the standard error by
+$\sqrt{Q^*/(k-1)}$, where $Q^*$ is the weighted residual sum of squares, and uses a $t_{k-1}$
+reference distribution. Improves coverage when k is small. Enabled by `hartung_knapp=True` in
+`meta()`. As in metafor, it also applies to fixed-effects models, where $Q^*$ is Cochran's Q.
 
 **Hedges' g**
 A bias-corrected standardized mean difference. The small-sample correction factor
 $J(m) = 1 - 3/(4m-1)$ is applied to Cohen's d to reduce upward bias when sample sizes are small.
 
 **I²**
-The percentage of total variability attributable to between-study heterogeneity:
-$I^2 = \max(0,\, (Q - (k-1))/Q) \times 100$. Commonly interpreted as 25% (low), 50% (moderate),
-75% (high), though context matters.
+The percentage of total variability attributable to between-study heterogeneity. As in metafor,
+$I^2 = 100\,\hat\tau^2/(\hat\tau^2 + \tilde v)$ for random-effects models, with the typical
+within-study variance $\tilde v = (k-1)\sum w_i / ((\sum w_i)^2 - \sum w_i^2)$ and $w_i = 1/v_i$
+(Higgins & Thompson, 2002), and $I^2 = \max(0,\, (Q - (k-1))/Q) \times 100$ for fixed effects.
+Commonly interpreted as 25% (low), 50% (moderate), 75% (high), though context matters.
 
 **Influential study**
 A study whose removal from the meta-analysis substantially shifts the pooled estimate or changes
@@ -215,11 +220,13 @@ The proportion of between-study variance (τ²) explained by moderators in a met
 max(0, (τ²_null − τ²_model) / τ²_null). R² = 0 when the model does not reduce τ².
 
 **Prediction interval**
-$\hat\mu \pm t_{k-2} \sqrt{\hat\tau^2 + \widehat{\mathrm{Var}}(\hat\mu)}$: the interval within
-which the true effect of a new, similar study is expected to fall with the stated confidence.
-Wider than the CI because it adds between-study variance τ². Available as `MetaResult.pred_low`
-and `MetaResult.pred_high`; requires k ≥ 3 and a random-effects model. Shown visually in
-`forest()` when `add_pi=True`. Formula follows Higgins et al. (2009).
+$\hat\mu \pm c \sqrt{\hat\tau^2 + \operatorname{SE}(\hat\mu)^2}$: the interval within which the
+true effect of a new, similar study is expected to fall with the stated confidence. Wider than
+the CI because it adds between-study variance τ². As in metafor's `predict()`, $c$ is the normal
+quantile by default, or $t_{k-1}$ with the Hartung-Knapp adjustment. `pi_type="riley"` gives the
+$t_{k-2}$ interval of Higgins et al. (2009). Available as `MetaResult.pred_low` and
+`MetaResult.pred_high` for random-effects models. Shown visually in `forest()` when
+`add_pi=True`.
 
 **Q-profile CI (for τ²)**
 A confidence interval for the between-study variance τ² obtained by inverting the Q test:
