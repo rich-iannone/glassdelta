@@ -131,6 +131,18 @@ class TestCumulative:
         r = cumulative(_es(), m)
         assert r.conf_level == 0.90
 
+    def test_fe_with_hartung_knapp_skips_first_step(self) -> None:
+        # HK needs two studies, so step 1 is NaN, as for random effects.
+        fe = cumulative(_es(), _result(method="FE"))
+        hk = cumulative(_es(), _result(method="FE", hartung_knapp=True))
+        assert np.isfinite(fe.estimates[0])
+        assert np.isnan(hk.estimates[0])
+        assert np.all(np.isfinite(hk.estimates[1:]))
+
+    def test_pi_type_propagated(self) -> None:
+        r = cumulative(_es(), _result(pi_type="t"))
+        assert r.original.pi_type == "t"
+
     def test_hartung_knapp_propagated(self) -> None:
         m = meta(_es(), hartung_knapp=True)
         r = cumulative(_es(), m)
