@@ -58,6 +58,8 @@ FSN = _load("fsn")
 EQUIV = _load("equiv")
 PROFILE = _load("profile")
 LFK = _load("lfk")
+META = _load("meta")
+GOSH = _load("gosh")
 DATA = _load_data()
 
 
@@ -523,6 +525,56 @@ def test_lfk(case: str) -> None:
         _check(case, f"pct{j + 1}", d.percentile[j], TOL_EXACT, LFK)
 
 
+# ── Pooled estimate ───────────────────────────────────────────────────────────
+
+
+@_IGNORE_LOCAL_MAX
+@pytest.mark.parametrize("case", _cases("pool", META))
+def test_meta(case: str) -> None:
+    _, dname, method, test, level = case.split("|")
+    es = _LFK_EXTRA[dname] if dname in _LFK_EXTRA else _fsn_es(dname)
+    kw = {"method": method, "conf_level": float(level) / 100, "hartung_knapp": test == "knha"}
+    m = gd.meta(es, **kw)
+    for key, value in [
+        ("est", m.estimate),
+        ("se", m.se),
+        ("ci_lb", m.ci_low),
+        ("ci_ub", m.ci_high),
+        ("pval", m.pval),
+        ("tau2", m.tau2),
+        ("I2", m.i2),
+        ("H2", m.h2),
+        ("QE", m.q),
+    ]:
+        _check(case, key, value, TOL_ITER, META)
+    if method == "FE":
+        assert m.pred_low is None and m.pred_high is None
+        return
+    for pi_type in ("default", "simple", "riley", "t"):
+        p = m if pi_type == "default" else gd.meta(es, pi_type=pi_type, **kw)
+        _check(case, f"pi_lb_{pi_type}", p.pred_low, TOL_ITER, META)
+        _check(case, f"pi_ub_{pi_type}", p.pred_high, TOL_ITER, META)
+
+
+# ── GOSH ──────────────────────────────────────────────────────────────────────
+
+
+@_IGNORE_LOCAL_MAX
+@pytest.mark.parametrize("case", _cases("gosh", GOSH))
+def test_gosh(case: str) -> None:
+    _, dname, method = case.split("|")
+    es = _LFK_EXTRA[dname] if dname in _LFK_EXTRA else _fsn_es(dname)
+    g = gd.gosh(es, gd.meta(es, method=method))
+    assert not g.sampled
+    assert g.n_subsets == len(GOSH[case]) // 2 == 2**es.k - 1
+    for j in range(g.n_subsets):
+        _check(case, f"est{j + 1}", g.estimates[j], TOL_ITER, GOSH)
+        # I² is in percent. Where REML's τ² is 0, metafor stops at τ² ~ 1e-9, which is within
+        # TOL_ITER, and I² carries that error times ~100.
+        i2_ref = float(GOSH[case][f"i2_{j + 1}"])
+        assert g.i2s[j] == pytest.approx(i2_ref, rel=TOL_ITER, abs=100 * TOL_ITER), case
+
+
 def test_fixture_is_complete() -> None:
     assert REF["meta"]["metafor_version"]
     assert len(_cases("trimfill")) == 3 * 7 * 2 * 3
@@ -545,8 +597,12 @@ def test_fixture_is_complete() -> None:
     assert len(_cases("fsn_rosenthal", FSN)) == len(_cases("fsn_rosenberg", FSN)) == 9 * 2
     assert len(_cases("fsn_orwin", FSN)) == 9 * 4
     assert EQUIV["meta"]["metafor_version"]
-    assert len(_cases("equiv", EQUIV)) == 8 * 5 * 2 * 2
+    assert len(_cases("equiv", EQUIV)) == 8 * 6 * 2 * 2
     assert PROFILE["meta"]["metafor_version"]
     assert len(_cases("profile", PROFILE)) == len(_cases("profile_fe", PROFILE)) == 8 * 2
     assert LFK["meta"]["metasens_version"]
     assert len(_cases("lfk", LFK)) == 8 + 2
+    assert META["meta"]["metafor_version"]
+    assert len(_cases("pool", META)) == 10 * 4 * 2 * 2
+    assert GOSH["meta"]["metafor_version"]
+    assert len(_cases("gosh", GOSH)) == 4 * 3
