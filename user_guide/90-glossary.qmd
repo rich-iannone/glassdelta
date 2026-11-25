@@ -162,9 +162,10 @@ the pooled mean by profiling it out of the likelihood before estimating τ², gi
 bias than ML.
 
 **Q_between**
-Between-group heterogeneity statistic in a subgroup analysis: Q_total_FE − Σ Q_within_g_FE.
-Follows χ²(G − 1) under the null hypothesis that all group-level true effects are equal. Computed
-by `subgroup()` and reported in the subgroup plot footer.
+The test of subgroup differences: Σ w_g (μ̂_g − μ̄)², a Wald-type test of the subgroup estimates
+μ̂_g with weights w_g = 1/SE_g² and weighted mean μ̄. Follows χ²(G − 1) under the null hypothesis
+that all group-level true effects are equal. For fixed effects, it equals Q_total − Σ Q_within.
+Computed by `subgroup()` and reported in the subgroup plot footer.
 
 **Sampling variance**
 The within-study variance of the effect-size estimate, denoted $v_i$. Depends only on the study's
@@ -195,13 +196,14 @@ the stability of the pooled estimate as evidence accumulated. Implemented by `cu
 visualized by `CumulativeResult.plot()`.
 
 **MetaRegResult**
-The return type of `metareg()`. Holds regression coefficients, standard errors, t-statistics,
-p-values, CIs, τ², R², Q_model, and Q_residual for a mixed-effects meta-regression.
+The return type of `metareg()`. Holds regression coefficients, standard errors, test statistics
+(z, or t under Hartung-Knapp), p-values, CIs, the residual τ², I² and H², R², Q_model, and
+Q_residual for a mixed-effects meta-regression.
 
 **Meta-regression**
 A weighted least-squares regression of effect sizes on study-level moderators. Numeric moderators
-are used as-is; categorical moderators are dummy-coded. τ² is re-estimated via REML for the mixed
-model. Implemented by `metareg()` and visualized by `MetaRegResult.plot()`.
+are used as-is; categorical moderators are dummy-coded. The residual τ² is estimated with the
+pooled result's method. Implemented by `metareg()` and visualized by `MetaRegResult.plot()`.
 
 **Mixed model**
 A meta-regression model that includes both fixed-effect moderators and a random-effects residual τ².
@@ -209,15 +211,17 @@ Allows study true effects to vary around a moderator-predicted mean.
 
 **Q_model**
 Omnibus Wald test for the non-intercept coefficients in a meta-regression. Follows χ²(p − 1) under
-the null that all moderator coefficients are zero.
+the null that all moderator coefficients are zero. Under the Hartung-Knapp adjustment, it is an
+F-statistic on (p − 1, k − p) degrees of freedom.
 
 **Q_residual**
-Residual heterogeneity Q after accounting for moderators in a meta-regression. Follows χ²(k − p)
-under the null of no remaining heterogeneity.
+Residual heterogeneity Q after accounting for moderators in a meta-regression, with fixed-effects
+weights. Follows χ²(k − p) under the null of no remaining heterogeneity.
 
 **R² (pseudo)**
 The proportion of between-study variance (τ²) explained by moderators in a meta-regression:
-max(0, (τ²_null − τ²_model) / τ²_null). R² = 0 when the model does not reduce τ².
+max(0, (τ²_null − τ²_model) / τ²_null), with both τ² from the same estimator. R² = 0 when the model
+does not reduce τ². For fixed effects, it is the adjusted R² of the weighted regression.
 
 **Prediction interval**
 $\hat\mu \pm c \sqrt{\hat\tau^2 + \operatorname{SE}(\hat\mu)^2}$: the interval within which the
