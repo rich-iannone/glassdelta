@@ -803,6 +803,51 @@ mh_rows <- do.call(rbind, lapply(names(mh_data), function(d) cbind(dataset = d, 
 write.csv(mh_rows, "tests/fixtures/metafor_mh_data.csv", row.names = FALSE)
 cat("Wrote", nrow(mh_rows), "rows to tests/fixtures/metafor_mh_data.csv\n")
 
+# ── Three-level model: rma.mv(random = ~ 1 | cluster/obs) ────────────────────
+#
+# Case meta3|dataset|method|test, with test z or knha. nlminb optimizes the variance components
+# on the log scale, so both datasets have interior solutions (metafor cannot reach τ² = 0). It
+# stops short of the exact optimum (its optimizers disagree in σ² at ~1e-7), so `ll` records the
+# log-likelihood that the tests compare against. rel.tol = 1e-12 fails for assink2016 REML, which
+# falls back to 1e-10. I2_* are Viechtbauer's multilevel I², from the P matrix of the
+# fixed-effects weights. The data go to tests/fixtures/metafor_meta3_data.csv (`dataset`,
+# `cluster`, `yi`, `vi`).
+
+add("meta", metafor_version = as.character(packageVersion("metafor")))
+
+meta3_data <- list(
+  konstantopoulos2011 = with(dat.konstantopoulos2011,
+                             data.frame(cluster = district, yi = yi, vi = vi)),
+  assink2016 = with(dat.assink2016, data.frame(cluster = study, yi = yi, vi = vi))
+)
+for (d in names(meta3_data)) {
+  dat <- meta3_data[[d]]
+  dat$obs <- seq_len(nrow(dat))
+  W <- diag(1 / dat$vi)
+  X <- matrix(1, nrow(dat))
+  P <- W - W %*% X %*% solve(t(X) %*% W %*% X) %*% t(X) %*% W
+  for (meth in c("REML", "ML")) {
+    for (test in c("z", "knha")) {
+      fit_mv <- function(rel_tol) suppressWarnings(rma.mv(
+        yi, vi, random = ~ 1 | cluster/obs, data = dat, method = meth, test = test,
+        control = list(rel.tol = rel_tol, iter.max = 10000, eval.max = 10000)
+      ))
+      fit <- tryCatch(fit_mv(1e-12), error = function(e) fit_mv(1e-10))
+      i2 <- 100 * fit$sigma2 / (sum(fit$sigma2) + (fit$k - fit$p) / sum(diag(P)))
+      add(paste("meta3", d, meth, test, sep = "|"),
+          est = fit$beta[1], se = fit$se, zval = fit$zval, pval = fit$pval, ci_lb = fit$ci.lb,
+          ci_ub = fit$ci.ub, sigma2_between = fit$sigma2[1], sigma2_within = fit$sigma2[2],
+          I2_between = i2[1], I2_within = i2[2], QE = fit$QE, QEp = fit$QEp,
+          ll = as.numeric(logLik(fit)), k = fit$k, n_clusters = fit$s.nlevels[1])
+    }
+  }
+}
+write_fixture("meta3")
+meta3_rows <- do.call(rbind, lapply(names(meta3_data),
+                                    function(d) cbind(dataset = d, meta3_data[[d]])))
+write.csv(meta3_rows, "tests/fixtures/metafor_meta3_data.csv", row.names = FALSE)
+cat("Wrote", nrow(meta3_rows), "rows to tests/fixtures/metafor_meta3_data.csv\n")
+
 # ── Effect sizes: escalc() ───────────────────────────────────────────────────
 #
 # One row per study, in tests/fixtures/metafor_es.csv: `case` (glassdelta measure|dataset),
