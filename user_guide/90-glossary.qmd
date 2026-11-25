@@ -264,6 +264,14 @@ Displayed in the forest plot footer alongside the τ² CI.
 The between-study variance parameter in a random-effects model. τ² = 0 reduces to fixed effects.
 GlassDelta offers six estimators: DL, REML, ML, PM, EB, SJ.
 
+**Three-level (multilevel) model**
+A random-effects model for effect sizes nested in clusters (outcomes within studies, studies
+within research groups) that splits the heterogeneity into a within-cluster τ²_w and a
+between-cluster τ²_b, both estimated by REML or ML and constrained to be ≥ 0. I² is split the
+same way, with Viechtbauer's multilevel I². Implemented by `meta3()`, following metafor's
+`rma.mv(yi, vi, random = ~ 1 | cluster/effect)`; its `Meta3Result` also holds the test of μ = 0
+and Cochran's Q.
+
 **Trim-and-fill**
 A publication-bias correction that iteratively estimates the number of missing studies (k0) on one
 side of the funnel, trims extreme studies to find a more symmetric centre, then imputes k0 mirror-image
