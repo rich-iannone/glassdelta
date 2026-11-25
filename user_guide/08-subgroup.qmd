@@ -111,8 +111,8 @@ sg.plot(back_transform=False)
 
 ## Settings inheritance
 
-`subgroup()` inherits method, confidence level, and Hartung-Knapp setting from
-the original `MetaResult`. To run subgroup analysis with different settings,
+`subgroup()` inherits method, confidence level, Hartung-Knapp setting and
+prediction-interval type (`pi_type`) from the original `MetaResult`. To run subgroup analysis with different settings,
 fit a new result first.
 
 ```{python}
