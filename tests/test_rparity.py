@@ -63,6 +63,7 @@ META = _load("meta")
 GOSH = _load("gosh")
 METAREG = _load("metareg")
 SUBGROUP = _load("subgroup")
+INFLUENCE = _load("influence")
 DATA = _load_data()
 
 
@@ -635,6 +636,35 @@ def test_subgroup(case: str) -> None:
     _check(case, "QMp", sg.q_between_pvalue, TOL_ITER, SUBGROUP)
 
 
+# ── Influence diagnostics ─────────────────────────────────────────────────────
+
+
+@_IGNORE_LOCAL_MAX
+@pytest.mark.parametrize("case", _cases("influence", INFLUENCE))
+def test_influence(case: str) -> None:
+    _, dname, method, test = case.split("|")
+    es = _data_es(dname)
+    m = gd.meta(es, method=method, hartung_knapp=test == "knha")
+    inf = gd.influence(es, m)
+    b = gd.baujat(es, m)
+    for i in range(es.k):
+        for key, value in [
+            ("rstudent", inf.rstudent[i]),
+            ("dffits", inf.dffits[i]),
+            ("cook", inf.cook_d[i]),
+            ("covr", inf.cov_r[i]),
+            ("tau2del", inf.tau2_del[i]),
+            ("QEdel", inf.q_del[i]),
+            ("hat", inf.hat[i]),
+            ("weight", inf.weight[i]),
+            ("dfbs", inf.dfbetas[i]),
+            ("baujat_x", b.heterogeneity[i]),
+            ("baujat_y", b.influence[i]),
+        ]:
+            _check(case, f"{key}{i + 1}", value, TOL_ITER, INFLUENCE)
+        assert inf.is_influential[i] == (INFLUENCE[case][f"inf{i + 1}"] == "1"), f"{case} {i}"
+
+
 def test_fixture_is_complete() -> None:
     assert REF["meta"]["metafor_version"]
     assert len(_cases("trimfill")) == 3 * 7 * 2 * 3
@@ -671,3 +701,5 @@ def test_fixture_is_complete() -> None:
     assert SUBGROUP["meta"]["metafor_version"]
     assert SUBGROUP["meta"]["meta_version"]
     assert len(_cases("subgroup", SUBGROUP)) == (6 + 5) * 4 * 2
+    assert INFLUENCE["meta"]["metafor_version"]
+    assert len(_cases("influence", INFLUENCE)) == 6 * 6 * 2
