@@ -113,8 +113,8 @@ print(f"Adjusted OR  = {np.exp(tf.adjusted.estimate):.3f} "
 
 ## Settings inheritance
 
-`trimfill()` uses the method, confidence level, and Hartung-Knapp setting from
-the `MetaResult`. The adjusted pool is re-fitted with the same settings.
+`trimfill()` uses the method, confidence level, Hartung-Knapp setting and
+prediction-interval type (`pi_type`) from the `MetaResult`. The adjusted pool is re-fitted with the same settings.
 
 ```{python}
 m_dl = gd.meta(es, method="DL")
