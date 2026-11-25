@@ -83,6 +83,16 @@ class TestTrimFill:
         r = trimfill(_es(), m)
         assert r.hartung_knapp is True
 
+    def test_pi_type_propagated(self) -> None:
+        r = trimfill(_es(), meta(_es(), pi_type="riley"))
+        assert r.adjusted.pi_type == "riley"
+
+    def test_fe_with_hartung_knapp(self) -> None:
+        # HK needs two studies, so at most k − 2 may be trimmed, as for random effects.
+        r = trimfill(_es(), meta(_es(), method="FE", hartung_knapp=True))
+        assert r.adjusted.hartung_knapp is True
+        assert r.k0 <= K - 2
+
     def test_measure_stored(self) -> None:
         es_or = _es(measure="OR")
         r = trimfill(es_or, _result(es_or))
