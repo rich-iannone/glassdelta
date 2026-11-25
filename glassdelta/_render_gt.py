@@ -2057,7 +2057,7 @@ def metareg_plot(
 
     footer_parts = [
         f"Meta-regression: k={result.k}, p={result.p}, τ²={result.tau2:.4f}, R²={result.r2:.1%}",
-        f"Q_model({result.q_model_df})={result.q_model:.3f} p={result.q_model_pvalue:.4f}  "
+        f"{result._q_model_label()}={result.q_model:.3f} p={result.q_model_pvalue:.4f}  "
         f"Q_res({result.q_residual_df})={result.q_residual:.3f} p={result.q_residual_pvalue:.4f}",
     ]
     footer = "  |  ".join(footer_parts)
