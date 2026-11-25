@@ -3657,10 +3657,10 @@ def doi_plot(
 ) -> Any:
     """Render a Doi plot for publication-bias assessment.
 
-    Studies are plotted at (effect size, |normal quantile of rank|). The
-    vertical orange dashed line marks the pooled estimate. Under no
-    publication bias the plot is symmetric; asymmetry is quantified by the
-    LFK index shown in the footer.
+    Studies are plotted at (effect size, |z-score|) and joined in order of effect size, with
+    |z| = 0 at the top, as in metasens's `doiplot()`. Without small-study effects the plot is a
+    symmetric mountain. The LFK index in the title measures its asymmetry. When `doi()` was
+    given a pooled result, an orange dashed line marks its estimate.
 
     Parameters
     ----------
@@ -3691,11 +3691,7 @@ def doi_plot(
         "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
         "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
     })
-    es = gd.effect_size(
-        bcg, measure="OR",
-        ai="tpos", bi="tneg", ci="cpos", di="cneg",
-        labels="author",
-    )
+    es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es)
     d = gd.doi(es, m)
     d.plot()
@@ -3721,10 +3717,8 @@ def doi_plot(
         x_label = bt_label if back_transform else raw_label
 
     yi = doi_result.yi.copy()
-    orig_est = float(doi_result.original.estimate)
     if back_transform:
         yi = _back_transform(yi, measure)
-        orig_est = float(_back_transform(orig_est, measure))
 
     wi_fe = 1.0 / doi_result.vi
     size_norm = np.sqrt(wi_fe / wi_fe.max()) * 200 + 20
@@ -3732,15 +3726,18 @@ def doi_plot(
     df = pd.DataFrame(
         {
             "x": yi,
-            "y": doi_result.z_vals,
+            "y": doi_result.abs_zscore,
             "label": doi_result.labels,
             "size": size_norm,
+            "order": np.arange(doi_result.k),
         }
     )
 
     x_pad = max((float(yi.max()) - float(yi.min())) * 0.08, 1e-6)
     x_scale = alt.Scale(domain=[float(yi.min()) - x_pad, float(yi.max()) + x_pad])
-    y_scale = alt.Scale(domain=[0.0, float(doi_result.z_vals.max()) * 1.1], zero=True)
+    y_scale = alt.Scale(
+        domain=[0.0, float(doi_result.abs_zscore.max()) * 1.1], zero=True, reverse=True
+    )
 
     x_enc = alt.X(
         "x:Q", scale=x_scale, axis=alt.Axis(title=x_label, titleFontSize=11, labelFontSize=10)
@@ -3748,9 +3745,14 @@ def doi_plot(
     y_enc = alt.Y(
         "y:Q",
         scale=y_scale,
-        axis=alt.Axis(title="|Normal Quantile|", titleFontSize=11, labelFontSize=10),
+        axis=alt.Axis(title="|Z-score|", titleFontSize=11, labelFontSize=10),
     )
 
+    line = (
+        alt.Chart(df)
+        .mark_line(color="#1f77b4", strokeWidth=1.2, opacity=0.6)
+        .encode(x=x_enc, y=y_enc, order="order:Q")
+    )
     pts = (
         alt.Chart(df)
         .mark_point(filled=True, color="#1f77b4", opacity=0.8)
@@ -3770,23 +3772,26 @@ def doi_plot(
         .mark_text(align="left", dx=6, dy=-4, fontSize=10, color="#444")
         .encode(x=alt.X("x:Q", scale=x_scale), y=alt.Y("y:Q", scale=y_scale), text="label:N")
     )
-
-    ref_df = pd.DataFrame({"x": [orig_est]})
-    ref_line = (
-        alt.Chart(ref_df)
-        .mark_rule(strokeDash=[4, 3], color="#e07020", strokeWidth=1.5)
-        .encode(x=alt.X("x:Q", scale=x_scale))
-    )
+    layers = [line, pts, txt]
 
     interp = doi_result.lfk_interpretation
-    footer = (
-        f"Doi plot — method: {doi_result.original.method};  "
-        f"LFK = {doi_result.lfk:.3f} [{interp}];  "
-        f"orange line = pooled estimate;  point area ∝ precision"
-    )
+    footer = f"Doi plot — LFK index = {doi_result.lfk:.2f} [{interp}];  "
+    original = doi_result.original
+    if original is not None:
+        orig_est = float(original.estimate)
+        if back_transform:
+            orig_est = float(_back_transform(orig_est, measure))
+        ref_line = (
+            alt.Chart(pd.DataFrame({"x": [orig_est]}))
+            .mark_rule(strokeDash=[4, 3], color="#e07020", strokeWidth=1.5)
+            .encode(x=alt.X("x:Q", scale=x_scale))
+        )
+        layers.insert(0, ref_line)
+        footer += f"orange line = pooled estimate ({original.method});  "
+    footer += "point area ∝ precision"
 
     return (
-        alt.layer(ref_line, pts, txt)
+        alt.layer(*layers)
         .properties(
             width=width,
             height=height,
