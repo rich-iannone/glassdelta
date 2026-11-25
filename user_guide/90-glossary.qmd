@@ -144,6 +144,13 @@ A τ² estimator that maximizes the full log-likelihood (without the REML correc
 effects). Biased downward relative to REML. Useful for likelihood ratio tests comparing models with
 different fixed parts.
 
+**Mantel-Haenszel (MH) method**
+A fixed-effects pooling of 2×2 tables that works from the raw cell counts rather than from
+per-study estimates, so it needs no continuity correction and suits sparse data. Implemented by
+`meta_mh()`, following metafor's `rma.mh()`. Its `MetaMHResult` also holds Cochran's Q around the
+MH estimate and, for the odds ratio, the Cochran-Mantel-Haenszel test and Tarone's test for
+heterogeneity.
+
 **MetaResult**
 The return type of `meta()`. Holds the pooled estimate, standard error, confidence interval, τ², I²,
 H², Q, Q df, Q p-value, study weights, pooling method, confidence level, and the `hartung_knapp`
