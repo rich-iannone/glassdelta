@@ -18,13 +18,14 @@ for clinical or policy decisions.
 
 Under the random-effects model the prediction interval is
 
-$$\hat\mu \;\pm\; t_{k-2,\,\alpha/2} \;\sqrt{\hat\tau^2 + \widehat{\operatorname{Var}}(\hat\mu)}$$
+$$\hat\mu \;\pm\; c \;\sqrt{\hat\tau^2 + \operatorname{SE}(\hat\mu)^2}$$
 
-where $\widehat{\operatorname{Var}}(\hat\mu) = 1 / \sum_i w_i$ is the
-variance of the pooled mean and the $t$ quantile uses $k - 2$ degrees of
-freedom (Higgins et al., 2009). The interval requires at least three
-studies; GlassDelta returns `None` for fewer studies or fixed-effects
-models.
+where $\operatorname{SE}(\hat\mu)$ is the standard error of the pooled mean.
+As in metafor's `predict()`, the critical value $c$ is the normal quantile
+by default, and the $t_{k-1}$ quantile when the model was fitted with
+`hartung_knapp=True`. In that case $\operatorname{SE}(\hat\mu)$ is the
+Hartung-Knapp standard error. Other choices are available through `pi_type`
+(see below). GlassDelta returns `None` for fixed-effects models.
 
 ```{python}
 import pandas as pd
@@ -91,11 +92,34 @@ values in the footer text:
 m.forest(es, add_pi=False)
 ```
 
-## Fixed effects and small k
+## Choosing the critical value
 
-The PI is `None` for fixed-effects models (τ² = 0 by assumption, so no
-between-study variability to predict) and for k < 3 (t_{k-2} is undefined
-for one degree of freedom):
+`meta()` takes the `pi_type` options of metafor's `predict()`:
+
+| `pi_type` | Interval |
+|-----------|----------|
+| `"default"` | $\hat\mu \pm z \sqrt{\hat\tau^2 + \operatorname{SE}^2}$, or $t_{k-1}$ with `hartung_knapp=True` |
+| `"simple"` | $\hat\mu \pm z\,\hat\tau$, ignoring the uncertainty in $\hat\mu$ |
+| `"riley"` | $\hat\mu \pm t_{k-2} \sqrt{\hat\tau^2 + \operatorname{SE}^2}$ (Higgins, Thompson & Spiegelhalter, 2009; Riley et al., 2011) |
+| `"t"` | $\hat\mu \pm t_{k-1} \sqrt{\hat\tau^2 + \operatorname{SE}^2}$ |
+
+The degrees of freedom are at least 1, so every option works with k = 2.
+The $t_{k-2}$ interval is the one most often recommended for reporting, and
+it is much wider than the default when k is small:
+
+```{python}
+for pi_type in ("default", "simple", "riley", "t"):
+    p = gd.meta(es, method="REML", pi_type=pi_type)
+    print(f"{pi_type:8s} [{np.exp(p.pred_low):.3f}, {np.exp(p.pred_high):.3f}]")
+```
+
+Downstream functions such as `subgroup()`, `cumulative()` and `trimfill()`
+reuse the `pi_type` of the result they are given.
+
+## Fixed effects
+
+The PI is `None` for fixed-effects models, where τ² = 0 by assumption, so
+there is no between-study variability to predict:
 
 ```{python}
 m_fe = gd.meta(es, method="FE")
