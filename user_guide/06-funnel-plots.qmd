@@ -134,6 +134,37 @@ The classic version:
 gd.egger_test(es, model="lm")
 ```
 
+### Using the model's settings
+
+`m.egger_test(es)` runs the test with the τ² method, Hartung-Knapp setting and
+confidence level of the fitted model, as `regtest()` does when given a fitted
+model in metafor:
+
+```{python}
+m_hk = gd.meta(es, method="DL", hartung_knapp=True)
+m_hk.egger_test(es)
+```
+
+### Other predictors
+
+`predictor` swaps the standard error for another measure of precision, as in
+`regtest()`: the sampling variance (`"vi"`), or the sample size n (`"ni"`) and its
+transforms 1/n (`"ninv"`), √n (`"sqrtni"`) and 1/√n (`"sqrtninv"`). Sample-size
+predictors avoid a known artefact of the standard error for odds ratios and
+SMDs: their sampling variance depends on the effect itself, which can make a
+symmetric funnel look asymmetric.
+
+`effect_size()` records each study's total sample size in `es.ni` (here, all
+four cells of each 2×2 table), and `egger_test()` uses it by default. Pass `ni=`
+to supply other sample sizes.
+
+```{python}
+gd.egger_test(es, predictor="sqrtninv")
+```
+
+For `"ni"` and `"sqrtni"`, which grow rather than vanish with precision, there is
+no limit estimate and it is reported as `nan`.
+
 A significant p-value (typically < 0.1, given the low power with few studies)
 suggests asymmetry. The BCG data have substantial heterogeneity rather than
 publication bias, so the asymmetry here reflects geographic latitude effects.
