@@ -65,6 +65,7 @@ GOSH = _load("gosh")
 METAREG = _load("metareg")
 SUBGROUP = _load("subgroup")
 INFLUENCE = _load("influence")
+MH = _load("mh")
 DATA = _load_data()
 
 
@@ -707,6 +708,68 @@ def test_influence(case: str) -> None:
         assert inf.is_influential[i] == (INFLUENCE[case][f"inf{i + 1}"] == "1"), f"{case} {i}"
 
 
+# ── Mantel-Haenszel ───────────────────────────────────────────────────────────
+
+
+MH_DATA = {
+    name: d.drop(columns="dataset")
+    for name, d in pd.read_csv(_FIXTURES / "metafor_mh_data.csv").groupby("dataset")
+}
+_MH_VARIANTS: dict[str, dict[str, Any]] = {
+    "default": {},
+    "add0": {"cc": None},
+    "keep00": {"drop00": False},
+    "nocorrect": {"correct": False},
+    "level90": {"conf_level": 0.90},
+}
+
+
+def _check_nan(case: str, key: str, actual: float, ref: Ref) -> None:
+    expected = float(ref[case][key])
+    if np.isnan(expected):
+        assert np.isnan(actual), f"{case} {key}"
+    else:
+        assert actual == pytest.approx(expected, rel=TOL_EXACT, abs=TOL_EXACT), f"{case} {key}"
+
+
+@pytest.mark.parametrize("case", _cases("mh", MH))
+def test_meta_mh(case: str) -> None:
+    _, dname, measure, variant = case.split("|")
+    tab = MH_DATA[dname]
+    res = gd.meta_mh(
+        tab, ai="ai", bi="bi", ci="ci", di="di", measure=measure, **_MH_VARIANTS[variant]
+    )
+    to_log = np.log if measure != "RD" else (lambda x: x)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        lo, hi = to_log(res.ci_low), to_log(res.ci_high)
+    for key, value in [
+        ("est", res.log_estimate),
+        ("se", res.se_log),
+        ("zval", res.z),
+        ("pval", res.p_value),
+        ("ci_lb", lo),
+        ("ci_ub", hi),
+        ("QE", res.q),
+        ("QEp", res.q_pvalue),
+        ("I2", res.i2),
+        ("H2", res.h2),
+    ]:
+        _check_nan(case, key, value, MH)
+    assert res.k == int(MH[case]["k"])
+    assert res.q_df == max(0, int(MH[case]["k_yi"]) - 1)
+    if measure == "OR":
+        for key, value in [
+            ("MH", res.cmh),
+            ("MHp", res.cmh_pvalue),
+            ("TA", res.tarone),
+            ("TAp", res.tarone_pvalue),
+        ]:
+            _check_nan(case, key, value, MH)
+        assert res.tarone_df == max(0, int(float(MH[case]["k_pos"])) - 1)
+    else:
+        assert np.isnan(res.cmh) and np.isnan(res.tarone)
+
+
 def test_fixture_is_complete() -> None:
     assert REF["meta"]["metafor_version"]
     assert len(_cases("trimfill")) == 3 * 7 * 3 * 3
@@ -746,3 +809,6 @@ def test_fixture_is_complete() -> None:
     assert len(_cases("subgroup", SUBGROUP)) == (6 + 5) * 4 * 2
     assert INFLUENCE["meta"]["metafor_version"]
     assert len(_cases("influence", INFLUENCE)) == 6 * 6 * 2
+    assert MH["meta"]["metafor_version"]
+    assert len(_cases("mh", MH)) == 4 * 3 * 5
+    assert set(MH_DATA) == {"bcg", "nissen_mi", "nissen_death", "zero_ctrl"}
