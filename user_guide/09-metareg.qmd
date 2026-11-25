@@ -52,7 +52,9 @@ m = gd.meta(es, method="REML")
 ## Fitting a meta-regression
 
 Pass `metareg()` the effect sizes, the pooled result, and a dict mapping
-moderator names to arrays. The τ² is re-estimated via REML for the mixed model.
+moderator names to arrays. The residual τ² of the mixed model is estimated with
+the pooled result's method (here REML). `metareg()` follows metafor's
+`rma(mods = )` and matches it numerically.
 
 ```{python}
 mr = gd.metareg(es, m, {"ablat": bcg["ablat"]})
@@ -61,11 +63,14 @@ mr
 
 The output shows:
 
+- **τ², I²**: the residual between-study variance, and the share of the residual
+  variability it accounts for
+- **R²**: pseudo-R², the proportion of the τ² of the intercept-only model that the
+  moderators explain
 - **coef**: regression coefficient for each predictor (log-scale for OR)
-- **SE / t / p**: standard error, t-statistic, and two-sided p-value (df = k − p)
+- **SE / z / p**: standard error, z-statistic, and two-sided p-value
 - **Q_model**: omnibus Wald test for all non-intercept coefficients (χ² with p − 1 df)
-- **Q_res**: residual heterogeneity Q (k − p df)
-- **R²**: pseudo-R², proportion of τ²_null explained by the moderators
+- **Q_res**: residual heterogeneity Q, with fixed-effects weights (k − p df)
 
 Absolute latitude has a significant negative coefficient: trials at higher
 latitudes show stronger protective effects (consistent with UV exposure
@@ -95,8 +100,11 @@ All results are plain dicts keyed by predictor name:
 print(f"ablat: coef = {mr.coef['ablat']:.4f}")
 print(f"  95% CI: [{mr.ci_low['ablat']:.4f}, {mr.ci_high['ablat']:.4f}]")
 print(f"  p = {mr.pval['ablat']:.4f}")
-print(f"  τ² = {mr.tau2:.4f},  R² = {mr.r2:.1%}")
+print(f"  τ² = {mr.tau2:.4f},  I² = {mr.i2:.1f}%,  R² = {mr.r2:.1%}")
 ```
+
+`mr.stat` holds the test statistics, and `mr.r2` is a proportion, while `mr.i2`
+is in percent, as in `MetaResult`.
 
 ## Categorical moderators
 
@@ -123,14 +131,32 @@ mr_multi
 
 ## Settings inheritance
 
-`metareg()` inherits the τ² method and confidence level from the `MetaResult`.
-To use different settings, fit a new `meta()` first.
+`metareg()` inherits the τ² method, confidence level and Hartung-Knapp setting
+from the `MetaResult`. To use different settings, fit a new `meta()` first.
 
 ```{python}
 m_fe = gd.meta(es, method="FE")
 mr_fe = gd.metareg(es, m_fe, {"ablat": bcg["ablat"]})
-print(f"FE meta-regression  τ² = {mr_fe.tau2:.4f}  (τ² fixed at 0)")
+print(f"FE meta-regression  τ² = {mr_fe.tau2:.4f}  (τ² fixed at 0),  R² = {mr_fe.r2:.1%}")
 ```
+
+With fixed effects there is no τ² to explain, so R² is the adjusted R² of the
+weighted regression instead, as in metafor.
+
+### The Knapp-Hartung adjustment
+
+If the result uses `hartung_knapp=True`, the meta-regression gets the Knapp and
+Hartung (2003) adjustment, metafor's `test = "knha"`. The covariance matrix of
+the coefficients is scaled by the weighted residual sum of squares over k − p,
+the coefficients get t-tests on k − p degrees of freedom, and the omnibus test
+becomes an F-test on (p − 1, k − p) degrees of freedom:
+
+```{python}
+m_hk = gd.meta(es, method="REML", hartung_knapp=True)
+gd.metareg(es, m_hk, {"ablat": bcg["ablat"]})
+```
+
+`df` holds the k − p degrees of freedom, and is `None` without the adjustment.
 
 ## Method on MetaResult
 
