@@ -143,7 +143,8 @@ def test_egger_rma(case: str) -> None:
 
 @pytest.mark.parametrize("case", _cases("trimfill"))
 def test_trimfill(case: str) -> None:
-    _, dname, method, side, estimator = case.split("|")
+    _, dname, method, side_key, estimator = case.split("|")
+    side = None if side_key == "auto" else side_key  # "auto": metafor chooses the side
     es = _dataset(dname)
     m = gd.meta(es, method=method)
     if "error" in REF[case]:
@@ -151,6 +152,7 @@ def test_trimfill(case: str) -> None:
             gd.trimfill(es, m, side=side, estimator=estimator)
         return
     tf = gd.trimfill(es, m, side=side, estimator=estimator)
+    assert tf.side == REF[case]["side"]
     assert tf.k0 == int(REF[case]["k0"])
     if REF[case]["se_k0"] == "NaN":
         assert np.isnan(tf.se_k0), case
@@ -667,7 +669,7 @@ def test_influence(case: str) -> None:
 
 def test_fixture_is_complete() -> None:
     assert REF["meta"]["metafor_version"]
-    assert len(_cases("trimfill")) == 3 * 7 * 2 * 3
+    assert len(_cases("trimfill")) == 3 * 7 * 3 * 3
     assert len(_cases("egger")) == 3 * 7
     assert TAU2["meta"]["metafor_version"]
     assert len(_cases("tau2", TAU2)) == 6 * 6
