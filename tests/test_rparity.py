@@ -20,6 +20,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.stats import rankdata
 
 import glassdelta as gd
 from glassdelta._effect_sizes import EffectSizeResult
@@ -60,6 +61,8 @@ PROFILE = _load("profile")
 LFK = _load("lfk")
 META = _load("meta")
 GOSH = _load("gosh")
+METAREG = _load("metareg")
+SUBGROUP = _load("subgroup")
 DATA = _load_data()
 
 
@@ -575,6 +578,63 @@ def test_gosh(case: str) -> None:
         assert g.i2s[j] == pytest.approx(i2_ref, rel=TOL_ITER, abs=100 * TOL_ITER), case
 
 
+# ── Meta-regression ───────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("case", _cases("metareg", METAREG))
+def test_metareg(case: str) -> None:
+    _, dname, method, test, mods = case.split("|")
+    es = _data_es(dname)
+    x = DATA[dname][2]
+    moderators = {"x": x} if mods == "x" else {"x": x, "x2": x**2}
+    m = gd.meta(es, method=method, hartung_knapp=test == "knha")
+    mr = gd.metareg(es, m, moderators)
+    assert mr.df == (mr.k - mr.p if test == "knha" else None)
+    for key, value in [
+        ("tau2", mr.tau2),
+        ("QM", mr.q_model),
+        ("QMp", mr.q_model_pvalue),
+        ("QE", mr.q_residual),
+        ("QEp", mr.q_residual_pvalue),
+        ("H2", mr.h2),
+    ]:
+        _check(case, key, value, TOL_ITER, METAREG)
+    # I² and R² are in percent; see test_gosh for why I² gets 100 · TOL_ITER.
+    for key, value in [("I2", mr.i2), ("R2", 100 * mr.r2)]:
+        expected = float(METAREG[case][key])
+        assert value == pytest.approx(expected, rel=TOL_ITER, abs=100 * TOL_ITER), f"{case} {key}"
+    for j, name in enumerate(mr.predictor_names):
+        for key, value in [
+            ("b", mr.coef[name]),
+            ("se", mr.se[name]),
+            ("stat", mr.stat[name]),
+            ("pval", mr.pval[name]),
+            ("ci_lb", mr.ci_low[name]),
+            ("ci_ub", mr.ci_high[name]),
+        ]:
+            _check(case, f"{key}{j}", value, TOL_ITER, METAREG)
+
+
+# ── Subgroups ─────────────────────────────────────────────────────────────────
+
+
+@_IGNORE_LOCAL_MAX
+@pytest.mark.parametrize("case", _cases("subgroup", SUBGROUP))
+def test_subgroup(case: str) -> None:
+    _, dname, split, method, test = case.split("|")
+    es = _data_es(dname)
+    x = DATA[dname][2]
+    if split == "halves":
+        groups = np.where(x > np.median(x), "hi", "lo")
+    else:
+        groups = np.ceil(3 * rankdata(x, method="ordinal") / len(x)).astype(int).astype(str)
+    m = gd.meta(es, method=method, hartung_knapp=test == "knha")
+    sg = gd.subgroup(es, m, groups)
+    assert sg.q_between_df == len(set(groups)) - 1
+    _check(case, "QM", sg.q_between, TOL_ITER, SUBGROUP)
+    _check(case, "QMp", sg.q_between_pvalue, TOL_ITER, SUBGROUP)
+
+
 def test_fixture_is_complete() -> None:
     assert REF["meta"]["metafor_version"]
     assert len(_cases("trimfill")) == 3 * 7 * 2 * 3
@@ -606,3 +666,8 @@ def test_fixture_is_complete() -> None:
     assert len(_cases("pool", META)) == 10 * 4 * 2 * 2
     assert GOSH["meta"]["metafor_version"]
     assert len(_cases("gosh", GOSH)) == 4 * 3
+    assert METAREG["meta"]["metafor_version"]
+    assert len(_cases("metareg", METAREG)) == 5 * 6 * 2 * 2
+    assert SUBGROUP["meta"]["metafor_version"]
+    assert SUBGROUP["meta"]["meta_version"]
+    assert len(_cases("subgroup", SUBGROUP)) == (6 + 5) * 4 * 2
