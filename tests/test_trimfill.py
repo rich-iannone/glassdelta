@@ -133,6 +133,11 @@ class TestTrimFill:
         r = trimfill(_es(), _result(), side="right")
         assert r.k0 >= 0
 
+    def test_es_mismatch_raises(self) -> None:
+        es3 = EffectSizeResult(yi=YI[:3].copy(), vi=VI[:3].copy(), measure="SMD")
+        with pytest.raises(ValueError, match="trimfill"):
+            trimfill(es3, _result())
+
     def test_invalid_side_raises(self) -> None:
         with pytest.raises(ValueError):
             trimfill(_es(), _result(), side="middle")
@@ -196,7 +201,7 @@ class TestTrimFill:
         vi = np.array([0.01, 0.01, 0.01])
         es = EffectSizeResult(yi=yi, vi=vi, measure="SMD")
         m = meta(es)
-        r = trimfill(es, m)
+        r = trimfill(es, m, side="left")
         assert r.k0 < len(yi)
 
 
@@ -304,15 +309,41 @@ class TestTrimFillNumerics:
         assert right.adjusted.estimate == pytest.approx(-left.adjusted.estimate)
 
     def test_bcg_reml(self) -> None:
-        # dat.bcg, log RR, REML. metafor's default side for these data is "right" (the
-        # Egger-type slope on sqrt(vi) is negative).
-        # Matches metafor 5.2-1; full coverage of this case is in tests/test_rparity.py.
+        # dat.bcg, log RR, REML. Matches metafor 5.2-1; full coverage of this case is in
+        # tests/test_rparity.py.
         es = _bcg()
         m = meta(es, method="REML")
         assert trimfill(es, m, side="left").k0 == 0
         right = trimfill(es, m, side="right")
         assert right.k0 == 1
         assert right.adjusted.estimate == pytest.approx(-0.6571, abs=5e-4)
+
+    def test_default_side_bcg_is_right(self) -> None:
+        # The Egger-type slope on sqrt(vi) is negative for these data, so metafor picks "right".
+        es = _bcg()
+        m = meta(es, method="REML")
+        auto = trimfill(es, m)
+        assert auto.side == "right"
+        assert auto.k0 == trimfill(es, m, side="right").k0
+        assert m.trimfill(es).side == "right"
+
+    def test_default_side_sel_is_left(self) -> None:
+        es = EffectSizeResult(yi=SEL_YI.copy(), vi=SEL_SEI**2, measure="SMD")
+        assert trimfill(es, meta(es, method="REML")).side == "left"
+
+    @pytest.mark.parametrize("method", ["FE", "DL", "REML"])
+    def test_default_side_follows_slope_sign(self, method: str) -> None:
+        # The side flips with the sign of the effects.
+        es = EffectSizeResult(yi=SEL_YI.copy(), vi=SEL_SEI**2, measure="SMD")
+        es_neg = EffectSizeResult(yi=-SEL_YI, vi=SEL_SEI**2, measure="SMD")
+        assert trimfill(es, meta(es, method=method)).side == "left"
+        assert trimfill(es_neg, meta(es_neg, method=method)).side == "right"
+
+    def test_default_side_equal_variances_raises(self) -> None:
+        # The slope on sqrt(vi) is not identified; metafor errors too.
+        es = EffectSizeResult(yi=np.array([0.0, 0.2, 0.5, 0.1]), vi=np.full(4, 0.01), measure="SMD")
+        with pytest.raises(ValueError, match="side"):
+            trimfill(es, meta(es))
 
     def test_maxiter_exceeded_raises(self) -> None:
         es = EffectSizeResult(yi=SEL_YI.copy(), vi=SEL_SEI**2, measure="SMD")
@@ -439,6 +470,6 @@ class TestTrimFillFunnelShape:
         vi_sym = np.ones(6) * 0.01
         es_sym = EffectSizeResult(yi=yi_sym, vi=vi_sym, measure="SMD")
         m_sym = meta(es_sym, method="REML")
-        r_sym = trimfill(es_sym, m_sym)
+        r_sym = trimfill(es_sym, m_sym, side="left")
         chart = trimfill_plot(es_sym, r_sym)
         assert chart is not None
