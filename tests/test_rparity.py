@@ -25,7 +25,7 @@ from scipy.stats import rankdata
 
 import glassdelta as gd
 from glassdelta._effect_sizes import EffectSizeResult
-from glassdelta._models import _tau2_mixed, _wls_fit
+from glassdelta._models import _meta3_loglik, _tau2_mixed, _wls_fit
 
 pytestmark = pytest.mark.rparity
 
@@ -66,6 +66,7 @@ METAREG = _load("metareg")
 SUBGROUP = _load("subgroup")
 INFLUENCE = _load("influence")
 MH = _load("mh")
+META3 = _load("meta3")
 DATA = _load_data()
 
 
@@ -770,6 +771,66 @@ def test_meta_mh(case: str) -> None:
         assert np.isnan(res.cmh) and np.isnan(res.tarone)
 
 
+# ── Three-level model ─────────────────────────────────────────────────────────
+
+
+META3_DATA = {
+    name: d.drop(columns="dataset")
+    for name, d in pd.read_csv(_FIXTURES / "metafor_meta3_data.csv").groupby("dataset")
+}
+# metafor's nlminb stops short of the optimum: its own optimizers disagree in σ² at ~1e-7.
+TOL_META3 = 1e-6
+
+
+def _meta3_ll(
+    yi: np.ndarray, vi: np.ndarray, cluster: np.ndarray, theta: np.ndarray, reml: bool
+) -> float:
+    """metafor's logLik() for the 3-level model at θ = (σ²_between, σ²_within)."""
+    _, ids = np.unique(cluster, return_inverse=True)
+    groups = [np.flatnonzero(ids == j) for j in range(int(ids.max()) + 1)]
+    k = len(yi)
+    ll = _meta3_loglik(yi, vi, groups, theta, reml)
+    if reml:  # metafor keeps the constant 0.5 log|X'X| = 0.5 log k
+        return ll - 0.5 * (k - 1) * np.log(2 * np.pi) + 0.5 * np.log(k)
+    return ll - 0.5 * k * np.log(2 * np.pi)
+
+
+@pytest.mark.parametrize("case", _cases("meta3", META3))
+def test_meta3(case: str) -> None:
+    _, dname, method, test = case.split("|")
+    dat = META3_DATA[dname]
+    yi, vi, cluster = dat["yi"].to_numpy(), dat["vi"].to_numpy(), dat["cluster"].to_numpy()
+    es = EffectSizeResult(yi=yi, vi=vi, measure="SMD")
+    res = gd.meta3(es, cluster, method=method, hartung_knapp=test == "knha")
+    ref = META3[case]
+    assert res.converged
+    assert res.k == int(ref["k"])
+    assert res.n_clusters == int(ref["n_clusters"])
+    for key, value in [
+        ("est", res.estimate),
+        ("se", res.se),
+        ("zval", res.zval),
+        ("pval", res.pval),
+        ("ci_lb", res.ci_low),
+        ("ci_ub", res.ci_high),
+        ("sigma2_between", res.tau2_between),
+        ("sigma2_within", res.tau2_within),
+        ("I2_between", res.i2_between),
+        ("I2_within", res.i2_within),
+    ]:
+        _check(case, key, value, TOL_META3, META3)
+    _check(case, "QE", res.q, TOL_EXACT, META3)
+    _check(case, "QEp", res.q_pvalue, TOL_EXACT, META3)
+    # The likelihood matches metafor's at metafor's estimates, and glassdelta's optimum is at
+    # least as high.
+    reml = method == "REML"
+    r_theta = np.array([float(ref["sigma2_between"]), float(ref["sigma2_within"])])
+    r_ll = float(ref["ll"])
+    _check(case, "ll", _meta3_ll(yi, vi, cluster, r_theta, reml), TOL_EXACT, META3)
+    ours = np.array([res.tau2_between, res.tau2_within])
+    assert _meta3_ll(yi, vi, cluster, ours, reml) >= r_ll - 1e-12 * abs(r_ll)
+
+
 def test_fixture_is_complete() -> None:
     assert REF["meta"]["metafor_version"]
     assert len(_cases("trimfill")) == 3 * 7 * 3 * 3
@@ -812,3 +873,6 @@ def test_fixture_is_complete() -> None:
     assert MH["meta"]["metafor_version"]
     assert len(_cases("mh", MH)) == 4 * 3 * 5
     assert set(MH_DATA) == {"bcg", "nissen_mi", "nissen_death", "zero_ctrl"}
+    assert META3["meta"]["metafor_version"]
+    assert len(_cases("meta3", META3)) == 2 * 2 * 2
+    assert set(META3_DATA) == {"konstantopoulos2011", "assink2016"}
