@@ -28,8 +28,8 @@ Every GlassDelta analysis follows the same three-step workflow:
   Sidik-Jonkman (SJ)
 - **Hartung-Knapp variance adjustment**: scales the standard error by √(Q\*/(k−1)) and uses a
   t_{k−1} reference distribution for better small-sample coverage
-- **Heterogeneity statistics**: Cochran's Q, I², H², and τ² always computed from fixed-effects
-  weights for comparability across models
+- **Heterogeneity statistics**: Cochran's Q, τ², and I² and H² defined as in metafor (from τ²
+  for random-effects models, from Q for fixed effects)
 - **Forest plots**: study squares sized by weight, summary diamond, back-transformed axes for
   log-scale measures, and a heterogeneity footer
 - **Backend-agnostic input**: narwhals accepts pandas, Polars, or PyArrow DataFrames with identical
