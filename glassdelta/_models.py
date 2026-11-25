@@ -320,7 +320,7 @@ class MetaResult:
     estimate : float
         Pooled effect-size estimate.
     se : float
-        Standard error of `estimate` (Hartung-Knapp adjusted when applicable).
+        Standard error of `estimate` (Hartung-Knapp adjusted when `hartung_knapp` is True).
     ci_low : float
         Lower bound of the confidence interval.
     ci_high : float
@@ -328,9 +328,11 @@ class MetaResult:
     tau2 : float
         Between-study variance estimate (0 for fixed/common effects).
     i2 : float
-        I² heterogeneity statistic in percent; Higgins & Thompson (2002).
+        I² in percent, as in metafor: 100·τ² / (τ² + ṽ) for random-effects models, where ṽ is
+        the typical within-study variance, and max(0, 100·(Q − (k − 1)) / Q) for fixed effects.
     h2 : float
-        H² = max(1, Q / (k - 1)); Higgins & Thompson (2002).
+        H², as in metafor: τ² / ṽ + 1 for random-effects models and Q / (k − 1) for fixed
+        effects.
     q : float
         Cochran's Q statistic (fixed-effects weights).
     q_df : int
@@ -345,14 +347,16 @@ class MetaResult:
         Confidence level used for the interval.
     hartung_knapp : bool
         Whether the Hartung-Knapp variance adjustment was applied.
+    pi_type : str
+        How the prediction interval was computed: `"default"`, `"simple"`, `"riley"` or `"t"`.
     measure : str
         Effect-size measure inherited from the input `EffectSizeResult`.
     weights : ndarray, shape (k,)
         Relative study weights as percentages (sum to 100).
     pred_low : float or None
-        Lower bound of the prediction interval. `None` for fixed-effects models or k < 3.
+        Lower bound of the prediction interval. `None` for fixed-effects models.
     pred_high : float or None
-        Upper bound of the prediction interval. `None` for fixed-effects models or k < 3.
+        Upper bound of the prediction interval. `None` for fixed-effects models.
     tau2_ci_low : float or None
         Lower bound of the Q-profile confidence interval for τ². `None` for fixed-effects models.
     tau2_ci_high : float or None
@@ -382,6 +386,7 @@ class MetaResult:
         hartung_knapp: bool,
         measure: str,
         weights: NDArray[_F64],
+        pi_type: str = "default",
         pred_low: float | None = None,
         pred_high: float | None = None,
         tau2_ci_low: float | None = None,
@@ -405,6 +410,7 @@ class MetaResult:
         self.hartung_knapp = hartung_knapp
         self.measure = measure
         self.weights = weights
+        self.pi_type = pi_type
         self.pred_low = pred_low
         self.pred_high = pred_high
         self.tau2_ci_low = tau2_ci_low
@@ -1000,6 +1006,7 @@ def meta(
     method: str = "REML",
     conf_level: float = 0.95,
     hartung_knapp: bool = False,
+    pi_type: str = "default",
 ) -> MetaResult:
     """Pool effect sizes using inverse-variance weighting.
 
@@ -1024,9 +1031,22 @@ def meta(
     conf_level : float
         Confidence level (default 0.95).
     hartung_knapp : bool
-        Apply the Hartung-Knapp (2001) variance correction for random-effects models. Scales the
-        standard error by sqrt(Q* / (k - 1)) and uses a t_{k-1} reference distribution. Ignored for
-        fixed/common effects.
+        Apply the Hartung-Knapp (2001) adjustment, as metafor's `test="knha"` does. It scales the
+        standard error by sqrt(Q* / (k - 1)), where Q* is the weighted residual sum of squares of
+        the fitted model, and uses a t(k − 1) reference distribution. For fixed/common effects
+        Q* is Cochran's Q. Requires k ≥ 2.
+    pi_type : str
+        Prediction interval for random-effects models, μ̂ ± c·sqrt(SE² + τ²), with the options of
+        metafor's `predict(pi.type=)`:
+
+        * `"default"`: c is the z quantile, or the t(k − 1) quantile with `hartung_knapp=True`.
+        * `"simple"`: μ̂ ± z·τ̂, ignoring the uncertainty in μ̂.
+        * `"riley"`: c is the t(k − 2) quantile (Higgins, Thompson & Spiegelhalter, 2009;
+          Riley et al., 2011).
+        * `"t"`: c is the t(k − 1) quantile.
+
+        The degrees of freedom are at least 1. SE is the Hartung-Knapp one when that adjustment
+        is applied. Fixed/common-effect models have no prediction interval.
 
     Returns
     -------
@@ -1058,20 +1078,23 @@ def meta(
         valid = ", ".join(f'"{m}"' for m in sorted(_METHODS_ALL))
         raise ValueError(f"Unknown method {method!r}. Valid: {valid}.")
 
+    if pi_type not in ("default", "simple", "riley", "t"):
+        raise ValueError(f"`pi_type` must be 'default', 'simple', 'riley' or 't'; got {pi_type!r}.")
+
     yi = es.yi
     vi = es.vi
     k = es.k
 
     if k < 2 and method not in _METHODS_FE:
         raise ValueError(f"Random-effects method {method!r} requires k ≥ 2 studies; got k={k}.")
+    if k < 2 and hartung_knapp:
+        raise ValueError(f"The Hartung-Knapp adjustment requires k ≥ 2 studies; got k={k}.")
 
     # Fixed-effects Q (always computed; used for I², H², and heterogeneity tests)
     wi_fe = 1.0 / vi
     mu_fe, v_fe, q = _pool(yi, wi_fe)
     q_df = k - 1
     q_pvalue = float(chi2.sf(q, df=q_df)) if q_df > 0 else 1.0
-    i2 = max(0.0, (q - q_df) / q) * 100.0 if q > 0.0 else 0.0
-    h2 = max(1.0, q / q_df) if q_df > 0 else 1.0
 
     alpha = 1.0 - conf_level
 
@@ -1079,39 +1102,48 @@ def meta(
         tau2 = 0.0
         mu, v = mu_fe, v_fe
         wi = wi_fe
-        se = float(np.sqrt(v))
-        z = float(norm.ppf(1.0 - alpha / 2.0))
-        ci_low = mu - z * se
-        ci_high = mu + z * se
-
+        q_star = q
     else:
         tau2 = _tau2(yi, vi, method)
         wi = 1.0 / (vi + tau2)
         mu, v, q_star = _pool(yi, wi)
-        se = float(np.sqrt(v))
-
-        if hartung_knapp:
-            hk_se = se * float(np.sqrt(q_star / q_df))
-            t_crit = float(t_dist.ppf(1.0 - alpha / 2.0, df=q_df))
-            ci_low = mu - t_crit * hk_se
-            ci_high = mu + t_crit * hk_se
-            se = hk_se
-        else:
-            z = float(norm.ppf(1.0 - alpha / 2.0))
-            ci_low = mu - z * se
-            ci_high = mu + z * se
+    if hartung_knapp:
+        # metafor sets the scale to 0 when the residual sum of squares is ≤ machine epsilon.
+        v *= q_star / q_df if q_star > np.finfo(float).eps else 0.0
+    se = float(np.sqrt(v))
+    if hartung_knapp:
+        crit = float(t_dist.ppf(1.0 - alpha / 2.0, df=q_df))
+    else:
+        crit = float(norm.ppf(1.0 - alpha / 2.0))
+    ci_low = mu - crit * se
+    ci_high = mu + crit * se
 
     weights = wi / wi.sum() * 100.0
 
-    # Prediction interval: μ ± t_{k-2} · sqrt(τ² + v), RE only, k ≥ 3
-    # v is the variance of the pooled mean (= se²), following Higgins et al. (2009).
+    # I² and H², as in metafor: Q-based for fixed effects, τ²-based otherwise. vt is the
+    # "typical" within-study variance (k − 1) / tr(P) (Higgins & Thompson, 2002).
+    vt = float(q_df * wi_fe.sum() / (wi_fe.sum() ** 2 - (wi_fe**2).sum())) if k > 1 else 0.0
+    if k < 2:
+        i2, h2 = 0.0, 1.0
+    elif method in _METHODS_FE:
+        i2 = max(0.0, 100.0 * (q - q_df) / q) if q > 0.0 else 0.0
+        h2 = q / q_df
+    else:
+        i2 = 100.0 * tau2 / (vt + tau2)
+        h2 = tau2 / vt + 1.0
+
+    # Prediction interval, as in metafor's predict(): μ ± c · sqrt(SE² + τ²), RE only.
     pred_low: float | None = None
     pred_high: float | None = None
-    if method not in _METHODS_FE and k >= 3:
-        pi_se = float(np.sqrt(tau2 + v))
-        t_pi = float(t_dist.ppf(1.0 - alpha / 2.0, df=k - 2))
-        pred_low = float(mu) - t_pi * pi_se
-        pred_high = float(mu) + t_pi * pi_se
+    if method not in _METHODS_FE:
+        if pi_type == "simple" or (pi_type == "default" and not hartung_knapp):
+            c_pi = float(norm.ppf(1.0 - alpha / 2.0))
+        else:
+            pi_df = max(1, k - 2) if pi_type == "riley" else q_df
+            c_pi = float(t_dist.ppf(1.0 - alpha / 2.0, df=pi_df))
+        pi_se = float(np.sqrt((0.0 if pi_type == "simple" else v) + tau2))
+        pred_low = float(mu) - c_pi * pi_se
+        pred_high = float(mu) + c_pi * pi_se
 
     # Q-profile CI for τ², RE only
     tau2_ci_low: float | None = None
@@ -1119,15 +1151,12 @@ def meta(
     if method not in _METHODS_FE:
         tau2_ci_low, tau2_ci_high = _tau2_ci_qprofile(yi, vi, conf_level=conf_level)
 
-    # I² CI derived from τ² CI via the sampling variance of a typical study
-    # s2wi = (k-1)·Σwᵢ_FE / ((Σwᵢ_FE)² − Σwᵢ_FE²)  (Higgins & Thompson 2002)
+    # I² CI from the τ² CI, with the same typical within-study variance as I².
     i2_ci_low: float | None = None
     i2_ci_high: float | None = None
     if method not in _METHODS_FE and tau2_ci_low is not None and tau2_ci_high is not None:
-        wi_fe = 1.0 / vi
-        s2wi = float((k - 1) * wi_fe.sum() / (wi_fe.sum() ** 2 - (wi_fe**2).sum()))
-        i2_ci_low = max(0.0, 100.0 * tau2_ci_low / (tau2_ci_low + s2wi))
-        i2_ci_high = min(100.0, 100.0 * tau2_ci_high / (tau2_ci_high + s2wi))
+        i2_ci_low = max(0.0, 100.0 * tau2_ci_low / (tau2_ci_low + vt))
+        i2_ci_high = min(100.0, 100.0 * tau2_ci_high / (tau2_ci_high + vt))
 
     return MetaResult(
         estimate=float(mu),
@@ -1146,6 +1175,7 @@ def meta(
         hartung_knapp=hartung_knapp,
         measure=es.measure,
         weights=weights,
+        pi_type=pi_type,
         pred_low=pred_low,
         pred_high=pred_high,
         tau2_ci_low=tau2_ci_low,
@@ -1647,8 +1677,8 @@ def loo(
     es : EffectSizeResult
         Effect sizes and sampling variances from `effect_size()`.
     result : MetaResult
-        Original pooled result from `meta()`. Provides method, conf_level, and
-        hartung_knapp settings, and is stored as the reference on `LooResult`.
+        Original pooled result from `meta()`. Provides the method, conf_level, hartung_knapp
+        and pi_type settings, and is stored as the reference on `LooResult`.
 
     Returns
     -------
@@ -1705,6 +1735,7 @@ def loo(
             method=result.method,
             conf_level=result.conf_level,
             hartung_knapp=result.hartung_knapp,
+            pi_type=result.pi_type,
         )
         estimates_out.append(m_i.estimate)
         ci_lows_out.append(m_i.ci_low)
@@ -1896,8 +1927,8 @@ def subgroup(
 ) -> SubgroupResult:
     """Run a subgroup analysis.
 
-    Pools effect sizes independently within each group using the same method, conf_level, and
-    hartung_knapp settings as `result`. Between-group heterogeneity is tested with
+    Pools effect sizes independently within each group using the same method, conf_level,
+    hartung_knapp and pi_type settings as `result`. Between-group heterogeneity is tested with
     Q_between = Q_total_FE − Σ Q_within_g_FE, which follows χ²(G − 1) under homogeneity. Requires at
     least 2 groups and at least 2 studies per group.
 
@@ -1906,8 +1937,8 @@ def subgroup(
     es : EffectSizeResult
         Effect sizes and sampling variances from `effect_size()`.
     result : MetaResult
-        Original pooled result from `meta()`. Provides method, conf_level, and hartung_knapp
-        settings.
+        Original pooled result from `meta()`. Provides the method, conf_level, hartung_knapp and
+        pi_type settings.
     groups : sequence of str, length k
         Group label for each study. Studies sharing a label are pooled together.
 
@@ -1982,6 +2013,7 @@ def subgroup(
             method=result.method,
             conf_level=result.conf_level,
             hartung_knapp=result.hartung_knapp,
+            pi_type=result.pi_type,
         )
 
     # Q_between = Q_total_FE - sum(Q_within_g_FE)
@@ -2450,7 +2482,8 @@ class CumulativeResult:
     labels : list[str]
         Label of the study added at each step. Length k.
     estimates : ndarray, shape (k,)
-        Pooled estimates after adding each study (NaN for step 1 if k_step < 2 for RE methods).
+        Pooled estimates after adding each study (NaN for step 1 for random-effects methods or
+        with the Hartung-Knapp adjustment, which need two studies).
     ci_lows : ndarray, shape (k,)
         Lower CI bounds.
     ci_highs : ndarray, shape (k,)
@@ -2609,14 +2642,16 @@ def cumulative(
 
     Re-fits the model on a growing evidence base, adding one study at a time in the specified order.
     Each step shows the pooled estimate and CI for all studies accumulated so far. Steps with fewer
-    studies than required (k < 2 for RE methods) produce NaN entries.
+    studies than required (k < 2 for random-effects methods or the Hartung-Knapp adjustment)
+    produce NaN entries.
 
     Parameters
     ----------
     es : EffectSizeResult
         Effect sizes and sampling variances from `effect_size()`.
     result : MetaResult
-        Original pooled result; provides method, conf_level, and hartung_knapp settings.
+        Original pooled result; provides the method, conf_level, hartung_knapp and pi_type
+        settings.
     order : array-like of int, optional
         Indices defining the accumulation order. Must be a permutation of range(k). Defaults to the
         original study order (0, 1, …, k - 1).
@@ -2674,7 +2709,7 @@ def cumulative(
         vi_s = vi[idx]
         labels_s = [all_labels[i] for i in idx]
         es_s = EffectSizeResult(yi=yi_s, vi=vi_s, measure=es.measure, labels=labels_s)
-        if step < 2 and result.method in re_methods:
+        if step < 2 and (result.method in re_methods or result.hartung_knapp):
             estimates_out.append(_nan)
             ci_lows_out.append(_nan)
             ci_highs_out.append(_nan)
@@ -2687,6 +2722,7 @@ def cumulative(
                 method=result.method,
                 conf_level=result.conf_level,
                 hartung_knapp=result.hartung_knapp,
+                pi_type=result.pi_type,
             )
             estimates_out.append(m_s.estimate)
             ci_lows_out.append(m_s.ci_low)
@@ -2895,7 +2931,8 @@ def trimfill(
     es : EffectSizeResult
         Effect sizes and sampling variances from `effect_size()`.
     result : MetaResult
-        Original pooled result; provides method, conf_level, and hartung_knapp settings.
+        Original pooled result; provides the method, conf_level, hartung_knapp and pi_type
+        settings.
     side : str
         Side on which studies are assumed missing due to publication bias. `"left"` (default)
         assumes small studies with null or negative effects are unpublished. `"right"` reverses the
@@ -2947,6 +2984,7 @@ def trimfill(
             method=result.method,
             conf_level=result.conf_level,
             hartung_knapp=result.hartung_knapp,
+            pi_type=result.pi_type,
         )
 
     # Work with missing studies on the left: flip the data for side="right", then sort by
@@ -2957,7 +2995,7 @@ def trimfill(
     vi = vi_orig[order]
 
     # The truncated data must still support the pooling model.
-    max_k0 = k - (1 if result.method in _METHODS_FE else 2)
+    max_k0 = k - (1 if result.method in _METHODS_FE and not result.hartung_knapp else 2)
 
     k0 = 0
     k0_prev = -1
@@ -3596,7 +3634,8 @@ def _compute_gosh_subset(
     idx: list[int],
     method: str,
 ) -> tuple[float, float, int]:
-    """Compute (estimate, I², subset_size) for one subset of studies."""
+    """Compute (estimate, I², subset_size) for one subset of studies, with I² defined as in
+    `meta()`."""
     yi_s = yi[idx]
     vi_s = vi[idx]
     k_s = len(idx)
@@ -3606,10 +3645,10 @@ def _compute_gosh_subset(
 
     wi_fe = 1.0 / vi_s
     mu_fe = float((wi_fe * yi_s).sum() / wi_fe.sum())
-    q = float((wi_fe * (yi_s - mu_fe) ** 2).sum())
-    i2 = max(0.0, 100.0 * (q - (k_s - 1)) / q) if q > 0 else 0.0
 
     if method in _METHODS_FE:
+        q = float((wi_fe * (yi_s - mu_fe) ** 2).sum())
+        i2 = max(0.0, 100.0 * (q - (k_s - 1)) / q) if q > 0 else 0.0
         return mu_fe, i2, k_s
 
     # Per-subset estimator warnings are suppressed, as in metafor's `gosh()`.
@@ -3618,7 +3657,8 @@ def _compute_gosh_subset(
         tau2 = _tau2(yi_s, vi_s, method)
     wi = 1.0 / (vi_s + tau2)
     mu = float((wi * yi_s).sum() / wi.sum())
-    return mu, i2, k_s
+    vt = (k_s - 1) * wi_fe.sum() / (wi_fe.sum() ** 2 - (wi_fe**2).sum())
+    return mu, float(100.0 * tau2 / (vt + tau2)), k_s
 
 
 class GoshResult:
@@ -3629,7 +3669,8 @@ class GoshResult:
     estimates : ndarray, shape (n_subsets,)
         Pooled estimate for each subset (on the raw/log scale).
     i2s : ndarray, shape (n_subsets,)
-        I² (%) for each subset.
+        I² (%) for each subset, defined as in `meta()`: τ²-based for random-effects methods and
+        Q-based for fixed effects. Single-study subsets have I² = 0.
     subset_sizes : ndarray, shape (n_subsets,)
         Number of studies in each subset.
     n_subsets : int
@@ -6549,8 +6590,8 @@ def equiv_test(
     -----
     The tests use the reference distribution of `result`: the standard normal, or t with
     k − 1 degrees of freedom when `result` uses the Hartung-Knapp adjustment (as metafor's
-    `rma(test="knha")` does). `meta()` ignores `hartung_knapp` for FE/CE results, so those
-    always use the normal. The CI is then the one `meta()` would report at level
+    `rma(test="knha")` does), for fixed- and random-effects models alike. The CI is then the
+    one `meta()` would report at level
     1 − 2·alpha, and matches metafor's `rma(level=100*(1-2*alpha))`.
 
     For log-scale measures (OR, RR, etc.) the bounds should be provided on
@@ -6591,7 +6632,7 @@ def equiv_test(
     stat_hi = (mu - upper) / se
 
     df: int | None = None
-    if result.hartung_knapp and result.method not in _METHODS_FE:
+    if result.hartung_knapp:
         df = result.k - 1
         p_lo = float(t_dist.sf(stat_lo, df))
         p_hi = float(t_dist.cdf(stat_hi, df))
