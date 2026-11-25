@@ -16,6 +16,7 @@ import csv
 import warnings
 from collections import defaultdict
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -129,13 +130,47 @@ def test_egger_lm(case: str) -> None:
 @pytest.mark.parametrize("case", _cases("egger") + _cases("egger_hk"))
 def test_egger_rma(case: str) -> None:
     prefix, dname, method = case.split("|")
-    eg = gd.egger_test(_dataset(dname), method=method, hartung_knapp=prefix == "egger_hk")
-    _check(case, "tau2", eg.tau2, TOL_ITER)
-    _check(case, "stat", eg.stat, TOL_ITER)
-    _check(case, "pval", eg.pval, TOL_ITER)
-    _check(case, "limit", eg.limit_estimate, TOL_ITER)
-    _check(case, "lo", eg.limit_ci_low, TOL_ITER)
-    _check(case, "hi", eg.limit_ci_high, TOL_ITER)
+    es = _dataset(dname)
+    hk = prefix == "egger_hk"
+    # The fixtures are regtest(res), which inherits the settings of `res`, as the method does.
+    m = gd.meta(es, method=method, hartung_knapp=hk)
+    for eg in (gd.egger_test(es, method=method, hartung_knapp=hk), m.egger_test(es)):
+        _check(case, "tau2", eg.tau2, TOL_ITER)
+        _check(case, "stat", eg.stat, TOL_ITER)
+        _check(case, "pval", eg.pval, TOL_ITER)
+        _check(case, "limit", eg.limit_estimate, TOL_ITER)
+        _check(case, "lo", eg.limit_ci_low, TOL_ITER)
+        _check(case, "hi", eg.limit_ci_high, TOL_ITER)
+
+
+@pytest.mark.parametrize("case", _cases("egger_pred"))
+def test_egger_predictor(case: str) -> None:
+    _, dname, predictor, fit = case.split("|")
+    es = _dataset(dname)
+    if fit == "lm":
+        kwargs: dict[str, Any] = {"model": "lm"}
+    else:
+        kwargs = {"method": fit.removesuffix("-knha"), "hartung_knapp": fit.endswith("-knha")}
+    if "error" in REF[case]:  # no sample sizes
+        with pytest.raises(ValueError, match="sample sizes"):
+            gd.egger_test(es, predictor=predictor, **kwargs)
+        return
+    eg = gd.egger_test(es, predictor=predictor, **kwargs)
+    assert eg.predictor == predictor
+    for key, value in [
+        ("bias", eg.bias),
+        ("se", eg.se),
+        ("stat", eg.stat),
+        ("pval", eg.pval),
+        ("tau2", eg.tau2),
+    ]:
+        _check(case, key, value, TOL_ITER)
+    if "limit" in REF[case]:
+        _check(case, "limit", eg.limit_estimate, TOL_ITER)
+        _check(case, "lo", eg.limit_ci_low, TOL_ITER)
+        _check(case, "hi", eg.limit_ci_high, TOL_ITER)
+    else:
+        assert np.isnan([eg.limit_estimate, eg.limit_ci_low, eg.limit_ci_high]).all()
 
 
 # ── Trim-and-fill ─────────────────────────────────────────────────────────────
@@ -271,6 +306,11 @@ def test_effect_size(case: str) -> None:
     es = gd.effect_size(df, measure=measure, **_ES_ARGS[measure])
     np.testing.assert_allclose(es.yi, df["yi"], rtol=TOL_EXACT, atol=TOL_EXACT)
     np.testing.assert_allclose(es.vi, df["vi"], rtol=TOL_EXACT, atol=TOL_EXACT)
+    if measure == "MN":  # computed from standard errors, so no sample sizes
+        assert es.ni is None
+    else:
+        assert es.ni is not None
+        np.testing.assert_array_equal(es.ni, df["ni_attr"])
 
 
 # ── Selection models ──────────────────────────────────────────────────────────
@@ -671,6 +711,7 @@ def test_fixture_is_complete() -> None:
     assert REF["meta"]["metafor_version"]
     assert len(_cases("trimfill")) == 3 * 7 * 3 * 3
     assert len(_cases("egger")) == 3 * 7
+    assert len(_cases("egger_pred")) == 3 * 5 * 5
     assert TAU2["meta"]["metafor_version"]
     assert len(_cases("tau2", TAU2)) == 6 * 6
     assert len(_cases("tau2_mods", TAU2)) == 5 * 6
