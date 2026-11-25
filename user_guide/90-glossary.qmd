@@ -261,7 +261,8 @@ studies and re-pools. Implemented by `trimfill()`. Results should be treated as 
 large k0 or high heterogeneity can make the adjusted estimate unreliable.
 
 **TrimFillResult**
-The return type of `trimfill()`. Holds k0, the side, the estimator used, the filled study arrays
+The return type of `trimfill()`. Holds k0, the side (given, or chosen from the sign of the
+Egger-type slope, as in metafor), the estimator used, the filled study arrays
 (`filled_yi`, `filled_vi`), the original `MetaResult`, and the bias-adjusted `MetaResult` (`.adjusted`).
 
 **Cook's D**
