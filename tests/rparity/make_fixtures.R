@@ -526,6 +526,35 @@ for (d in names(equiv_data)) {
 }
 write_fixture("profile")
 
+# ── LFK index: metasens::lfkindex() ──────────────────────────────────────────
+#
+# Closed form (Furuya-Kanamori, Barendregt & Doi, 2018). metasens needs `meta`; both install as
+# CRAN binaries. Datasets: those of the TOST fixtures, `ties` (tied yi with different vi, which
+# checks that the sort is stable) and `k2`. Per-study values are in sorted order, as `ord` (the
+# 1-based original index), `z` (signed z-score) and `pct` (percentile).
+
+suppressMessages(library(metasens))
+add("meta", metasens_version = as.character(packageVersion("metasens")))
+
+lfk_data <- c(equiv_data, list(
+  ties = data.frame(yi = c(0.2, 0.2, 0.5, 0.1, 0.2, 0.35),
+                    vi = c(0.04, 0.01, 0.02, 0.03, 0.05, 0.02)),
+  k2   = data.frame(yi = c(-0.3, 0.4), vi = c(0.05, 0.02))
+))
+for (d in names(lfk_data)) {
+  dat <- lfk_data[[d]]
+  l <- lfkindex(dat$yi, sqrt(dat$vi))
+  vals <- list(lfk = l$lfkindex, interp = l$interpretation)
+  ord <- order(dat$yi)
+  for (j in seq_along(ord)) {
+    vals[[paste0("ord", j)]] <- ord[j]
+    vals[[paste0("z", j)]] <- l$zscore[j]
+    vals[[paste0("pct", j)]] <- l$percentile[j]
+  }
+  do.call(add, c(list(paste("lfk", d, sep = "|")), vals))
+}
+write_fixture("lfk")
+
 # ── Effect sizes: escalc() ───────────────────────────────────────────────────
 #
 # One row per study, in tests/fixtures/metafor_es.csv: `case` (glassdelta measure|dataset),
