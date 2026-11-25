@@ -1029,6 +1029,48 @@ class TestContinuityCorrection:
         np.testing.assert_allclose(es_0.yi, es_5.yi)
         np.testing.assert_allclose(es_0.vi, es_5.vi)
 
+    def test_sample_sizes_are_uncorrected(self) -> None:
+        # As in metafor's escalc(), `ni` counts the observed cells, not the corrected ones.
+        df = self._zero_cell_df()
+        es = effect_size(df, measure="OR", cc=0.5, ai="ai", bi="bi", ci="ci", di="di")
+        np.testing.assert_array_equal(es.ni, [20, 609, 451])
+        props = pd.DataFrame({"x": [0, 5, 20], "n": [20, 20, 20]})
+        np.testing.assert_array_equal(effect_size(props, measure="PLO", xi="x", ni="n").ni, 20)
+
+
+# ── Sample sizes (ni) ─────────────────────────────────────────────────────────
+
+
+class TestSampleSizes:
+    def test_constructor_default_is_none(self) -> None:
+        es = EffectSizeResult(yi=np.array([0.1, 0.2]), vi=np.array([0.01, 0.02]), measure="SMD")
+        assert es.ni is None
+
+    def test_two_group_means_sum_both_groups(self) -> None:
+        df = pd.DataFrame(
+            {
+                "m1": [1.0, 2.0],
+                "s1": [1.0, 1.0],
+                "n1": [10, 20],
+                "m2": [0.5, 1.0],
+                "s2": [1.0, 1.0],
+                "n2": [12, 25],
+            }
+        )
+        es = effect_size(df, measure="SMD", m1="m1", sd1="s1", n1="n1", m2="m2", sd2="s2", n2="n2")
+        np.testing.assert_array_equal(es.ni, [22, 45])
+
+    def test_rates_use_person_time(self) -> None:
+        df = pd.DataFrame({"x1": [3, 5], "t1": [100.0, 150.0], "x2": [4, 2], "t2": [90.0, 80.0]})
+        irr = effect_size(df, measure="IRR", x1i="x1", t1i="t1", x2i="x2", t2i="t2")
+        np.testing.assert_array_equal(irr.ni, [190.0, 230.0])
+        ir = effect_size(df, measure="IR", x1i="x1", t1i="t1")
+        np.testing.assert_array_equal(ir.ni, [100.0, 150.0])
+
+    def test_mn_has_no_sample_sizes(self) -> None:
+        df = pd.DataFrame({"m": [1.0, 2.0], "se": [0.1, 0.2]})
+        assert effect_size(df, measure="MN", mi="m", sei="se").ni is None
+
 
 # ── _calc_mn ──────────────────────────────────────────────────────────────────
 
