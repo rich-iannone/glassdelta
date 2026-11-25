@@ -11,13 +11,9 @@ import great_docs as gd
 gd.enable_tbl_preview(n_head=8, n_tail=3)
 ```
 
-The Doi plot is a publication-bias diagnostic that places each study on a
-scatter using the effect size on the x-axis and the absolute normal quantile
-of its rank (|Φ⁻¹(rank / (k + 1))|) on the y-axis. Under no publication
-bias the cloud of points is roughly symmetric around the pooled estimate
-(shown as an orange dashed line). Asymmetry is quantified by the LFK index,
-which compares the precision-weighted mean of the quantiles for studies below
-and above the pooled estimate.
+The Doi plot (Furuya-Kanamori, Barendregt & Doi, 2018) is a diagnostic for small-study effects such as publication bias. It is an alternative to the funnel plot. The studies are sorted by effect size, and each gets a cumulative percentile in which more precise studies take up a larger share. The plot places each study at its effect size (x) and the |z-score| of its percentile (y), with 0 at the top. The study nearest the median is at the tip. Without small-study effects, the two limbs of this "mountain" are mirror images.
+
+The LFK index measures how far the limbs differ. `gd.doi()` follows `lfkindex()` in the R package metasens and matches it numerically.
 
 ```{python}
 import pandas as pd
@@ -45,17 +41,26 @@ es = gd.effect_size(
 m = gd.meta(es, method="REML")
 ```
 
-## Computing Doi statistics
+## Computing the LFK index
 
-Pass the effect-size result and the pooled model to `gd.doi()`:
+The LFK index depends only on the effect sizes and their variances, so `gd.doi()` needs only `es`. If you also pass the pooled model, the plot marks its estimate:
 
 ```{python}
 d = gd.doi(es, m)
 d
 ```
 
-The returned `DoiResult` records each study's sorted effect size, its |normal
-quantile|, and the LFK index with a verbal interpretation.
+The returned `DoiResult` holds the studies in sorted order, with their `percentile`, `zscore` and `abs_zscore`. It also holds `anchor` (the effect size at the tip), the index `d.lfk` and its label `d.lfk_interpretation`.
+
+### How it is computed
+
+Each study gets nᵢ = 100·max(v)/vᵢ, which is proportional to its weight. Its mid-rank is mᵢ = n₁ + … + nᵢ₋₁ + nᵢ/2, its percentile is (mᵢ − 0.5)/Σn, and zᵢ = Φ⁻¹(percentile). With yⱼ the effect size of the study with the smallest |zᵢ|, and dᵢ = yᵢ − yⱼ,
+
+```
+LFK = 5/(2k) · Σ [zᵢ + (max z − min z)/(max d − min d) · dᵢ]
+```
+
+The index doesn't change if the effect sizes are shifted or rescaled, or if all the variances are multiplied by a constant.
 
 ## Drawing the plot
 
@@ -65,30 +70,26 @@ Call `d.plot()`:
 d.plot()
 ```
 
-Point area is proportional to precision (inverse sampling variance), so
-larger, more precise studies appear as bigger circles.
+The points are joined in order of effect size, as in metasens's `doiplot()`. Point area is proportional to precision.
 
 ## Interpreting the LFK index
 
-| |LFK| value | Interpretation |
+| \|LFK\| | Interpretation |
 |-------------|----------------|
-| < 1 | No asymmetry |
-| 1 – 2 | Minor asymmetry |
-| ≥ 2 | Major asymmetry |
+| ≤ 1 | No asymmetry |
+| > 1 and ≤ 2 | Minor asymmetry |
+| > 2 | Major asymmetry |
 
-The LFK index is printed in the chart footer and accessible as `d.lfk`; the
-verbal label is `d.lfk_interpretation`.
+These are the paper's cut-offs, with metasens's handling of the boundaries. The sign gives the direction. The index is negative when the effect sizes trail out further below the tip than above it, and positive in the reverse case.
+
+For the BCG log odds ratios, the index is −4.95. The limb with the strongest protective effects is longer than the other, so this counts as major asymmetry. The trials also differ a lot for a known reason (latitude), and asymmetry from any cause shows up the same way. The LFK index is descriptive and has no p-value, so read it together with the plot, a test such as `gd.egger_test()`, and what you know about the studies.
 
 ## Reading the plot
 
-- **x-axis** — effect size (back-transformed to the OR scale for log-scale
-  measures by default).
-- **y-axis** — |normal quantile| of the rank. Studies with the median rank
-  plot at the top (highest quantile); the most extreme ranks approach zero.
-- **Orange dashed line** — pooled estimate. A symmetric cloud on both sides
-  indicates no meaningful publication bias.
-- **Point size** — proportional to precision; larger studies dominate the LFK
-  calculation.
+- **x-axis**: the effect size. By default it is back-transformed to the OR scale for log-scale measures.
+- **y-axis**: the |z-score|, with 0 at the top. The study nearest the median sits at the tip, and the extreme ranks sit at the bottom of either limb.
+- **Orange dashed line**: the pooled estimate, drawn only when `doi()` was given a model.
+- **Point size**: proportional to precision. More precise studies take up wider bands of percentiles, so they set the spacing on the y-axis.
 
 ## Standalone function
 
@@ -98,3 +99,7 @@ arguments:
 ```{python}
 gd.doi_plot(d, width=550, height=420)
 ```
+
+## Reference
+
+Furuya-Kanamori, L., Barendregt, J. J., & Doi, S. A. R. (2018). A new improved graphical and quantitative method for detecting bias in meta-analysis. *International Journal of Evidence-Based Healthcare*, 16(4), 195–203.
