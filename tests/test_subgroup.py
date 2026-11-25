@@ -38,6 +38,15 @@ def _sg(method: str = "REML", measure: str = "SMD") -> SubgroupResult:
 
 
 class TestSubgroup:
+    def test_pi_type_propagated(self) -> None:
+        es = _es()
+        sg = subgroup(es, meta(es, pi_type="riley"), GROUPS)
+        for name, res in sg.results.items():
+            idx = [i for i, g in enumerate(GROUPS) if g == name]
+            ref = meta(EffectSizeResult(yi=YI[idx], vi=VI[idx], measure="SMD"), pi_type="riley")
+            assert res.pi_type == "riley"
+            assert res.pred_low == pytest.approx(ref.pred_low, rel=1e-12)
+
     def test_returns_subgroup_result(self) -> None:
         assert isinstance(_sg(), SubgroupResult)
 
