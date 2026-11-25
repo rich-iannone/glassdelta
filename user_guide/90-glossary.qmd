@@ -15,13 +15,16 @@ The return type of `begg_test()`. Holds Kendall's `tau`, the approximate `z` sta
 two-sided `pvalue`, and the study count `k`.
 
 **Baujat plot**
-A diagnostic scatter that shows each study's contribution to Cochran's Q (x-axis) against its
-influence on the pooled estimate (y-axis, computed via leave-one-out). Studies in the top-right
-quadrant are the most problematic. Implemented by `baujat()`.
+A diagnostic scatter that shows each study's contribution to the heterogeneity (x-axis, its
+squared Pearson residual, which for fixed effects is its contribution to Cochran's Q) against its
+influence on the pooled estimate (y-axis, the squared leave-one-out shift standardized by the
+leave-one-out variance). Studies in the top-right quadrant are the most problematic. Implemented
+by `baujat()`, following metafor's `baujat()`.
 
 **BaujatResult**
-The return type of `baujat()`. Holds per-study `contrib_q` and `influence` arrays, study labels,
-and the original `MetaResult`. The sum of `contrib_q` equals Cochran's Q exactly.
+The return type of `baujat()`. Holds per-study `heterogeneity` and `influence` arrays, study
+labels, and the original `MetaResult`. For a fixed-effects model, `heterogeneity` sums to
+Cochran's Q exactly.
 
 **Back-transformation**
 Exponentiating a log-scale effect-size estimate to return it to its natural multiplicative scale.
@@ -262,14 +265,23 @@ The return type of `trimfill()`. Holds k0, the side, the estimator used, the fil
 (`filled_yi`, `filled_vi`), the original `MetaResult`, and the bias-adjusted `MetaResult` (`.adjusted`).
 
 **Cook's D**
-An influence measure: $(\hat\mu - \hat\mu_{(-i)})^2 \sum_j w_j^{\text{RE}}$. Quantifies how much
-the pooled estimate shifts when study i is removed, scaled by the overall precision. Conventional
-threshold: 4/k. Reported by `influence()`.
+An influence measure: $(\hat\mu - \hat\mu_{(-i)})^2 / \text{SE}(\hat\mu)^2$, the squared shift in
+the pooled estimate when study i is removed, in units of the variance of the full-data estimate.
+metafor's cutoff is the median of χ²(1), 0.455. Reported by `influence()`.
+
+**Covariance ratio (cov_r)**
+$\text{SE}(\hat\mu_{(-i)})^2 / \text{SE}(\hat\mu)^2$. Values below 1 mean that removing study i
+makes the pooled estimate more precise. Reported by `influence()`.
+
+**DFBETAS**
+The shift $\hat\mu - \hat\mu_{(-i)}$ divided by its standard error with all k studies and the
+τ² of the leave-one-out fit. metafor's cutoff is |DFBETAS| > 1. Reported by `influence()`.
 
 **DFFITS**
-$(\hat\mu - \hat\mu_{(-i)}) / \hat\sigma_{(-i)}$: the shift in the pooled estimate when study i
-is removed, expressed in standard-error units of the leave-one-out fit. Positive values indicate
-the study pulls the estimate upward. Reported by `influence()`.
+$(\hat\mu - \hat\mu_{(-i)}) / \sqrt{s^2_{(-i)} h_i (\hat\tau^2_{(-i)} + v_i)}$, where s²_(−i)
+is the Hartung-Knapp scale of the leave-one-out fit (1 without the adjustment): the scaled shift
+in the pooled estimate when study i is removed. Positive values indicate the study pulls the
+estimate upward. metafor's cutoff is |DFFITS| > 3 √(1/(k − 1)). Reported by `influence()`.
 
 **Externally studentized residual (rstudent)**
 The difference between a study's observed effect and the leave-one-out pooled mean, divided by a
@@ -278,18 +290,20 @@ Values outside ±1.96 suggest the study is a statistical outlier. Reported by `i
 
 **Influence diagnostics**
 A set of per-study numerical measures that quantify each study's control over the pooled estimate
-and heterogeneity: leverage (hat), rstudent, Cook's D, DFFITS, τ²_del, and Q_del. Implemented
-by `influence()` and visualized by `InfluenceResult.plot()`.
+and heterogeneity: leverage (hat), weight, rstudent, DFFITS, Cook's D, the covariance ratio,
+DFBETAS, τ²_del, and Q_del. Implemented by `influence()`, following metafor's `influence()`, and
+visualized by `InfluenceResult.plot()`.
 
 **InfluenceResult**
-The return type of `influence()`. Holds six per-study arrays (`hat`, `rstudent`, `cook_d`,
-`dffits`, `tau2_del`, `q_del`), study labels, and the original `MetaResult`. The repr flags
-studies that exceed conventional thresholds.
+The return type of `influence()`. Holds nine per-study arrays (`hat`, `weight`, `rstudent`,
+`dffits`, `cook_d`, `cov_r`, `dfbetas`, `tau2_del`, `q_del`), the `is_influential` flags, study
+labels, and the original `MetaResult`. The repr lists the studies that metafor's criteria flag as
+influential, and those beyond each cutoff.
 
 **Leverage (hat)**
-$h_i = w_i^{\text{RE}} / \sum_j w_j^{\text{RE}}$: the proportion of total RE weight assigned to
-study i. Values sum to 1 across all studies. Hat > 2/k indicates a study that dominates the
-pooled average beyond its proportional share. Reported by `influence()`.
+$h_i = w_i / \sum_j w_j$, with the weights of the full fit: the proportion of the total weight
+assigned to study i. Values sum to 1 across all studies. metafor's cutoff is hat > 3/k, a study
+that dominates the pooled average. Reported by `influence()`.
 
 **τ²_del / Q_del**
 Leave-one-out heterogeneity statistics: τ²_del[i] is the REML τ² estimated from the k−1 studies
