@@ -111,10 +111,11 @@ class TestHartungKnapp:
         assert out.p_upper > norm.cdf(out.stat_upper)
         assert out.ci_high - out.ci_low > 2 * norm.isf(0.05) * out.se
 
-    def test_fe_ignores_hk(self, bcg_es):
+    def test_fe_uses_hk(self, bcg_es):
         fe_hk = gd.meta(bcg_es, method="FE", hartung_knapp=True)
         out = equiv_test(bcg_es, fe_hk, lower=-1.0, upper=0.0)
-        assert out.df is None
+        assert out.df == fe_hk.k - 1
+        assert out.se == fe_hk.se
 
 
 class TestValidation:
