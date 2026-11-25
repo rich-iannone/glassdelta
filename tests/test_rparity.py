@@ -1,4 +1,4 @@
-"""Numeric parity with R (metafor, puniform and robumeta), using fixtures from
+"""Numeric parity with R (metafor, metasens, puniform and robumeta), using fixtures from
 tests/rparity/make_fixtures.R.
 
 The fixtures are generated with tight convergence settings (a τ² change of 1e-12 rather than
@@ -57,6 +57,7 @@ RVE = _load("rve")
 FSN = _load("fsn")
 EQUIV = _load("equiv")
 PROFILE = _load("profile")
+LFK = _load("lfk")
 DATA = _load_data()
 
 
@@ -495,6 +496,33 @@ def test_profile_ci_fe(case: str) -> None:
     _check(case, "ci_ub", pc.ci_high, TOL_EXACT, PROFILE)
 
 
+# ── LFK index ─────────────────────────────────────────────────────────────────
+
+_LFK_EXTRA = {
+    "ties": EffectSizeResult(
+        yi=np.array([0.2, 0.2, 0.5, 0.1, 0.2, 0.35]),
+        vi=np.array([0.04, 0.01, 0.02, 0.03, 0.05, 0.02]),
+        measure="MD",
+    ),
+    "k2": EffectSizeResult(yi=np.array([-0.3, 0.4]), vi=np.array([0.05, 0.02]), measure="MD"),
+}
+
+
+@pytest.mark.parametrize("case", _cases("lfk", LFK))
+def test_lfk(case: str) -> None:
+    _, dname = case.split("|")
+    ref = LFK[case]
+    es = _LFK_EXTRA[dname] if dname in _LFK_EXTRA else _fsn_es(dname)
+    d = gd.doi(es)
+    _check(case, "lfk", d.lfk, TOL_EXACT, LFK)
+    assert d.lfk_interpretation == ref["interp"]
+    order = [int(ref[f"ord{j + 1}"]) - 1 for j in range(es.k)]
+    np.testing.assert_array_equal(d.yi, es.yi[order])
+    for j in range(es.k):
+        _check(case, f"z{j + 1}", d.zscore[j], TOL_EXACT, LFK)
+        _check(case, f"pct{j + 1}", d.percentile[j], TOL_EXACT, LFK)
+
+
 def test_fixture_is_complete() -> None:
     assert REF["meta"]["metafor_version"]
     assert len(_cases("trimfill")) == 3 * 7 * 2 * 3
@@ -520,3 +548,5 @@ def test_fixture_is_complete() -> None:
     assert len(_cases("equiv", EQUIV)) == 8 * 5 * 2 * 2
     assert PROFILE["meta"]["metafor_version"]
     assert len(_cases("profile", PROFILE)) == len(_cases("profile_fe", PROFILE)) == 8 * 2
+    assert LFK["meta"]["metasens_version"]
+    assert len(_cases("lfk", LFK)) == 8 + 2
