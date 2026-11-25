@@ -687,6 +687,47 @@ for (d in names(tau2_data)) {
 }
 write_fixture("subgroup")
 
+# ── Influence diagnostics: influence() and baujat() ──────────────────────────
+#
+# Study i (from 1) has keys rstudent{i}, dffits{i}, cook{i}, covr{i}, tau2del{i}, QEdel{i},
+# hat{i}, weight{i}, dfbs{i} and inf{i} (1 if metafor marks the study as influential) from
+# influence(), and baujat_x{i} and baujat_y{i} from baujat(). The leave-one-out refits inherit
+# the model's control settings.
+
+add("meta", metafor_version = as.character(packageVersion("metafor")))
+
+pdf(NULL)  # baujat() always draws
+for (d in names(tau2_data)) {
+  dat <- tau2_data[[d]]
+  ctl <- modifyList(tight_for(dat), list(tau2.max = max(100, 100 * var(dat$yi))))
+  for (meth in c("FE", "DL", "REML", "ML", "PM", "SJ")) {
+    for (test in c("z", "knha")) {
+      fit <- suppressWarnings(rma(yi, vi, data = dat, method = meth, test = test,
+                                  control = ctl))
+      inf <- influence(fit)
+      b <- baujat(fit)
+      vals <- list()
+      for (i in seq_len(fit$k)) {
+        vals[[paste0("rstudent", i)]] <- inf$inf$rstudent[i]
+        vals[[paste0("dffits", i)]] <- inf$inf$dffits[i]
+        vals[[paste0("cook", i)]] <- inf$inf$cook.d[i]
+        vals[[paste0("covr", i)]] <- inf$inf$cov.r[i]
+        vals[[paste0("tau2del", i)]] <- inf$inf$tau2.del[i]
+        vals[[paste0("QEdel", i)]] <- inf$inf$QE.del[i]
+        vals[[paste0("hat", i)]] <- inf$inf$hat[i]
+        vals[[paste0("weight", i)]] <- inf$inf$weight[i]
+        vals[[paste0("dfbs", i)]] <- inf$dfbs$intrcpt[i]
+        vals[[paste0("inf", i)]] <- as.numeric(inf$is.infl[i])
+        vals[[paste0("baujat_x", i)]] <- b$x[i]
+        vals[[paste0("baujat_y", i)]] <- b$y[i]
+      }
+      do.call(add, c(list(paste("influence", d, meth, test, sep = "|")), vals))
+    }
+  }
+}
+invisible(dev.off())
+write_fixture("influence")
+
 # ── Effect sizes: escalc() ───────────────────────────────────────────────────
 #
 # One row per study, in tests/fixtures/metafor_es.csv: `case` (glassdelta measure|dataset),
