@@ -44,27 +44,50 @@ class TestBaujat:
         r = _baujat()
         assert r.k == K
 
-    def test_contrib_q_shape(self) -> None:
+    def test_heterogeneity_shape(self) -> None:
         r = _baujat()
-        assert r.contrib_q.shape == (K,)
+        assert r.heterogeneity.shape == (K,)
 
     def test_influence_shape(self) -> None:
         r = _baujat()
         assert r.influence.shape == (K,)
 
-    def test_contrib_q_all_nonnegative(self) -> None:
+    def test_heterogeneity_all_nonnegative(self) -> None:
         r = _baujat()
-        assert np.all(r.contrib_q >= 0)
+        assert np.all(r.heterogeneity >= 0)
 
     def test_influence_all_nonnegative(self) -> None:
         r = _baujat()
         assert np.all(r.influence >= 0)
 
-    def test_sum_contrib_q_equals_q(self) -> None:
+    def test_fe_heterogeneity_sums_to_q(self) -> None:
         es = _es()
-        m = _result(es)
+        m = _result(es, method="FE")
         r = baujat(es, m)
-        assert float(r.contrib_q.sum()) == pytest.approx(m.q, rel=1e-8)
+        assert float(r.heterogeneity.sum()) == pytest.approx(m.q, rel=1e-12)
+
+    @pytest.mark.parametrize("method", ["FE", "REML", "DL"])
+    def test_heterogeneity_is_squared_pearson_residual(self, method: str) -> None:
+        es = _es()
+        m = _result(es, method=method)
+        r = baujat(es, m)
+        expected = (YI - m.estimate) ** 2 / (VI + m.tau2)
+        np.testing.assert_allclose(r.heterogeneity, expected, rtol=1e-12)
+
+    @pytest.mark.parametrize("hk", [False, True])
+    def test_influence_is_standardized_squared_loo_shift(self, hk: bool) -> None:
+        es = _es()
+        m = meta(es, method="REML", hartung_knapp=hk)
+        r = baujat(es, m)
+        loo = gd.loo(es, m)
+        expected = (loo.estimates - m.estimate) ** 2 / loo.ses**2
+        np.testing.assert_allclose(r.influence, expected, rtol=1e-12)
+
+    def test_es_must_match_result(self) -> None:
+        es = _es()
+        other = EffectSizeResult(yi=YI[:5].copy(), vi=VI[:5].copy(), measure="SMD")
+        with pytest.raises(ValueError, match="fitted to"):
+            baujat(es, meta(other))
 
     def test_labels_length_equals_k(self) -> None:
         r = _baujat()
@@ -99,26 +122,15 @@ class TestBaujat:
         r = baujat(es, m)
         assert r.conf_level == pytest.approx(0.90)
 
-    def test_highest_contrib_q_matches_manual_fe(self) -> None:
-        es = _es()
-        m = _result(es)
-        r = baujat(es, m)
-        wi_fe = 1.0 / YI * 0  # placeholder — compute manually
-        wi_fe = 1.0 / VI
-        W = wi_fe.sum()
-        mu_fe = float(np.sum(wi_fe * YI) / W)
-        manual_contrib_q = wi_fe * (YI - mu_fe) ** 2
-        assert int(np.argmax(r.contrib_q)) == int(np.argmax(manual_contrib_q))
-
-    def test_outlier_has_larger_contrib_q(self) -> None:
+    def test_outlier_has_largest_heterogeneity(self) -> None:
         yi = YI.copy()
         vi = VI.copy()
         # Replace last study with a clear outlier far from the FE estimate
         yi[-1] = 5.0
         es_out = EffectSizeResult(yi=yi, vi=vi, measure="SMD")
         r = baujat(es_out, _result(es_out))
-        # The outlier study (index 5) should have highest contrib_q
-        assert int(np.argmax(r.contrib_q)) == K - 1
+        # The outlier study (index 5) should have the largest squared residual
+        assert int(np.argmax(r.heterogeneity)) == K - 1
 
     def test_k_less_than_3_raises_value_error(self) -> None:
         es2 = EffectSizeResult(
@@ -162,9 +174,10 @@ class TestBaujatRepr:
         r = _baujat()
         assert "BaujatResult" in repr(r)
 
-    def test_repr_contains_highest_q_contribution(self) -> None:
+    def test_repr_contains_highest_heterogeneity(self) -> None:
         r = _baujat()
-        assert "Highest Q contribution" in repr(r)
+        assert "Highest heterogeneity" in repr(r)
+        assert "Highest influence" in repr(r)
 
 
 # ── baujat_plot() ─────────────────────────────────────────────────────────────
@@ -195,11 +208,17 @@ class TestBaujatPlot:
         spec_str = str(baujat_plot(r).to_dict())
         assert "Baujat" in spec_str
 
-    def test_cochran_appears_in_spec(self) -> None:
+    def test_re_x_axis_is_squared_pearson_residual(self) -> None:
         pytest.importorskip("altair")
         r = _baujat()
         spec_str = str(baujat_plot(r).to_dict())
-        assert "Cochran" in spec_str
+        assert "Squared Pearson residual" in spec_str
+
+    def test_fe_x_axis_is_contribution_to_heterogeneity(self) -> None:
+        pytest.importorskip("altair")
+        r = _baujat(method="FE")
+        spec_str = str(baujat_plot(r).to_dict())
+        assert "Contribution to overall heterogeneity" in spec_str
 
     def test_influence_appears_in_spec(self) -> None:
         pytest.importorskip("altair")
