@@ -742,7 +742,10 @@ class MetaResult:
         )
 
     def doi(self, es: EffectSizeResult) -> Any:
-        """Compute Doi plot statistics for publication-bias assessment.
+        """Compute the Doi plot and the LFK index for publication-bias assessment.
+
+        See `doi()`. The LFK index depends only on `es`; this result's estimate is marked on the
+        plot.
 
         Parameters
         ----------
@@ -3366,29 +3369,33 @@ def influence(
 
 
 class DoiResult:
-    """Results of a Doi plot computation for publication-bias assessment.
+    """Results of the Doi plot and LFK index for publication-bias assessment.
 
     Attributes
     ----------
     yi : ndarray, shape (k,)
-        Effect sizes sorted ascending.
+        Effect sizes sorted ascending (stably, so tied studies keep their order).
     vi : ndarray, shape (k,)
-        Sampling variances (sorted with `yi`).
+        Sampling variances, sorted with `yi`.
     labels : list of str
-        Study labels sorted with `yi`.
-    z_vals : ndarray, shape (k,)
-        Absolute normal quantiles |Φ⁻¹(rank/(k+1))| for each study.
+        Study labels, sorted with `yi`.
+    percentile : ndarray, shape (k,)
+        Each study's cumulative percentile, from precision-weighted mid-ranks.
+    zscore : ndarray, shape (k,)
+        Normal quantile of `percentile`.
+    abs_zscore : ndarray, shape (k,)
+        `|zscore|`, the Doi plot's y-axis.
+    anchor : float
+        The effect size of the study with the smallest `|zscore|`, the tip of the plot.
     lfk : float
-        LFK index. Values: |LFK| < 1 no asymmetry, 1 ≤ |LFK| < 2 minor,
-        |LFK| ≥ 2 major asymmetry.
-    original : MetaResult
-        Full-data pooled result.
+        LFK index. |LFK| ≤ 1 means no asymmetry, 1 < |LFK| ≤ 2 minor asymmetry, and
+        |LFK| > 2 major asymmetry.
     k : int
         Number of studies.
     measure : str
         Effect-size measure code.
-    conf_level : float
-        Confidence level from the original pooled result.
+    original : MetaResult or None
+        The pooled result passed to `doi()`, if any. The plot marks its estimate.
     """
 
     def __init__(
@@ -3397,30 +3404,33 @@ class DoiResult:
         yi: NDArray[_F64],
         vi: NDArray[_F64],
         labels: list[str],
-        z_vals: NDArray[_F64],
+        percentile: NDArray[_F64],
+        zscore: NDArray[_F64],
+        anchor: float,
         lfk: float,
-        original: MetaResult,
         k: int,
         measure: str,
-        conf_level: float,
+        original: MetaResult | None,
     ) -> None:
         self.yi = yi
         self.vi = vi
         self.labels = labels
-        self.z_vals = z_vals
+        self.percentile = percentile
+        self.zscore = zscore
+        self.abs_zscore = np.abs(zscore)
+        self.anchor = anchor
         self.lfk = lfk
-        self.original = original
         self.k = k
         self.measure = measure
-        self.conf_level = conf_level
+        self.original = original
 
     @property
     def lfk_interpretation(self) -> str:
-        """Verbal interpretation of the LFK index."""
+        """Verbal interpretation of the LFK index, with metasens's cut-offs."""
         a = abs(self.lfk)
-        if a < 1.0:
+        if a <= 1.0:
             return "no asymmetry"
-        if a < 2.0:
+        if a <= 2.0:
             return "minor asymmetry"
         return "major asymmetry"
 
@@ -3461,12 +3471,11 @@ class DoiResult:
         )
 
     def __repr__(self) -> str:
-        interp = self.lfk_interpretation
         return (
-            f"DoiResult(method={self.original.method!r}, k={self.k}, "
-            f"LFK={self.lfk:.3f} [{interp}])\n"
+            f"DoiResult(k={self.k})\n"
+            f"  LFK index = {self.lfk:.2f}  ({self.lfk_interpretation})\n"
             + "\n".join(
-                f"  {lbl:<30s}  yi={float(self.yi[i]):.4f}  z={float(self.z_vals[i]):.3f}"
+                f"  {lbl:<30s}  yi={float(self.yi[i]):.4f}  |z|={float(self.abs_zscore[i]):.3f}"
                 for i, lbl in enumerate(self.labels)
             )
         )
@@ -3474,24 +3483,52 @@ class DoiResult:
 
 def doi(
     es: EffectSizeResult,
-    result: MetaResult,
+    result: MetaResult | None = None,
 ) -> DoiResult:
-    """Compute Doi plot statistics for publication-bias assessment.
+    """Compute the Doi plot and the LFK index for publication-bias assessment.
 
-    Studies are ranked by effect size and placed on a normal quantile axis.
-    The LFK index quantifies asymmetry: under no publication bias the plot is
-    symmetric around the pooled estimate.
+    The Doi plot (Furuya-Kanamori, Barendregt & Doi, 2018) places each study at its effect size
+    and the |z-score| of its precision-weighted percentile. Without small-study effects it forms
+    a symmetric mountain whose tip is the study at the median. The LFK index measures how
+    unequal its two limbs are. This follows `lfkindex()` in the R package metasens and matches
+    it numerically.
 
     Parameters
     ----------
     es : EffectSizeResult
         Effect sizes and sampling variances from `effect_size()`.
-    result : MetaResult
-        Pooled result from `meta()`.
+    result : MetaResult, optional
+        Pooled result from `meta()`. The LFK index doesn't use it; when given, it must be fitted
+        to `es`, and the plot marks its estimate.
 
     Returns
     -------
     DoiResult
+
+    Raises
+    ------
+    ValueError
+        If there are fewer than two studies, the inputs are not finite, a sampling variance is
+        not positive, all effect sizes are equal, or `result` wasn't fitted to `es`.
+
+    Notes
+    -----
+    The studies are sorted by effect size. Each gets n_i = 100·max(v)/v_i, which is proportional
+    to its weight, and the mid-rank m_i = n_1 + … + n_(i−1) + n_i/2. Its percentile is
+    (m_i − 0.5)/Σn and z_i = Φ⁻¹(percentile). With y_j the effect size of the study with the
+    smallest |z_i|,
+
+        LFK = 5/(2k) · Σ [z_i + (max z − min z)/(max d − min d) · d_i],   d_i = y_i − y_j.
+
+    The cut-offs ±1 and ±2 are those of the paper; metasens counts exactly 1 or 2 in the lower
+    category. The index is negative when the effect sizes trail out further below the tip than
+    above it, and positive in the reverse case.
+
+    References
+    ----------
+    Furuya-Kanamori, L., Barendregt, J. J., & Doi, S. A. R. (2018). A new improved graphical and
+    quantitative method for detecting bias in meta-analysis. *International Journal of
+    Evidence-Based Healthcare*, 16(4), 195–203.
 
     Examples
     --------
@@ -3506,51 +3543,47 @@ def doi(
         "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
     })
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
-    m = gd.meta(es)
-    gd.doi(es, m)
+    gd.doi(es)
     ```
     """
-    k = es.k
-    yi = es.yi.copy()
-    vi = es.vi.copy()
-    default_labels = [f"Study {i + 1}" for i in range(k)]
-    labels_raw = es.labels if es.labels is not None else default_labels
+    yi = np.asarray(es.yi, dtype=float)
+    vi = np.asarray(es.vi, dtype=float)
+    k = len(yi)
+    if k < 2:
+        raise ValueError("doi() needs at least two studies.")
+    if not (np.all(np.isfinite(yi)) and np.all(np.isfinite(vi))):
+        raise ValueError("doi() needs finite effect sizes and sampling variances.")
+    if np.any(vi <= 0.0):
+        raise ValueError("doi() needs positive sampling variances.")
+    if np.all(yi == yi[0]):
+        raise ValueError("The LFK index is undefined when all effect sizes are equal.")
+    if result is not None:
+        _check_es_matches(es, result, "doi")
+    labels_raw = es.labels if es.labels is not None else [f"Study {i + 1}" for i in range(k)]
 
-    sort_idx = np.argsort(yi)
-    yi_sorted = yi[sort_idx]
-    vi_sorted = vi[sort_idx]
-    labels_sorted = [labels_raw[i] for i in sort_idx]
-
-    ranks = np.arange(1, k + 1, dtype=np.float64)
-    z_vals = np.abs(norm.ppf(ranks / (k + 1)))
-
-    wi_fe = 1.0 / vi_sorted
-    mu = float(result.estimate)
-
-    lower_mask = yi_sorted <= mu
-    upper_mask = yi_sorted > mu
-
-    if lower_mask.any() and upper_mask.any():
-        lower_wmean = float(
-            np.sum(z_vals[lower_mask] * wi_fe[lower_mask]) / wi_fe[lower_mask].sum()
-        )
-        upper_wmean = float(
-            np.sum(z_vals[upper_mask] * wi_fe[upper_mask]) / wi_fe[upper_mask].sum()
-        )
-        lfk = upper_wmean - lower_wmean
-    else:
-        lfk = 0.0
+    order = np.argsort(yi, kind="stable")
+    yi = yi[order]
+    vi = vi[order]
+    n = 100.0 * vi.max() / vi
+    midrank = np.cumsum(n) - n / 2.0
+    percentile = (midrank - 0.5) / n.sum()
+    zscore = norm.ppf(percentile)
+    anchor = float(yi[np.argmin(np.abs(zscore))])
+    d = yi - anchor
+    scale = (zscore.max() - zscore.min()) / (d.max() - d.min())
+    lfk = float(5.0 / (2.0 * k) * np.sum(zscore + scale * d))
 
     return DoiResult(
-        yi=yi_sorted,
-        vi=vi_sorted,
-        labels=labels_sorted,
-        z_vals=z_vals,
+        yi=yi,
+        vi=vi,
+        labels=[labels_raw[i] for i in order],
+        percentile=percentile,
+        zscore=zscore,
+        anchor=anchor,
         lfk=lfk,
-        original=result,
         k=k,
         measure=es.measure,
-        conf_level=result.conf_level,
+        original=result,
     )
 
 
