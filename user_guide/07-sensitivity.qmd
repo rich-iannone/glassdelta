@@ -13,7 +13,8 @@ gd.enable_tbl_preview(n_head=8, n_tail=3)
 
 A leave-one-out (LOO) sensitivity analysis re-fits the model k times, each
 time excluding one study. Comparing the k sub-model estimates to the full-data
-estimate shows how much the pooled result depends on any single study.
+estimate shows how much the pooled result depends on any single study. It follows metafor's
+`leave1out()` and needs k ≥ 2; with two studies, each fit is the other study on its own.
 
 ```{python}
 import pandas as pd
