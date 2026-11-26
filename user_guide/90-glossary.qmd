@@ -107,6 +107,13 @@ A scatter of study effect sizes (x-axis) against standard errors (y-axis, invert
 funnels indicate no publication bias; asymmetric funnels suggest that small studies with
 unfavorable results may be missing. Rendered by `MetaResult.funnel()`.
 
+**GOSH plot**
+A scatter of the pooled estimate against I² for subsets of the studies (Olkin, Dahabreh &
+Trikalinos, 2012). A single tight cloud means no study drives the result; satellite clusters point
+to influential studies. All 2^k − 1 subsets are used when there are few enough, and otherwise a
+random sample in which each study is included with probability 1/2, as in metafor's `gosh()`.
+Implemented by `gosh()` and drawn by `GoshResult.plot()`.
+
 **H²**
 The ratio of total to within-study variability. As in metafor, $H^2 = \hat\tau^2/\tilde v + 1$
 for random-effects models ($\tilde v$ as under **I²**) and $H^2 = Q/(k-1)$ for fixed effects,
