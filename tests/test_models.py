@@ -357,10 +357,29 @@ class TestMetaRE:
 
         assert q_star == pytest.approx(K - 1, rel=1e-6)
 
-    def test_k1_raises_for_re(self) -> None:
+    @pytest.mark.parametrize("method", ["DL", "REML", "ML", "PM", "EB", "SJ"])
+    def test_k1_for_re(self, method: str) -> None:
+        # As metafor's rma(): τ² = 0, so the study itself, and the PI equals the CI.
         es1 = EffectSizeResult(yi=np.array([0.5]), vi=np.array([0.04]), measure="SMD")
-        with pytest.raises(ValueError, match="k ≥ 2"):
-            meta(es1, method="REML")
+        m = meta(es1, method=method)
+        assert m.method == method
+        assert (m.estimate, m.se, m.tau2, m.i2, m.h2, m.q) == (
+            pytest.approx(0.5),
+            pytest.approx(0.2),
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+        )
+        assert (m.pred_low, m.pred_high) == (pytest.approx(m.ci_low), pytest.approx(m.ci_high))
+        assert m.tau2_ci_low is None and m.i2_ci_low is None
+
+    def test_k1_t_pi_has_one_df(self) -> None:
+        # metafor's predict(pi.type = "t" or "riley") uses at least 1 df.
+        es1 = EffectSizeResult(yi=np.array([0.5]), vi=np.array([0.04]), measure="SMD")
+        for pi_type in ("t", "riley"):
+            m = meta(es1, method="REML", pi_type=pi_type)
+            assert m.pred_high == pytest.approx(0.5 + t_dist.ppf(0.975, 1) * 0.2)
 
     def test_k1_allowed_for_fe(self) -> None:
         es1 = EffectSizeResult(yi=np.array([0.5]), vi=np.array([0.04]), measure="SMD")
@@ -432,16 +451,24 @@ class TestHartungKnapp:
         assert m_hk.pval == pytest.approx(2 * t_dist.sf(abs(m_hk.zval), df=K - 1), rel=1e-12)
         assert m_hk.pred_low is None
 
-    def test_hk_needs_two_studies(self) -> None:
+    def test_hk_dropped_for_one_study(self) -> None:
+        # metafor warns and sets test="z" when k = 1.
         es1 = EffectSizeResult(yi=np.array([0.5]), vi=np.array([0.04]), measure="SMD")
-        with pytest.raises(ValueError, match="Hartung-Knapp adjustment requires k ≥ 2"):
-            meta(es1, method="FE", hartung_knapp=True)
+        for method in ("FE", "REML"):
+            with pytest.warns(RuntimeWarning, match="using the z test since k = 1"):
+                m = meta(es1, method=method, hartung_knapp=True)
+            assert not m.hartung_knapp
+            assert m.pval == pytest.approx(2 * norm.sf(2.5))
+            assert m.ci_low == pytest.approx(0.5 - norm.ppf(0.975) * 0.2)
 
     def test_hk_zero_residuals(self) -> None:
-        # metafor sets the scale to 0 when the weighted residual sum of squares is ~0.
+        # metafor sets the scale to 0 when the weighted residual sum of squares is ~0, so its
+        # test statistic is infinite.
         m = meta(_make_es(np.full(K, 0.3)), method="FE", hartung_knapp=True)
         assert m.se == 0.0
         assert m.ci_low == m.ci_high == pytest.approx(0.3)
+        assert m.zval == np.inf
+        assert m.pval == 0.0
 
 
 # ── MetaResult properties ─────────────────────────────────────────────────────
