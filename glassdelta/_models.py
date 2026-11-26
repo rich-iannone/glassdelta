@@ -12,7 +12,7 @@ import narwhals as nw
 import numpy as np
 from numpy.typing import NDArray
 from scipy.optimize import brentq, minimize_scalar
-from scipy.stats import chi2, nct, norm, rankdata
+from scipy.stats import binom, chi2, nct, norm, rankdata
 from scipy.stats import f as f_dist
 from scipy.stats import kendalltau as _kendalltau
 from scipy.stats import t as t_dist
@@ -816,7 +816,7 @@ class MetaResult:
         es: EffectSizeResult,
         *,
         max_subsets: int = 10_000,
-        seed: int = 42,
+        seed: int = 23,
     ) -> Any:
         """Run a GOSH (Generating Optimal Subsets Homogeneity) analysis.
 
@@ -825,9 +825,11 @@ class MetaResult:
         es : EffectSizeResult
             Effect sizes and sampling variances used to fit this result.
         max_subsets : int
-            Maximum number of subsets to evaluate. Default 10 000.
+            Maximum number of subsets to evaluate. All 2^k − 1 subsets are used when there are no
+            more than this; otherwise this many are drawn at random, each study being included
+            with probability 1/2, as in metafor. Default 10 000.
         seed : int
-            Random seed. Default 42.
+            Random seed for the sampled subsets. Default 23.
 
         Returns
         -------
@@ -3975,7 +3977,7 @@ def gosh(
     result: MetaResult,
     *,
     max_subsets: int = 10_000,
-    seed: int = 42,
+    seed: int = 23,
 ) -> GoshResult:
     """Run a GOSH (Generating Optimal Subsets Homogeneity) analysis.
 
@@ -3990,18 +3992,27 @@ def gosh(
     es : EffectSizeResult
         Effect sizes and sampling variances from `effect_size()`.
     result : MetaResult
-        Pooled result from `meta()`; provides the pooling method, confidence
-        level, and Hartung-Knapp flag.
+        Pooled result from `meta()`; provides the pooling method (a GOSH
+        analysis has no test or CI, so `conf_level` and `hartung_knapp` play
+        no part).
     max_subsets : int
-        Maximum number of subsets to evaluate. When 2^k − 1 ≤ `max_subsets`
-        all subsets are used; otherwise, `max_subsets` subsets of random sizes
-        are drawn. Default 10 000.
+        Maximum number of subsets to evaluate (at least 2). When 2^k − 1 ≤
+        `max_subsets` all subsets are used; otherwise `max_subsets` random
+        subsets are drawn as metafor's `gosh()` draws them: each study is
+        included with probability 1/2, conditional on the subset not being
+        empty. Default 10 000 (metafor's is 10^6, more points than an
+        interactive plot can draw).
     seed : int
-        Random seed for reproducible sampling. Default 42.
+        Random seed for reproducible sampling. Default 23.
 
     Returns
     -------
     GoshResult
+
+    Raises
+    ------
+    ValueError
+        If k < 2 or `max_subsets` < 2.
 
     Notes
     -----
@@ -4031,6 +4042,10 @@ def gosh(
     yi = es.yi
     vi = es.vi
     method = result.method
+    if k < 2:
+        raise ValueError(f"gosh() needs at least 2 studies; got {k}.")
+    if max_subsets < 2:
+        raise ValueError(f"`max_subsets` must be at least 2; got {max_subsets}.")
 
     n_possible = (1 << k) - 1
 
@@ -4038,12 +4053,13 @@ def gosh(
         subsets = [[i for i in range(k) if mask & (1 << i)] for mask in range(1, 1 << k)]
         sampled = False
     else:
+        # As metafor: the subset size is Binomial(k, 1/2) truncated to ≥ 1, and the studies are a
+        # random subset of that size, so each study is in with probability 1/2.
         rng = np.random.default_rng(seed)
-        subsets = []
-        for _ in range(max_subsets):
-            size = int(rng.integers(1, k + 1))
-            idx = sorted(rng.choice(k, size=size, replace=False).tolist())
-            subsets.append(idx)
+        sizes = np.arange(1, k + 1)
+        probs = binom.pmf(sizes, k, 0.5)
+        drawn = rng.choice(sizes, size=max_subsets, p=probs / probs.sum())
+        subsets = [sorted(rng.choice(k, size=int(m), replace=False).tolist()) for m in drawn]
         sampled = True
 
     estimates_list: list[float] = []
@@ -6327,7 +6343,7 @@ def rve(
     import numpy as np
     import glassdelta as gd
 
-    rng = np.random.default_rng(42)
+    rng = np.random.default_rng(23)
     k = 20
     yi = rng.normal(0.3, 0.4, k)
     vi = rng.uniform(0.02, 0.08, k)
