@@ -12,7 +12,7 @@ import narwhals as nw
 import numpy as np
 from numpy.typing import NDArray
 from scipy.optimize import brentq, minimize_scalar
-from scipy.stats import chi2, norm, rankdata
+from scipy.stats import chi2, nct, norm, rankdata
 from scipy.stats import f as f_dist
 from scipy.stats import kendalltau as _kendalltau
 from scipy.stats import t as t_dist
@@ -5460,8 +5460,10 @@ class MetaPowerResult:
         Significance level.
     two_tailed : bool
         Whether a two-tailed test was used.
-    hk : bool
-        Whether the Hartung-Knapp variance adjustment was applied.
+    hartung_knapp : bool
+        Whether the power is for the Hartung-Knapp test.
+    ncp : float
+        Noncentrality parameter μ/√((`avg_vi` + τ²)/k).
     target_power : float or None
         The target power that was solved for, if applicable.
     """
@@ -5476,7 +5478,8 @@ class MetaPowerResult:
         tau2: float,
         alpha: float,
         two_tailed: bool,
-        hk: bool,
+        hartung_knapp: bool,
+        ncp: float,
         target_power: float | None,
     ) -> None:
         self.power = power
@@ -5486,15 +5489,16 @@ class MetaPowerResult:
         self.tau2 = tau2
         self.alpha = alpha
         self.two_tailed = two_tailed
-        self.hk = hk
+        self.hartung_knapp = hartung_knapp
+        self.ncp = ncp
         self.target_power = target_power
 
     def __repr__(self) -> str:
         tail_str = "two-tailed" if self.two_tailed else "one-tailed"
-        hk_str = ", HK" if self.hk else ""
+        hk_str = ", HK" if self.hartung_knapp else ""
         solved = ""
         if self.target_power is not None:
-            solved = f"  (minimum k for target power {self.target_power:.0%})\n"  # pragma: no cover
+            solved = f"  (minimum k for target power {self.target_power:.0%})\n"
         return (
             f"MetaPowerResult(k={self.k}, μ={self.mu:.4f}, "
             f"τ²={self.tau2:.4f}, α={self.alpha}, {tail_str}{hk_str})\n"
@@ -5510,7 +5514,7 @@ def meta_power(
     tau2: float = 0.0,
     alpha: float = 0.05,
     two_tailed: bool = True,
-    hk: bool = False,
+    hartung_knapp: bool = False,
     k: int | None = None,
     target_power: float | None = None,
     k_max: int = 5000,
@@ -5519,7 +5523,12 @@ def meta_power(
 
     Calculates the expected power of the pooled test under a hypothesized true
     effect `mu` and between-study variance `tau2`, given `k` studies each with
-    average sampling variance `avg_vi`.
+    average sampling variance `avg_vi` (Hedges & Pigott, 2001). The pooled
+    estimate has standard error √((`avg_vi` + τ²)/k), so the test statistic has
+    noncentrality λ = μ/√((`avg_vi` + τ²)/k). The z test has power
+    1 − Φ(c − λ) + Φ(−c − λ) (two-tailed) or 1 − Φ(c − λ) (one-tailed, testing
+    μ > 0), as metapower's `mpower()` computes its fixed-effects power. τ² is
+    treated as known.
 
     Parameters
     ----------
@@ -5532,15 +5541,18 @@ def meta_power(
     alpha : float
         Significance level. Default 0.05.
     two_tailed : bool
-        Use a two-tailed test. Default `True`.
-    hk : bool
-        Apply Hartung-Knapp adjustment (t-distribution, df = k-1). Default
-        `False`.
+        Use a two-tailed test. Default `True`. The one-tailed test is of μ > 0.
+    hartung_knapp : bool
+        Power of the Hartung-Knapp test, as `meta(hartung_knapp=True)` runs it:
+        the statistic follows a noncentral t with k − 1 df and noncentrality λ,
+        which is exact for studies with equal variances and known τ². Needs
+        k ≥ 2. Default `False`.
     k : int, optional
         Number of studies. Provide either `k` or `target_power`, not both.
     target_power : float, optional
         Desired power (e.g. 0.80). The function returns the minimum integer
-        k in [2, `k_max`] that achieves at least this power.
+        k in [1, `k_max`] (in [2, `k_max`] under Hartung-Knapp) that achieves
+        at least this power.
     k_max : int
         Maximum k to search when solving for `target_power`. Default 5000.
 
@@ -5551,7 +5563,8 @@ def meta_power(
     Raises
     ------
     ValueError
-        If neither or both of `k` and `target_power` are provided.
+        If neither or both of `k` and `target_power` are provided, or if an
+        argument is out of range (including k < 2 under Hartung-Knapp).
     ValueError
         If `target_power` is not achievable within `k_max` studies.
 
@@ -5575,57 +5588,59 @@ def meta_power(
         raise ValueError("Provide either `k` or `target_power`.")
     if k is not None and target_power is not None:
         raise ValueError("Provide either `k` or `target_power`, not both.")
+    if not avg_vi > 0:
+        raise ValueError(f"`avg_vi` must be positive; got {avg_vi}.")
+    if not tau2 >= 0:
+        raise ValueError(f"`tau2` must be non-negative; got {tau2}.")
+    if not 0 < alpha < 1:
+        raise ValueError(f"`alpha` must be in (0, 1); got {alpha}.")
+    k_min = 2 if hartung_knapp else 1
+    if k is not None and k < k_min:
+        hk_note = " under Hartung-Knapp (it needs k − 1 ≥ 1 df)" if hartung_knapp else ""
+        raise ValueError(f"`k` must be at least {k_min}{hk_note}; got {k}.")
+    if target_power is not None and not 0 < target_power < 1:
+        raise ValueError(f"`target_power` must be in (0, 1); got {target_power}.")
+
+    def _ncp(k_val: int) -> float:
+        return float(mu / np.sqrt((avg_vi + tau2) / k_val))
 
     def _power_for_k(k_val: int) -> float:
-        se = float(np.sqrt((avg_vi + tau2) / k_val))
-        ncp = float(mu / se)
-        if hk:
-            from scipy.stats import t as t_dist
-
+        ncp = _ncp(k_val)
+        if hartung_knapp:
+            df = k_val - 1
             if two_tailed:
-                t_crit = float(t_dist.ppf(1.0 - alpha / 2.0, df=k_val - 1))
-                return float(
-                    t_dist.sf(t_crit - ncp, df=k_val - 1) + t_dist.cdf(-t_crit - ncp, df=k_val - 1)
-                )
-            else:
-                t_crit = float(t_dist.ppf(1.0 - alpha, df=k_val - 1))
-                return float(t_dist.sf(t_crit - ncp, df=k_val - 1))
-        else:
-            if two_tailed:
-                z_crit = float(norm.ppf(1.0 - alpha / 2.0))
-                return float(norm.sf(z_crit - ncp) + norm.cdf(-z_crit - ncp))
-            else:
-                z_crit = float(norm.ppf(1.0 - alpha))
-                return float(norm.sf(z_crit - ncp))
+                crit = float(t_dist.ppf(1.0 - alpha / 2.0, df=df))
+                return float(nct.sf(crit, df, ncp) + nct.cdf(-crit, df, ncp))
+            crit = float(t_dist.ppf(1.0 - alpha, df=df))
+            return float(nct.sf(crit, df, ncp))
+        if two_tailed:
+            crit = float(norm.ppf(1.0 - alpha / 2.0))
+            return float(norm.sf(crit - ncp) + norm.cdf(-crit - ncp))
+        crit = float(norm.ppf(1.0 - alpha))
+        return float(norm.sf(crit - ncp))
 
-    if k is not None:
-        pwr = _power_for_k(k)
+    def _result(k_val: int, pwr: float) -> MetaPowerResult:
         return MetaPowerResult(
             power=pwr,
-            k=k,
+            k=k_val,
             avg_vi=avg_vi,
             mu=mu,
             tau2=tau2,
             alpha=alpha,
             two_tailed=two_tailed,
-            hk=hk,
-            target_power=None,
+            hartung_knapp=hartung_knapp,
+            ncp=_ncp(k_val),
+            target_power=target_power,
         )
 
-    for k_try in range(2, k_max + 1):
+    if k is not None:
+        return _result(k, _power_for_k(k))
+
+    target = float(target_power)  # type: ignore[arg-type]  # set when k is not
+    for k_try in range(k_min, k_max + 1):
         pwr = _power_for_k(k_try)
-        if pwr >= target_power:
-            return MetaPowerResult(
-                power=pwr,
-                k=k_try,
-                avg_vi=avg_vi,
-                mu=mu,
-                tau2=tau2,
-                alpha=alpha,
-                two_tailed=two_tailed,
-                hk=hk,
-                target_power=target_power,
-            )
+        if pwr >= target:
+            return _result(k_try, pwr)
     raise ValueError(
         f"Target power {target_power:.0%} not achievable within k_max={k_max} studies."
     )
