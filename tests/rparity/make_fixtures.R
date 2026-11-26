@@ -757,6 +757,76 @@ for (d in names(tau2_data)) {
 invisible(dev.off())
 write_fixture("influence")
 
+# ── Rank correlation test: ranktest() ────────────────────────────────────────
+#
+# Kendall's τ between the standardized deviations from the FE estimate and the sampling
+# variances. metafor asks cor.test() for the exact p-value, which R gives only without ties; `ties`
+# and `vties` (four distinct variances among ten studies) get the normal approximation.
+
+add("meta", metafor_version = as.character(packageVersion("metafor")))
+
+rank_data <- c(lfk_data, list(
+  vties = data.frame(yi = c(0.12, -0.05, 0.31, 0.44, 0.08, 0.27, 0.6, -0.1, 0.35, 0.19),
+                     vi = c(0.02, 0.04, 0.02, 0.06, 0.04, 0.02, 0.08, 0.06, 0.04, 0.02))
+))
+for (d in names(rank_data)) {
+  dat <- rank_data[[d]]
+  r <- ranktest(dat$yi, dat$vi)
+  add(paste("ranktest", d, sep = "|"), tau = r$tau, pval = r$pval)
+}
+write_fixture("ranktest")
+
+# ── Leave-one-out and cumulative: leave1out() and cumul() ────────────────────
+#
+# Row i (from 1) has keys est{i}, se{i}, pval{i}, ci_lb{i}, ci_ub{i}, Q{i}, Qp{i}, I2{i}, H2{i}
+# and, for RE, tau2{i}. A fit to one study has τ² = 0 and uses the z test even under knha, as
+# rma() does when k = 1. cumul() orders by `order` (a sort key): `data` keeps the data order and
+# `rev` reverses it; ord{i} is the 1-based study added at step i.
+
+add("meta", metafor_version = as.character(packageVersion("metafor")))
+
+sens_rows <- function(r, re) {
+  vals <- list()
+  stat <- if (is.null(r$zval)) r$tval else r$zval
+  stopifnot(!is.null(stat))
+  for (i in seq_along(r$estimate)) {
+    vals[[paste0("est", i)]] <- r$estimate[i]
+    vals[[paste0("se", i)]] <- r$se[i]
+    vals[[paste0("pval", i)]] <- r$pval[i]
+    vals[[paste0("ci_lb", i)]] <- r$ci.lb[i]
+    vals[[paste0("ci_ub", i)]] <- r$ci.ub[i]
+    vals[[paste0("Q", i)]] <- r$Q[i]
+    vals[[paste0("Qp", i)]] <- r$Qp[i]
+    vals[[paste0("I2", i)]] <- r$I2[i]
+    vals[[paste0("H2", i)]] <- r$H2[i]
+    if (re) vals[[paste0("tau2", i)]] <- r$tau2[i]
+  }
+  vals
+}
+
+for (d in names(lfk_data)) {
+  dat <- lfk_data[[d]]
+  k <- nrow(dat)
+  ctl <- modifyList(tight_for(dat), list(tau2.max = max(100, 100 * var(dat$yi))))
+  for (meth in c("FE", "DL", "REML", "PM")) {
+    for (test in c("z", "knha")) {
+      fit <- suppressWarnings(rma(yi, vi, data = dat, method = meth, test = test,
+                                  control = ctl))
+      l <- suppressWarnings(leave1out(fit))
+      do.call(add, c(list(paste("leave1out", d, meth, test, sep = "|")),
+                     sens_rows(l, meth != "FE")))
+      for (o in c("data", "rev")) {
+        key <- if (o == "data") seq_len(k) else rev(seq_len(k))
+        cu <- suppressWarnings(cumul(fit, order = key))
+        vals <- sens_rows(cu, meth != "FE")
+        for (i in seq_len(k)) vals[[paste0("ord", i)]] <- order(key)[i]
+        do.call(add, c(list(paste("cumul", d, meth, test, o, sep = "|")), vals))
+      }
+    }
+  }
+}
+write_fixture("sens")
+
 # ── Mantel-Haenszel: rma.mh() ────────────────────────────────────────────────
 #
 # Case mh|dataset|measure|variant, where the variant changes one argument from rma.mh()'s
