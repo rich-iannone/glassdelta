@@ -150,7 +150,7 @@ With very few studies, the Satterthwaite df show how little information there is
 of four effect sizes each give df below 4, and the output flags it:
 
 ```{python}
-rng = np.random.default_rng(42)
+rng = np.random.default_rng(23)
 small_es = gd.EffectSizeResult(
     yi=rng.normal(0.3, 0.4, 20), vi=rng.uniform(0.02, 0.08, 20), measure="SMD"
 )
