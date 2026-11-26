@@ -33,7 +33,7 @@ import numpy as np
 import pandas as pd
 import glassdelta as gd
 
-rng = np.random.default_rng(42)
+rng = np.random.default_rng(23)
 k = 10
 df = pd.DataFrame({
     "sd1i": rng.uniform(1.5, 3.0, k),
