@@ -67,6 +67,7 @@ SUBGROUP = _load("subgroup")
 INFLUENCE = _load("influence")
 MH = _load("mh")
 META3 = _load("meta3")
+POWER = _load("power")
 DATA = _load_data()
 
 
@@ -831,6 +832,41 @@ def test_meta3(case: str) -> None:
     assert _meta3_ll(yi, vi, cluster, ours, reml) >= r_ll - 1e-12 * abs(r_ll)
 
 
+# ── Power ─────────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("case", _cases("power", POWER))
+def test_meta_power(case: str) -> None:
+    _, _, alpha, tails, test = case.split("|")
+    ref = POWER[case]
+    res = gd.meta_power(
+        k=int(ref["k"]),
+        avg_vi=float(ref["avg_vi"]),
+        mu=float(ref["mu"]),
+        tau2=float(ref["tau2"]),
+        alpha=float(alpha),
+        two_tailed=tails == "two",
+        hartung_knapp=test == "knha",
+    )
+    _check(case, "power", res.power, TOL_EXACT, POWER)
+    _check(case, "ncp", res.ncp, TOL_EXACT, POWER)
+
+
+@pytest.mark.parametrize("case", _cases("power_k", POWER))
+def test_meta_power_k(case: str) -> None:
+    _, sc, target, test = case.split("|")
+    scenario = POWER[f"power|{sc}|0.05|two|z"]
+    res = gd.meta_power(
+        avg_vi=float(scenario["avg_vi"]),
+        mu=float(scenario["mu"]),
+        tau2=float(scenario["tau2"]),
+        target_power=float(target),
+        hartung_knapp=test == "knha",
+    )
+    assert res.k == int(POWER[case]["k"])
+    _check(case, "power", res.power, TOL_EXACT, POWER)
+
+
 def test_fixture_is_complete() -> None:
     assert REF["meta"]["metafor_version"]
     assert len(_cases("trimfill")) == 3 * 7 * 3 * 3
@@ -876,3 +912,6 @@ def test_fixture_is_complete() -> None:
     assert META3["meta"]["metafor_version"]
     assert len(_cases("meta3", META3)) == 2 * 2 * 2
     assert set(META3_DATA) == {"konstantopoulos2011", "assink2016"}
+    assert POWER["meta"]["metapower_version"]
+    assert len(_cases("power", POWER)) == 5 * 2 * 2 * 2
+    assert len(_cases("power_k", POWER)) == 3 * 2 * 2
