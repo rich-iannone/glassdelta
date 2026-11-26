@@ -5,14 +5,15 @@ guide-section: "Reference"
 
 **Begg's test**
 Begg & Mazumdar's (1994) rank correlation test for funnel-plot asymmetry. Computes Kendall's τ
-between adjusted standardized effect sizes and their adjusted standard errors; a non-zero τ
-suggests that larger studies cluster near the mean while smaller studies are selectively missing.
-Less sensitive to heterogeneity than Egger's test but also lower power. Implemented by
-`begg_test()`.
+between the standardized deviations from the fixed-effects estimate and the sampling variances; a
+non-zero τ suggests that larger studies cluster near the mean while smaller studies are selectively
+missing. Less sensitive to heterogeneity than Egger's test but also lower power. Implemented by
+`begg_test()`, following metafor's `ranktest()`: the p-value is exact without ties and uses the
+tie-corrected normal approximation otherwise.
 
 **BeggResult**
-The return type of `begg_test()`. Holds Kendall's `tau`, the approximate `z` statistic, the
-two-sided `pvalue`, and the study count `k`.
+The return type of `begg_test()`. Holds Kendall's `tau` (tau-b), an approximate `z` statistic
+(which metafor does not report), the two-sided `pvalue`, and the study count `k`.
 
 **Baujat plot**
 A diagnostic scatter that shows each study's contribution to the heterogeneity (x-axis, its
@@ -93,7 +94,7 @@ estimate across all studies. Rendered by `SubgroupResult.forest(es, groups)` or 
 **Leave-one-out (LOO)**
 A sensitivity analysis that re-fits the pooled model k times, each time omitting one study. Used to
 identify studies that disproportionately influence the pooled estimate or heterogeneity statistics.
-Implemented by `loo()` and visualized by `LooResult.plot()`.
+Implemented by `loo()`, following metafor's `leave1out()`, and visualized by `LooResult.plot()`.
 
 **Contour-enhanced funnel plot**
 A funnel plot augmented with significance contour lines at p = 0.10, 0.05, and 0.01 relative to
@@ -124,7 +125,8 @@ variability than expected. Related to I² by $I^2 = 1 - 1/H^2$ when H² ≥ 1.
 A variance correction for the pooled estimate that scales the standard error by
 $\sqrt{Q^*/(k-1)}$, where $Q^*$ is the weighted residual sum of squares, and uses a $t_{k-1}$
 reference distribution. Improves coverage when k is small. Enabled by `hartung_knapp=True` in
-`meta()`. As in metafor, it also applies to fixed-effects models, where $Q^*$ is Cochran's Q.
+`meta()`. As in metafor, it also applies to fixed-effects models, where $Q^*$ is Cochran's Q, and
+it is dropped (with a warning) for a single study.
 
 **Hedges' g**
 A bias-corrected standardized mean difference. The small-sample correction factor
@@ -207,13 +209,14 @@ estimates differ via Q_between. Implemented by `subgroup()` and visualized by
 `SubgroupResult.plot()`.
 
 **CumulativeResult**
-The return type of `cumulative()`. Holds per-step arrays of pooled estimates, CIs, τ², I², and labels,
-plus the accumulation order and the original full-data `MetaResult`.
+The return type of `cumulative()`. Holds per-step arrays of pooled estimates, CIs, p-values, τ², I²,
+H², Q, and labels, plus the accumulation order and the original full-data `MetaResult`.
 
 **Cumulative meta-analysis**
 Re-fitting the pooled model after adding one study at a time in a specified order. Used to assess
-the stability of the pooled estimate as evidence accumulated. Implemented by `cumulative()` and
-visualized by `CumulativeResult.plot()`.
+the stability of the pooled estimate as evidence accumulated. The first step is the first study on
+its own. Implemented by `cumulative()`, following metafor's `cumul()`, and visualized by
+`CumulativeResult.plot()`.
 
 **MetaRegResult**
 The return type of `metareg()`. Holds regression coefficients, standard errors, test statistics
