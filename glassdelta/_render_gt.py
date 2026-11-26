@@ -3912,8 +3912,10 @@ def gosh_plot(
     x_scale = alt.Scale(domain=[float(estimates.min()) - x_pad, float(estimates.max()) + x_pad])
     y_scale = alt.Scale(domain=[0.0, 100.0], zero=True)
 
+    # Inline the points: Altair's default data transformer refuses more than 5000 rows, and an
+    # exhaustive GOSH analysis of k = 13 studies already has 8191.
     pts = (
-        alt.Chart(df)
+        alt.Chart(alt.Data(values=df.to_dict(orient="records")))
         .mark_point(filled=True, size=8, opacity=0.3)
         .encode(
             x=alt.X(
