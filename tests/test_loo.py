@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from scipy.stats import norm
 
 from glassdelta._effect_sizes import EffectSizeResult
 from glassdelta._models import LooResult, loo, meta
@@ -95,10 +96,30 @@ class TestLoo:
     def test_measure_stored(self) -> None:
         assert loo(_es("OR"), _result(_es("OR"))).measure == "OR"
 
-    def test_k2_raises(self) -> None:
-        es2 = EffectSizeResult(yi=np.array([0.1, 0.3]), vi=np.array([0.01, 0.02]), measure="SMD")
-        with pytest.raises(ValueError, match="k ≥ 3"):
-            loo(es2, meta(es2))
+    def test_k1_raises(self) -> None:
+        es1 = EffectSizeResult(yi=np.array([0.1]), vi=np.array([0.01]), measure="SMD")
+        with pytest.raises(ValueError, match="k ≥ 2"):
+            loo(es1, meta(es1, method="FE"))
+
+    def test_k2_each_fit_is_the_other_study(self) -> None:
+        # As metafor's leave1out(): one study, τ² = 0 and the z test even under HK.
+        es2 = EffectSizeResult(yi=np.array([0.1, 0.3]), vi=np.array([0.01, 0.04]), measure="SMD")
+        r = loo(es2, meta(es2, hartung_knapp=True))
+        np.testing.assert_allclose(r.estimates, [0.3, 0.1])
+        np.testing.assert_allclose(r.ses, [0.2, 0.1])
+        np.testing.assert_allclose(r.pvals, 2 * norm.sf([1.5, 1.0]))
+        np.testing.assert_array_equal(r.tau2s, [0.0, 0.0])
+
+    def test_pvals_h2s_qs_match_meta(self) -> None:
+        es, m = _es(), _result()
+        r = loo(es, m)
+        keep = np.arange(es.k) != 2
+        sub = meta(EffectSizeResult(yi=es.yi[keep], vi=es.vi[keep], measure="SMD"), method=m.method)
+        assert (r.pvals[2], r.h2s[2], r.qs[2]) == (
+            pytest.approx(sub.pval),
+            pytest.approx(sub.h2),
+            pytest.approx(sub.q),
+        )
 
     def test_estimates_vary(self) -> None:
         # Each LOO estimate should differ (not all identical)
