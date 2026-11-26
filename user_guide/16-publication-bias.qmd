@@ -86,9 +86,10 @@ high heterogeneity).
 
 ## Begg's test
 
-`begg_test()` uses Kendall's tau to test whether adjusted standardized
-effect sizes correlate with their standard errors. It is non-parametric and
-less sensitive to heterogeneity than Egger's test.
+`begg_test()` uses Kendall's tau to test whether the standardized deviations from the
+fixed-effects estimate correlate with the sampling variances, as metafor's `ranktest()` does. It
+is non-parametric and less sensitive to heterogeneity than Egger's test. The p-value is exact
+when there are no ties, and otherwise uses the tie-corrected normal approximation.
 
 ```{python}
 bg = gd.begg_test(es)
@@ -109,8 +110,8 @@ substantial heterogeneity drives the imprecision, not missing studies.
 | Power | Higher | Lower |
 | Recommended when | Continuous moderators available | Heterogeneity is high |
 
-Both tests require k ≥ 3 and have low power for small k. They are
-screening tools, not definitive evidence of bias.
+Egger's test requires k ≥ 3 and Begg's test k ≥ 2, and both have low power for small k. They
+are screening tools, not definitive evidence of bias.
 
 ## Accessing results numerically
 
