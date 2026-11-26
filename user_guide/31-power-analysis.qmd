@@ -47,8 +47,11 @@ result = gd.meta_power(k=20, avg_vi=0.05, mu=0.5, tau2=0.02)
 result
 ```
 
-The non-centrality parameter is `mu / sqrt((avg_vi + tau2) / k)`. Power is computed
-from the standard normal (or t with df = k−1 when `hk=True`).
+The noncentrality parameter is λ = `mu / sqrt((avg_vi + tau2) / k)`, stored as
+`result.ncp`. For the two-tailed z test, power is 1 − Φ(c − λ) + Φ(−c − λ), where c
+is the normal critical value (Hedges & Pigott, 2001); this is the fixed-effects power
+of the metapower R package, with the per-study variance `avg_vi + tau2`. The
+one-tailed test is of μ > 0. τ² is treated as known.
 
 ## Finding the minimum k for target power
 
@@ -60,8 +63,8 @@ result = gd.meta_power(avg_vi=0.05, mu=0.5, tau2=0.02, target_power=0.80)
 result
 ```
 
-The search sweeps k from 2 up to `k_max` (default 5000) and returns the first k
-where power ≥ target_power.
+The search sweeps k from 1 (2 under Hartung-Knapp) up to `k_max` (default 5000)
+and returns the first k where power ≥ target_power.
 
 ```{python}
 result_strict = gd.meta_power(avg_vi=0.05, mu=0.5, tau2=0.02, target_power=0.90)
@@ -89,14 +92,25 @@ less precise, reducing power substantially.
 
 ## Hartung-Knapp adjustment
 
-When `hk=True`, the function uses the t-distribution with df = k−1 instead of the
-normal, reflecting extra uncertainty in the variance estimate. This gives
-conservative (lower) power:
+With `hartung_knapp=True`, the power is that of the Hartung-Knapp test that
+`meta(hartung_knapp=True)` runs. Its statistic divides the estimate by an estimated
+standard error, so it follows a noncentral t distribution with k − 1 degrees of
+freedom and noncentrality λ. That is exact for studies with equal variances and a
+known τ². The power is lower than the z test's, most of all when k is small, and the
+adjustment needs at least 2 studies:
 
 ```{python}
-z_result = gd.meta_power(k=15, avg_vi=0.05, mu=0.5, tau2=0.02, hk=False)
-hk_result = gd.meta_power(k=15, avg_vi=0.05, mu=0.5, tau2=0.02, hk=True)
+z_result = gd.meta_power(k=5, avg_vi=0.05, mu=0.3, tau2=0.02)
+hk_result = gd.meta_power(k=5, avg_vi=0.05, mu=0.3, tau2=0.02, hartung_knapp=True)
 
 print(f"z-based power : {z_result.power:.3f}")
 print(f"HK-adjusted   : {hk_result.power:.3f}")
+```
+
+More studies are needed for the same target power:
+
+```{python}
+for hk in (False, True):
+    r = gd.meta_power(avg_vi=0.05, mu=0.3, tau2=0.02, target_power=0.80, hartung_knapp=hk)
+    print(f"hartung_knapp={hk}: k = {r.k}")
 ```
