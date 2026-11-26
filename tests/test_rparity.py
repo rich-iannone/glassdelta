@@ -65,6 +65,8 @@ GOSH = _load("gosh")
 METAREG = _load("metareg")
 SUBGROUP = _load("subgroup")
 INFLUENCE = _load("influence")
+RANKTEST = _load("ranktest")
+SENS = _load("sens")
 MH = _load("mh")
 META3 = _load("meta3")
 POWER = _load("power")
@@ -710,6 +712,71 @@ def test_influence(case: str) -> None:
         assert inf.is_influential[i] == (INFLUENCE[case][f"inf{i + 1}"] == "1"), f"{case} {i}"
 
 
+# ── Rank correlation test ─────────────────────────────────────────────────────
+
+
+_VTIES = EffectSizeResult(
+    yi=np.array([0.12, -0.05, 0.31, 0.44, 0.08, 0.27, 0.6, -0.1, 0.35, 0.19]),
+    vi=np.array([0.02, 0.04, 0.02, 0.06, 0.04, 0.02, 0.08, 0.06, 0.04, 0.02]),
+    measure="MD",
+)
+
+
+@pytest.mark.parametrize("case", _cases("ranktest", RANKTEST))
+def test_ranktest(case: str) -> None:
+    _, dname = case.split("|")
+    if dname == "vties":
+        es = _VTIES
+    else:
+        es = _LFK_EXTRA[dname] if dname in _LFK_EXTRA else _fsn_es(dname)
+    bg = gd.begg_test(es)
+    _check(case, "tau", bg.tau, TOL_EXACT, RANKTEST)
+    _check(case, "pval", bg.pvalue, TOL_EXACT, RANKTEST)
+
+
+# ── Leave-one-out and cumulative ──────────────────────────────────────────────
+
+
+def _check_sens(case: str, r: Any, re: bool) -> None:
+    fields = [
+        ("est", r.estimates),
+        ("se", r.ses),
+        ("pval", r.pvals),
+        ("ci_lb", r.ci_lows),
+        ("ci_ub", r.ci_highs),
+        ("Q", r.qs),
+        ("I2", r.i2s),
+        ("H2", r.h2s),
+    ]
+    if re:
+        fields.append(("tau2", r.tau2s))
+    for i in range(r.k):
+        for key, values in fields:
+            # I² is in percent, so it carries τ²'s error times ~100 (see test_gosh).
+            tol = 100 * TOL_ITER if key == "I2" else TOL_ITER
+            expected = float(SENS[case][f"{key}{i + 1}"])
+            assert values[i] == pytest.approx(expected, rel=TOL_ITER, abs=tol), f"{case} {key}{i}"
+
+
+@_IGNORE_LOCAL_MAX
+@pytest.mark.parametrize("case", _cases("leave1out", SENS))
+def test_leave1out(case: str) -> None:
+    _, dname, method, test = case.split("|")
+    es = _LFK_EXTRA[dname] if dname in _LFK_EXTRA else _fsn_es(dname)
+    r = gd.loo(es, gd.meta(es, method=method, hartung_knapp=test == "knha"))
+    _check_sens(case, r, method != "FE")
+
+
+@_IGNORE_LOCAL_MAX
+@pytest.mark.parametrize("case", _cases("cumul", SENS))
+def test_cumul(case: str) -> None:
+    _, dname, method, test, _ = case.split("|")
+    es = _LFK_EXTRA[dname] if dname in _LFK_EXTRA else _fsn_es(dname)
+    order = [int(SENS[case][f"ord{i + 1}"]) - 1 for i in range(es.k)]
+    r = gd.cumulative(es, gd.meta(es, method=method, hartung_knapp=test == "knha"), order=order)
+    _check_sens(case, r, method != "FE")
+
+
 # ── Mantel-Haenszel ───────────────────────────────────────────────────────────
 
 
@@ -906,6 +973,11 @@ def test_fixture_is_complete() -> None:
     assert len(_cases("subgroup", SUBGROUP)) == (6 + 5) * 4 * 2
     assert INFLUENCE["meta"]["metafor_version"]
     assert len(_cases("influence", INFLUENCE)) == 6 * 6 * 2
+    assert RANKTEST["meta"]["metafor_version"]
+    assert len(_cases("ranktest", RANKTEST)) == 10 + 1
+    assert SENS["meta"]["metafor_version"]
+    assert len(_cases("leave1out", SENS)) == 10 * 4 * 2
+    assert len(_cases("cumul", SENS)) == 10 * 4 * 2 * 2
     assert MH["meta"]["metafor_version"]
     assert len(_cases("mh", MH)) == 4 * 3 * 5
     assert set(MH_DATA) == {"bcg", "nissen_mi", "nissen_death", "zero_ctrl"}
