@@ -46,9 +46,8 @@ m_cum.forest()
 ```
 
 Each row shows the cumulative pooled odds ratio and 95% CI after adding the named study. The orange
-dashed vertical line marks the final full-data estimate for visual reference. When the random-effects
-model requires at least two studies (k = 1 steps), the first row shows no CI bar and displays "—"
-in the statistics column.
+dashed vertical line marks the final full-data estimate for visual reference. The first row is the
+first study on its own (k = 1, τ² = 0), as in metafor's `cumul()`.
 
 ## Log scale
 
