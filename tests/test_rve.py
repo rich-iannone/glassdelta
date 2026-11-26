@@ -13,7 +13,7 @@ from glassdelta._models import RveResult, rve
 
 # ── Shared fixtures ───────────────────────────────────────────────────────────
 
-_RNG = np.random.default_rng(42)
+_RNG = np.random.default_rng(23)
 _K = 20
 _YI = _RNG.normal(0.3, 0.4, _K)
 _VI = _RNG.uniform(0.02, 0.08, _K)
