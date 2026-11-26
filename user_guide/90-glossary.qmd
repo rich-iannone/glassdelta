@@ -236,6 +236,13 @@ The proportion of between-study variance (τ²) explained by moderators in a met
 max(0, (τ²_null − τ²_model) / τ²_null), with both τ² from the same estimator. R² = 0 when the model
 does not reduce τ². For fixed effects, it is the adjusted R² of the weighted regression.
 
+**Power analysis**
+The probability that the pooled test rejects μ = 0 when the true effect is μ, for k studies with
+average sampling variance $\bar v$ and a known τ². With noncentrality
+$\lambda = \mu / \sqrt{(\bar v + \tau^2)/k}$, the z test has power $1 - \Phi(c - \lambda) +
+\Phi(-c - \lambda)$ (Hedges & Pigott, 2001), and the Hartung-Knapp test's statistic is noncentral
+t on k − 1 df. Implemented by `meta_power()`, which also finds the minimum k for a target power.
+
 **Prediction interval**
 $\hat\mu \pm c \sqrt{\hat\tau^2 + \operatorname{SE}(\hat\mu)^2}$: the interval within which the
 true effect of a new, similar study is expected to fall with the stated confidence. Wider than
