@@ -848,6 +848,67 @@ meta3_rows <- do.call(rbind, lapply(names(meta3_data),
 write.csv(meta3_rows, "tests/fixtures/metafor_meta3_data.csv", row.names = FALSE)
 cat("Wrote", nrow(meta3_rows), "rows to tests/fixtures/metafor_meta3_data.csv\n")
 
+# ── Power: metapower::mpower() ───────────────────────────────────────────────
+#
+# Case power|scenario|alpha|tails|test. The z power is Hedges & Pigott's normal power, checked
+# against metapower's fixed-effects power with the per-study variance avg_vi + τ² (mpower()
+# itself takes a d and n, not a variance, so call its compute_power(); its random-effects
+# integral fails at k = 1, so the k search below uses the formula). The knha power is the
+# noncentral t on k − 1 df, from R's pt(). Case power_k|scenario|target|test records the
+# minimum k (from 1 for z, 2 for knha). Needs metapower >= 0.2.2 (the CRAN binary is fine).
+
+add("meta", metapower_version = as.character(packageVersion("metapower")))
+
+power_scenarios <- list(
+  a = c(k = 20, avg_vi = 0.05, mu = 0.5, tau2 = 0.02),
+  b = c(k = 5, avg_vi = 0.05, mu = 0.3, tau2 = 0.02),
+  c = c(k = 3, avg_vi = 0.1, mu = 0.4, tau2 = 0),
+  d = c(k = 10, avg_vi = 0.04, mu = -0.25, tau2 = 0.05),
+  e = c(k = 2, avg_vi = 0.02, mu = 0.3, tau2 = 0)  # knha on 1 df
+)
+power_of <- function(k, avg_vi, mu, tau2, alpha, two, test) {
+  ncp <- mu / sqrt((avg_vi + tau2) / k)
+  if (test == "z") {
+    crit <- qnorm(1 - if (two) alpha / 2 else alpha)
+    upper <- pnorm(crit - ncp, lower.tail = FALSE)
+    return(if (two) upper + pnorm(-crit - ncp) else upper)
+  }
+  crit <- qt(1 - if (two) alpha / 2 else alpha, k - 1)
+  upper <- pt(crit, k - 1, ncp, lower.tail = FALSE)
+  if (two) upper + pt(-crit, k - 1, ncp) else upper
+}
+for (sc in names(power_scenarios)) {
+  p <- as.list(power_scenarios[[sc]])
+  for (alpha in c(0.05, 0.10)) {
+    for (tails in c("two", "one")) {
+      for (test in c("z", "knha")) {
+        pw <- power_of(p$k, p$avg_vi, p$mu, p$tau2, alpha, tails == "two", test)
+        if (test == "z") {
+          mp <- metapower:::compute_power(
+            p$k, p$mu, p$avg_vi + p$tau2, i2 = 0.5, c_alpha = qnorm(1 - if (tails == "two")
+              alpha / 2 else alpha), test_type = if (tails == "two") "two-tailed" else "one-tailed"
+          )
+          stopifnot(abs(pw - mp$fixed_power) < 1e-12)  # it uses 1 - pnorm()
+        }
+        add(paste("power", sc, alpha, tails, test, sep = "|"), power = pw,
+            ncp = p$mu / sqrt((p$avg_vi + p$tau2) / p$k), k = p$k, avg_vi = p$avg_vi,
+            mu = p$mu, tau2 = p$tau2)
+      }
+    }
+  }
+}
+for (sc in c("a", "b", "d")) {
+  p <- as.list(power_scenarios[[sc]])
+  for (target in c(0.8, 0.9)) {
+    for (test in c("z", "knha")) {
+      k <- if (test == "z") 1 else 2
+      while ((pw <- power_of(k, p$avg_vi, p$mu, p$tau2, 0.05, TRUE, test)) < target) k <- k + 1
+      add(paste("power_k", sc, target, test, sep = "|"), k = k, power = pw)
+    }
+  }
+}
+write_fixture("power")
+
 # ── Effect sizes: escalc() ───────────────────────────────────────────────────
 #
 # One row per study, in tests/fixtures/metafor_es.csv: `case` (glassdelta measure|dataset),
