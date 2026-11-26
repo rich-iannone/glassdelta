@@ -425,6 +425,8 @@ class MetaResult:
     @property
     def zval(self) -> float:
         """Test statistic (z or t when `hartung_knapp` is True)."""
+        if self.se == 0.0:  # a Hartung-Knapp scale of 0: ±inf, or NaN for a zero estimate
+            return float(np.sign(self.estimate) * np.inf) if self.estimate != 0.0 else float("nan")
         return self.estimate / self.se
 
     @property
@@ -1083,7 +1085,8 @@ def meta(
         Apply the Hartung-Knapp (2001) adjustment, as metafor's `test="knha"` does. It scales the
         standard error by sqrt(Q* / (k - 1)), where Q* is the weighted residual sum of squares of
         the fitted model, and uses a t(k − 1) reference distribution. For fixed/common effects
-        Q* is Cochran's Q. Requires k ≥ 2.
+        Q* is Cochran's Q. With a single study it is dropped with a warning, and the z test is
+        used, as in metafor.
     pi_type : str
         Prediction interval for random-effects models, μ̂ ± c·sqrt(SE² + τ²), with the options of
         metafor's `predict(pi.type=)`:
@@ -1100,6 +1103,11 @@ def meta(
     Returns
     -------
     MetaResult
+
+    Notes
+    -----
+    As in metafor, a single study can be pooled with any method: τ² is 0, so the result is that
+    study's estimate and standard error, with I² = 0 and H² = 1, and no CI for τ² or I².
 
     Examples
     --------
@@ -1134,10 +1142,15 @@ def meta(
     vi = es.vi
     k = es.k
 
-    if k < 2 and method not in _METHODS_FE:
-        raise ValueError(f"Random-effects method {method!r} requires k ≥ 2 studies; got k={k}.")
+    if k < 1:
+        raise ValueError("meta() needs at least 1 study; got k=0.")
     if k < 2 and hartung_knapp:
-        raise ValueError(f"The Hartung-Knapp adjustment requires k ≥ 2 studies; got k={k}.")
+        warnings.warn(
+            "The Hartung-Knapp adjustment needs k ≥ 2 studies; using the z test since k = 1.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+        hartung_knapp = False
 
     # Fixed-effects Q (always computed; used for I², H², and heterogeneity tests)
     wi_fe = 1.0 / vi
@@ -1153,7 +1166,7 @@ def meta(
         wi = wi_fe
         q_star = q
     else:
-        tau2 = _tau2(yi, vi, method)
+        tau2 = _tau2(yi, vi, method) if k > 1 else 0.0  # metafor: τ² = 0 for a single study
         wi = 1.0 / (vi + tau2)
         mu, v, q_star = _pool(yi, wi)
     if hartung_knapp:
@@ -1188,16 +1201,16 @@ def meta(
         if pi_type == "simple" or (pi_type == "default" and not hartung_knapp):
             c_pi = float(norm.ppf(1.0 - alpha / 2.0))
         else:
-            pi_df = max(1, k - 2) if pi_type == "riley" else q_df
+            pi_df = max(1, k - 2) if pi_type == "riley" else max(1, q_df)
             c_pi = float(t_dist.ppf(1.0 - alpha / 2.0, df=pi_df))
         pi_se = float(np.sqrt((0.0 if pi_type == "simple" else v) + tau2))
         pred_low = float(mu) - c_pi * pi_se
         pred_high = float(mu) + c_pi * pi_se
 
-    # Q-profile CI for τ², RE only
+    # Q-profile CI for τ², RE only (metafor's confint() stops at k = 1)
     tau2_ci_low: float | None = None
     tau2_ci_high: float | None = None
-    if method not in _METHODS_FE:
+    if method not in _METHODS_FE and k > 1:
         tau2_ci_low, tau2_ci_high = _tau2_ci_qprofile(yi, vi, conf_level=conf_level)
 
     # I² CI from the τ² CI, with the same typical within-study variance as I².
@@ -1512,14 +1525,16 @@ class BeggResult:
     Attributes
     ----------
     tau : float
-        Kendall's tau rank correlation between the adjusted standardized effects
-        and their adjusted standard errors.
+        Kendall's tau-b between the standardized deviations from the fixed-effects estimate
+        and the sampling variances.
     z : float
-        Approximate z-statistic: `tau / sqrt(2*(2k+5) / (9*k*(k-1)))`.
+        Approximate z-statistic: `tau / sqrt(2*(2k+5) / (9*k*(k-1)))` (metafor reports none).
     pvalue : float
-        Two-sided p-value for H₀: tau = 0 (no asymmetry).
+        Two-sided p-value for H₀: tau = 0 (no asymmetry): exact without ties, as metafor's
+        `ranktest()` asks of R's `cor.test()`, and otherwise the normal approximation with the
+        variance corrected for ties.
     k : int
-        Number of studies used (studies with non-positive adjusted variance excluded).
+        Number of studies.
     """
 
     def __init__(self, *, tau: float, z: float, pvalue: float, k: int) -> None:
@@ -1535,10 +1550,11 @@ class BeggResult:
 def begg_test(es: EffectSizeResult) -> BeggResult:
     """Begg & Mazumdar's rank correlation test for funnel-plot asymmetry.
 
-    Computes Kendall's tau between the adjusted standardized effect sizes and
-    their adjusted standard errors. Under publication bias, larger studies tend
-    to appear near the true effect and small studies with unfavorable results
-    are missing, producing a non-zero correlation. Requires k ≥ 3.
+    Computes Kendall's tau between the standardized deviations from the fixed-effects estimate,
+    `(y_i − μ̂) / sqrt(v_i − Var(μ̂))`, and the sampling variances, as metafor's `ranktest()`
+    does. Under publication bias, larger studies tend to appear near the true effect and small
+    studies with unfavorable results are missing, producing a non-zero correlation. Requires
+    k ≥ 2.
 
     Parameters
     ----------
@@ -1570,41 +1586,27 @@ def begg_test(es: EffectSizeResult) -> BeggResult:
     yi = es.yi.copy()
     vi = es.vi.copy()
     k = len(yi)
-    if k < 3:
-        raise ValueError("begg_test requires k >= 3")
+    if k < 2:
+        raise ValueError(f"begg_test requires k ≥ 2 studies; got k={k}.")
 
-    # FE pooled estimate and variance (Begg & Mazumdar 1994)
+    # FE pooled estimate and its variance (Begg & Mazumdar 1994). vi − v_fe > 0 for k ≥ 2.
     wi_fe = 1.0 / vi
     mu_fe = float(np.sum(wi_fe * yi) / wi_fe.sum())
     v_fe = 1.0 / wi_fe.sum()
+    z_std = (yi - mu_fe) / np.sqrt(vi - v_fe)
 
-    # Adjusted effects and variances; exclude studies with non-positive adjusted variance
-    vi_adj = vi - v_fe
-    mask = vi_adj > 0
-    if int(mask.sum()) < 3:  # pragma: no cover
-        raise ValueError(
-            "begg_test: fewer than 3 studies have positive adjusted variance; "
-            "the test cannot be computed."
-        )
-
-    yi_adj = (yi - mu_fe)[mask]
-    vi_adj = vi_adj[mask]
-
-    # Standardize: z_i = yi_adj / sqrt(vi_adj)
-    z_std = yi_adj / np.sqrt(vi_adj)
-    se_adj = np.sqrt(vi_adj)
-
-    # Kendall's tau and p-value (scipy uses asymptotic normal for large n)
-    tau_val, pvalue = _kendalltau(z_std, se_adj, method="auto")
+    # As metafor: the exact p-value unless there are ties, where R's cor.test() falls back to
+    # the tie-corrected normal approximation.
+    ties = len(np.unique(z_std)) < k or len(np.unique(vi)) < k
+    tau_val, pvalue = _kendalltau(z_std, vi, method="asymptotic" if ties else "exact")
     tau_val = float(tau_val)
-    pvalue = float(pvalue)
+    pvalue = min(1.0, float(pvalue))
 
     # Approximate z-statistic (Kendall SE formula)
-    k_used = int(mask.sum())
-    se_tau = float(np.sqrt(2.0 * (2 * k_used + 5) / (9.0 * k_used * (k_used - 1))))
+    se_tau = float(np.sqrt(2.0 * (2 * k + 5) / (9.0 * k * (k - 1))))
     z_stat = tau_val / se_tau
 
-    return BeggResult(tau=tau_val, z=z_stat, pvalue=pvalue, k=k_used)
+    return BeggResult(tau=tau_val, z=z_stat, pvalue=pvalue, k=k)
 
 
 # ── Leave-one-out sensitivity ─────────────────────────────────────────────────
@@ -1628,10 +1630,16 @@ class LooResult:
         Upper confidence-interval bounds.
     ses : ndarray, shape (k,)
         Standard errors of the leave-one-out pooled estimates.
+    pvals : ndarray, shape (k,)
+        Two-sided p-values of the test of μ = 0 with each study excluded.
     tau2s : ndarray, shape (k,)
         τ² estimates with each study excluded (0 for fixed effects).
     i2s : ndarray, shape (k,)
         I² values with each study excluded.
+    h2s : ndarray, shape (k,)
+        H² values with each study excluded.
+    qs : ndarray, shape (k,)
+        Cochran's Q of the remaining studies.
     original : MetaResult
         The pooled result for the full dataset (all k studies).
     k : int
@@ -1654,8 +1662,11 @@ class LooResult:
         ci_lows: NDArray[_F64],
         ci_highs: NDArray[_F64],
         ses: NDArray[_F64],
+        pvals: NDArray[_F64],
         tau2s: NDArray[_F64],
         i2s: NDArray[_F64],
+        h2s: NDArray[_F64],
+        qs: NDArray[_F64],
         original: MetaResult,
         k: int,
         method: str,
@@ -1669,8 +1680,11 @@ class LooResult:
         self.ci_lows = ci_lows
         self.ci_highs = ci_highs
         self.ses = ses
+        self.pvals = pvals
         self.tau2s = tau2s
         self.i2s = i2s
+        self.h2s = h2s
+        self.qs = qs
         self.original = original
         self.k = k
         self.method = method
@@ -1767,9 +1781,10 @@ def loo(
 ) -> LooResult:
     """Run leave-one-out sensitivity analysis.
 
-    Re-fits the meta-analytic model k times, excluding one study at a time,
-    using the same settings (method, conf_level, hartung_knapp) as `result`.
-    Requires k ≥ 3 (so each sub-model has at least k − 1 ≥ 2 studies).
+    Re-fits the meta-analytic model k times, excluding one study at a time, using the same
+    settings (method, conf_level, hartung_knapp) as `result`, as metafor's `leave1out()` does.
+    Requires k ≥ 2. With k = 2 each fit has one study, so τ² is 0 and the z test is used even
+    under the Hartung-Knapp adjustment (as `meta()` does for a single study).
 
     Parameters
     ----------
@@ -1804,8 +1819,8 @@ def loo(
     ```
     """
     k = es.k
-    if k < 3:
-        raise ValueError(f"loo requires k ≥ 3 studies; got k={k}.")
+    if k < 2:
+        raise ValueError(f"loo requires k ≥ 2 studies; got k={k}.")
 
     default_labels = [f"Study {i + 1}" for i in range(k)]
     all_labels = es.labels if es.labels is not None else default_labels
@@ -1814,8 +1829,11 @@ def loo(
     ci_lows_out: list[float] = []
     ci_highs_out: list[float] = []
     ses_out: list[float] = []
+    pvals_out: list[float] = []
     tau2s_out: list[float] = []
     i2s_out: list[float] = []
+    h2s_out: list[float] = []
+    qs_out: list[float] = []
 
     idx = np.arange(k)
     for i in range(k):
@@ -1833,15 +1851,18 @@ def loo(
             es_i,
             method=result.method,
             conf_level=result.conf_level,
-            hartung_knapp=result.hartung_knapp,
+            hartung_knapp=result.hartung_knapp and k > 2,  # z for one study, as metafor
             pi_type=result.pi_type,
         )
         estimates_out.append(m_i.estimate)
         ci_lows_out.append(m_i.ci_low)
         ci_highs_out.append(m_i.ci_high)
         ses_out.append(m_i.se)
+        pvals_out.append(m_i.pval)
         tau2s_out.append(m_i.tau2)
         i2s_out.append(m_i.i2)
+        h2s_out.append(m_i.h2)
+        qs_out.append(m_i.q)
 
     return LooResult(
         labels=list(all_labels),
@@ -1849,8 +1870,11 @@ def loo(
         ci_lows=np.array(ci_lows_out),
         ci_highs=np.array(ci_highs_out),
         ses=np.array(ses_out),
+        pvals=np.array(pvals_out),
         tau2s=np.array(tau2s_out),
         i2s=np.array(i2s_out),
+        h2s=np.array(h2s_out),
+        qs=np.array(qs_out),
         original=result,
         k=k,
         method=result.method,
@@ -2629,26 +2653,30 @@ class CumulativeResult:
     """Results of a cumulative meta-analysis.
 
     Each step adds one study in the specified accumulation order and re-fits the model on the
-    growing evidence base. The first usable result has 2 studies (the minimum for random-effects
-    methods).
+    growing evidence base. The first step is the first study alone (τ² = 0, z test).
 
     Attributes
     ----------
     labels : list[str]
         Label of the study added at each step. Length k.
     estimates : ndarray, shape (k,)
-        Pooled estimates after adding each study (NaN for step 1 for random-effects methods or
-        with the Hartung-Knapp adjustment, which need two studies).
+        Pooled estimates after adding each study.
     ci_lows : ndarray, shape (k,)
         Lower CI bounds.
     ci_highs : ndarray, shape (k,)
         Upper CI bounds.
     ses : ndarray, shape (k,)
         Standard errors.
+    pvals : ndarray, shape (k,)
+        Two-sided p-values of the test of μ = 0 at each step.
     tau2s : ndarray, shape (k,)
         τ² estimates at each step.
     i2s : ndarray, shape (k,)
         I² values at each step.
+    h2s : ndarray, shape (k,)
+        H² values at each step.
+    qs : ndarray, shape (k,)
+        Cochran's Q at each step.
     order : list[int]
         Study indices in accumulation order.
     original : MetaResult
@@ -2673,8 +2701,11 @@ class CumulativeResult:
         ci_lows: NDArray[_F64],
         ci_highs: NDArray[_F64],
         ses: NDArray[_F64],
+        pvals: NDArray[_F64],
         tau2s: NDArray[_F64],
         i2s: NDArray[_F64],
+        h2s: NDArray[_F64],
+        qs: NDArray[_F64],
         order: list[int],
         original: MetaResult,
         k: int,
@@ -2688,8 +2719,11 @@ class CumulativeResult:
         self.ci_lows = ci_lows
         self.ci_highs = ci_highs
         self.ses = ses
+        self.pvals = pvals
         self.tau2s = tau2s
         self.i2s = i2s
+        self.h2s = h2s
+        self.qs = qs
         self.order = order
         self.original = original
         self.k = k
@@ -2777,13 +2811,10 @@ class CumulativeResult:
             est = self.estimates[i]
             lo = self.ci_lows[i]
             hi = self.ci_highs[i]
-            if np.isnan(est):
-                lines.append(f"  +{lbl:<30s}  (k={i + 1}, insufficient)")
-            else:
-                lines.append(
-                    f"  +{lbl:<30s}  est={est:.4f} [{lo:.4f}, {hi:.4f}]  "
-                    f"tau2={self.tau2s[i]:.4f}  I2={self.i2s[i]:.1f}%"
-                )
+            lines.append(
+                f"  +{lbl:<30s}  est={est:.4f} [{lo:.4f}, {hi:.4f}]  "
+                f"tau2={self.tau2s[i]:.4f}  I2={self.i2s[i]:.1f}%"
+            )
         return "\n".join(lines)
 
 
@@ -2795,10 +2826,10 @@ def cumulative(
 ) -> CumulativeResult:
     """Run a cumulative meta-analysis.
 
-    Re-fits the model on a growing evidence base, adding one study at a time in the specified order.
-    Each step shows the pooled estimate and CI for all studies accumulated so far. Steps with fewer
-    studies than required (k < 2 for random-effects methods or the Hartung-Knapp adjustment)
-    produce NaN entries.
+    Re-fits the model on a growing evidence base, adding one study at a time in the specified order,
+    as metafor's `cumul()` does. Each step shows the pooled estimate and CI for all studies
+    accumulated so far. The first step is the first study alone: τ² is 0 and the z test is used
+    even under the Hartung-Knapp adjustment (as `meta()` does for a single study).
 
     Parameters
     ----------
@@ -2852,39 +2883,32 @@ def cumulative(
     ci_lows_out: list[float] = []
     ci_highs_out: list[float] = []
     ses_out: list[float] = []
+    pvals_out: list[float] = []
     tau2s_out: list[float] = []
     i2s_out: list[float] = []
-
-    _nan = float("nan")
-    re_methods = _METHODS_RE
+    h2s_out: list[float] = []
+    qs_out: list[float] = []
 
     for step in range(1, k + 1):
         idx = order_list[:step]
-        yi_s = yi[idx]
-        vi_s = vi[idx]
         labels_s = [all_labels[i] for i in idx]
-        es_s = EffectSizeResult(yi=yi_s, vi=vi_s, measure=es.measure, labels=labels_s)
-        if step < 2 and (result.method in re_methods or result.hartung_knapp):
-            estimates_out.append(_nan)
-            ci_lows_out.append(_nan)
-            ci_highs_out.append(_nan)
-            ses_out.append(_nan)
-            tau2s_out.append(_nan)
-            i2s_out.append(_nan)
-        else:
-            m_s = meta(
-                es_s,
-                method=result.method,
-                conf_level=result.conf_level,
-                hartung_knapp=result.hartung_knapp,
-                pi_type=result.pi_type,
-            )
-            estimates_out.append(m_s.estimate)
-            ci_lows_out.append(m_s.ci_low)
-            ci_highs_out.append(m_s.ci_high)
-            ses_out.append(m_s.se)
-            tau2s_out.append(m_s.tau2)
-            i2s_out.append(m_s.i2)
+        es_s = EffectSizeResult(yi=yi[idx], vi=vi[idx], measure=es.measure, labels=labels_s)
+        m_s = meta(
+            es_s,
+            method=result.method,
+            conf_level=result.conf_level,
+            hartung_knapp=result.hartung_knapp and step > 1,  # z for one study, as metafor
+            pi_type=result.pi_type,
+        )
+        estimates_out.append(m_s.estimate)
+        ci_lows_out.append(m_s.ci_low)
+        ci_highs_out.append(m_s.ci_high)
+        ses_out.append(m_s.se)
+        pvals_out.append(m_s.pval)
+        tau2s_out.append(m_s.tau2)
+        i2s_out.append(m_s.i2)
+        h2s_out.append(m_s.h2)
+        qs_out.append(m_s.q)
 
     step_labels = [all_labels[i] for i in order_list]
 
@@ -2894,8 +2918,11 @@ def cumulative(
         ci_lows=np.array(ci_lows_out),
         ci_highs=np.array(ci_highs_out),
         ses=np.array(ses_out),
+        pvals=np.array(pvals_out),
         tau2s=np.array(tau2s_out),
         i2s=np.array(i2s_out),
+        h2s=np.array(h2s_out),
+        qs=np.array(qs_out),
         order=order_list,
         original=result,
         k=k,
