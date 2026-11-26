@@ -20,6 +20,7 @@ estimate.
 
 For k ≤ 13 or so, all 2^k − 1 subsets are feasible. For larger k a random
 sample of subsets is drawn instead (controlled by `max_subsets` and `seed`).
+`gd.gosh()` follows metafor's `gosh()`.
 
 ```{python}
 import pandas as pd
@@ -78,11 +79,23 @@ pooled estimate.
 ## Controlling the number of subsets
 
 By default up to 10 000 subsets are evaluated. When 2^k − 1 ≤ `max_subsets`
-all subsets are used (exhaustive); otherwise random subsets are drawn:
+all subsets are used (exhaustive). Otherwise `max_subsets` random subsets are
+drawn as metafor draws them: the subset size is Binomial(k, ½), redrawn if
+zero, and the studies are a random set of that size, so each study is in a
+subset with probability ½. Most sampled subsets therefore hold about k/2
+studies. metafor's default is 10^6 subsets, more points than an interactive
+plot can draw, so pass a larger `max_subsets` to match it.
+
+The 13 BCG trials have 8191 subsets, all evaluated above. A 500-subset sample
+gives a sparser cloud of the same shape:
 
 ```{python}
 gr_small = gd.gosh(es, m, max_subsets=500, seed=99)
 gr_small
+```
+
+```{python}
+gr_small.plot()
 ```
 
 ## Standalone function
