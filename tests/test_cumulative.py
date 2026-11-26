@@ -66,9 +66,13 @@ class TestCumulative:
         r = cumulative(_es(), _result())
         assert r.i2s.shape == (K,)
 
-    def test_first_step_nan_for_re(self) -> None:
-        r = cumulative(_es(), _result(method="REML"))
-        assert np.isnan(r.estimates[0])
+    def test_first_step_is_first_study_for_re(self) -> None:
+        # As metafor's cumul(): τ² = 0, so step 1 is the first study itself.
+        es = _es()
+        r = cumulative(es, _result(method="REML"))
+        assert r.estimates[0] == pytest.approx(es.yi[0])
+        assert r.ses[0] == pytest.approx(np.sqrt(es.vi[0]))
+        assert (r.tau2s[0], r.i2s[0], r.h2s[0], r.qs[0]) == (0.0, 0.0, 1.0, 0.0)
 
     def test_first_step_not_nan_for_fe(self) -> None:
         r = cumulative(_es(), _result(method="FE"))
@@ -131,13 +135,13 @@ class TestCumulative:
         r = cumulative(_es(), m)
         assert r.conf_level == 0.90
 
-    def test_fe_with_hartung_knapp_skips_first_step(self) -> None:
-        # HK needs two studies, so step 1 is NaN, as for random effects.
-        fe = cumulative(_es(), _result(method="FE"))
-        hk = cumulative(_es(), _result(method="FE", hartung_knapp=True))
-        assert np.isfinite(fe.estimates[0])
-        assert np.isnan(hk.estimates[0])
-        assert np.all(np.isfinite(hk.estimates[1:]))
+    def test_hartung_knapp_first_step_uses_z(self) -> None:
+        # As metafor's cumul(): one study has no HK scale, so step 1 is the z interval.
+        hk = cumulative(_es(), _result(method="REML", hartung_knapp=True))
+        z = cumulative(_es(), _result(method="REML"))
+        assert hk.ci_lows[0] == pytest.approx(z.ci_lows[0])
+        assert hk.pvals[0] == pytest.approx(z.pvals[0])
+        assert hk.ci_lows[1] != pytest.approx(z.ci_lows[1])
 
     def test_pi_type_propagated(self) -> None:
         r = cumulative(_es(), _result(pi_type="t"))
@@ -253,10 +257,10 @@ class TestCumulativeRepr:
         r = cumulative(_es(), _result(method="REML"))
         assert "REML" in repr(r)
 
-    def test_first_re_step_shows_insufficient(self) -> None:
+    def test_first_re_step_shows_estimate(self) -> None:
         r = cumulative(_es(), _result(method="REML"))
-        rep = repr(r)
-        assert "(k=1, insufficient)" in rep
+        assert "insufficient" not in repr(r)
+        assert repr(r).splitlines()[1].count("est=") == 1
 
     def test_valid_steps_show_estimate_values(self) -> None:
         r = cumulative(_es(), _result())
