@@ -147,6 +147,15 @@ class TestMetaMH:
 
         assert np.isfinite(meta_mh(df, **kw, measure="RD").estimate)
 
+    def test_rd_without_events_has_nan_test(self) -> None:
+        # No events anywhere: the RD is 0 with se 0, and the z-test is undefined (metafor: NA).
+        df = pd.DataFrame({"a": [0, 0, 0], "b": [10, 20, 15], "c": [0, 0, 0], "d": [12, 18, 15]})
+        res = meta_mh(df, ai="a", bi="b", ci="c", di="d", measure="RD")
+
+        assert (res.estimate, res.se_log, res.ci_low, res.ci_high) == (0.0, 0.0, 0.0, 0.0)
+        assert np.isnan(res.z) and np.isnan(res.p_value)
+        assert (res.q, res.q_df, res.q_pvalue) == (0.0, 0, 1.0)
+
     def test_cmh_and_tarone_for_or(self, bcg: pd.DataFrame) -> None:
         res = meta_mh(bcg, **self._kw(), measure="OR")
 
