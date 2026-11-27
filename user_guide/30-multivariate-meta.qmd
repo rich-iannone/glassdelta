@@ -37,8 +37,14 @@ where:
 - **S_i** is the known within-study covariance matrix (p × p)
 - **T** is the unknown between-study covariance matrix (p × p)
 
-T is parameterized via its Cholesky factor to ensure positive semi-definiteness,
-and estimated by REML or ML via numerical optimization.
+T is unstructured: every between-study variance and covariance is estimated, by REML (the
+default) or ML. This is the model of metafor's
+
+    rma.mv(yi, V, mods = ~ outcome - 1, random = ~ outcome | study, struct = "UN")
+
+and `mvmeta()` matches it. T is estimated through its Cholesky factor, which keeps it positive
+semi-definite and lets it reach the boundary: a between-study variance of 0, or a between-study
+correlation of ±1, is returned when that is the optimum.
 
 Given T, the GLS estimate of μ and its covariance matrix are:
 
@@ -74,6 +80,13 @@ result = gd.mvmeta(yi, S)
 result
 ```
 
+The result shows the pooled effect for each outcome with its z test, the
+between-study variances τ², and the between-study correlation ρ. `Q` tests for heterogeneity
+(the weighted residual sum of squares of the model with T = 0, metafor's QE), and `QM` tests
+whether all the pooled effects are 0. The same values are attributes of the result: `estimates`,
+`se`, `zval`, `pval`, `ci_low`, `ci_high`, `tau2`, `rho`, `T`, `cov_mu`, `q`, `qm`, and the
+log-likelihood `loglik`.
+
 The default method is REML. To use ML instead:
 
 ```{python}
@@ -107,6 +120,37 @@ S_arr = np.array(S)
 gd.mvmeta(yi, S_arr)
 ```
 
+With the correlated within-study errors, the data show no between-study variation at all: T is
+estimated as 0 and the between-study correlation is undefined (`nan`). The pooled effects are
+then the fixed-effects GLS estimates.
+
+`mvmeta()` needs complete data: every study must report every outcome. Each S_i must be
+symmetric and positive definite.
+
+## Example: periodontal surgery (Berkey et al., 1998)
+
+Five trials compared surgical and non-surgical treatment of periodontal disease on two
+outcomes: probing depth (PD) and attachment level (AL). The trials report the full within-study
+covariance matrices. This is metafor's `dat.berkey1998`:
+
+```{python}
+berkey_yi = np.array([
+    [0.47, -0.32], [0.20, -0.60], [0.40, -0.12], [0.26, -0.31], [0.56, -0.39],
+])
+berkey_S = np.array([
+    [[0.0075, 0.0030], [0.0030, 0.0077]],
+    [[0.0057, 0.0009], [0.0009, 0.0008]],
+    [[0.0021, 0.0007], [0.0007, 0.0014]],
+    [[0.0029, 0.0009], [0.0009, 0.0015]],
+    [[0.0148, 0.0072], [0.0072, 0.0304]],
+])
+berkey = gd.mvmeta(berkey_yi, berkey_S)
+berkey
+```
+
+As in metafor's analysis, surgery improves probing depth (0.35) and worsens attachment level
+(−0.34), with between-study variances 0.0117 and 0.0327 and a between-study correlation of 0.61.
+
 ## Interpreting T
 
 The between-study covariance matrix T captures how true effects vary across
@@ -114,22 +158,25 @@ studies. The diagonal entries are the between-study variances for each outcome
 (analogous to τ² in univariate meta-analysis). The off-diagonal entries describe
 how the true effects on different outcomes co-vary across studies.
 
-Inspect T directly:
+Inspect T directly, along with the variances `tau2` and the correlation matrix `rho` derived
+from it:
 
 ```{python}
-r = gd.mvmeta(yi, S)
 print("Between-study covariance matrix T:")
-print(np.round(r.T, 4))
+print(np.round(berkey.T, 4))
 
 print("\nBetween-study SDs (τ per outcome):")
-print(np.round(np.sqrt(np.diag(r.T)), 4))
+print(np.round(np.sqrt(berkey.tau2), 4))
 
 print("\nBetween-study correlation:")
-tau = np.sqrt(np.diag(r.T))
-corr = r.T / np.outer(tau, tau)
-print(np.round(corr, 3))
+print(np.round(berkey.rho, 3))
 ```
 
 A positive between-study correlation means that studies with large true effects
 on outcome 1 also tend to have large true effects on outcome 2—the outcomes
 move together across studies.
+
+With few studies, the estimated correlation often lands on the boundary. In the eight-study
+example above, it is exactly 1 (T is singular), as in metafor. Treat such an estimate as a sign
+that the data cannot pin down the correlation, not as evidence that the outcomes are
+interchangeable.
