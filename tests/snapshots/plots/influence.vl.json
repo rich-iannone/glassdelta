@@ -1,0 +1,702 @@
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.4.1.json",
+  "config": {
+    "axis": {
+      "grid": false
+    },
+    "view": {
+      "continuousHeight": 300,
+      "continuousWidth": 300,
+      "strokeWidth": 0
+    }
+  },
+  "hconcat": [
+    {
+      "layer": [
+        {
+          "data": {
+            "values": [
+              {
+                "x": 0.2307692308
+              }
+            ]
+          },
+          "encoding": {
+            "x": {
+              "field": "x",
+              "type": "quantitative"
+            }
+          },
+          "mark": {
+            "color": "orange",
+            "strokeDash": [
+              3,
+              3
+            ],
+            "strokeWidth": 1,
+            "type": "rule"
+          }
+        },
+        {
+          "data": {
+            "values": [
+              {
+                "abs_rs": 0.2181424857,
+                "cook_d": 0.001716541342,
+                "dffits": -0.0407075475,
+                "hat": 0.05059482734,
+                "label": "Trial 1"
+              },
+              {
+                "abs_rs": 1.291790186,
+                "cook_d": 0.1132497014,
+                "dffits": -0.3435877099,
+                "hat": 0.06364679373,
+                "label": "Trial 2"
+              },
+              {
+                "abs_rs": 0.7547197657,
+                "cook_d": 0.02598033104,
+                "dffits": -0.160361504,
+                "hat": 0.04436027403,
+                "label": "Trial 3"
+              },
+              {
+                "abs_rs": 1.451200664,
+                "cook_d": 0.2294816391,
+                "dffits": -0.5200509885,
+                "hat": 0.09698747019,
+                "label": "Trial 4"
+              },
+              {
+                "abs_rs": 0.8477105776,
+                "cook_d": 0.07623144462,
+                "dffits": 0.2707452182,
+                "hat": 0.08868456391,
+                "label": "Trial 5"
+              },
+              {
+                "abs_rs": 0.1179994906,
+                "cook_d": 0.0004134962686,
+                "dffits": -0.01900634833,
+                "hat": 0.1009573854,
+                "label": "Trial 6"
+              },
+              {
+                "abs_rs": 1.303727059,
+                "cook_d": 0.1087416195,
+                "dffits": -0.3361575038,
+                "hat": 0.06027181414,
+                "label": "Trial 7"
+              },
+              {
+                "abs_rs": 1.450080525,
+                "cook_d": 0.1991775917,
+                "dffits": 0.4774600074,
+                "hat": 0.1018943904,
+                "label": "Trial 8"
+              },
+              {
+                "abs_rs": 0.4076131684,
+                "cook_d": 0.02199843082,
+                "dffits": 0.141548473,
+                "hat": 0.08743133212,
+                "label": "Trial 9"
+              },
+              {
+                "abs_rs": 1.127738776,
+                "cook_d": 0.1170178352,
+                "dffits": -0.3486946995,
+                "hat": 0.08367607258,
+                "label": "Trial 10"
+              },
+              {
+                "abs_rs": 0.6690791768,
+                "cook_d": 0.05807815595,
+                "dffits": 0.2315045129,
+                "hat": 0.09925027,
+                "label": "Trial 11"
+              },
+              {
+                "abs_rs": 1.289840968,
+                "cook_d": 0.06343341626,
+                "dffits": 0.2526198948,
+                "hat": 0.03821629063,
+                "label": "Trial 12"
+              },
+              {
+                "abs_rs": 1.187902893,
+                "cook_d": 0.122812904,
+                "dffits": 0.3548608993,
+                "hat": 0.08402851552,
+                "label": "Trial 13"
+              }
+            ]
+          },
+          "encoding": {
+            "tooltip": [
+              {
+                "field": "label",
+                "title": "Study",
+                "type": "nominal"
+              },
+              {
+                "field": "hat",
+                "format": ".4f",
+                "title": "Hat (leverage)",
+                "type": "quantitative"
+              }
+            ],
+            "x": {
+              "field": "hat",
+              "title": "Hat (leverage)",
+              "type": "quantitative"
+            },
+            "y": {
+              "field": "label",
+              "sort": [
+                "Trial 1",
+                "Trial 2",
+                "Trial 3",
+                "Trial 4",
+                "Trial 5",
+                "Trial 6",
+                "Trial 7",
+                "Trial 8",
+                "Trial 9",
+                "Trial 10",
+                "Trial 11",
+                "Trial 12",
+                "Trial 13"
+              ],
+              "title": null,
+              "type": "nominal"
+            }
+          },
+          "mark": {
+            "color": "#5b9bd5",
+            "size": 10,
+            "type": "bar"
+          }
+        }
+      ],
+      "width": 162
+    },
+    {
+      "layer": [
+        {
+          "data": {
+            "values": [
+              {
+                "x": 0.4549364231
+              }
+            ]
+          },
+          "encoding": {
+            "x": {
+              "field": "x",
+              "type": "quantitative"
+            }
+          },
+          "mark": {
+            "color": "orange",
+            "strokeDash": [
+              3,
+              3
+            ],
+            "strokeWidth": 1,
+            "type": "rule"
+          }
+        },
+        {
+          "data": {
+            "values": [
+              {
+                "abs_rs": 0.2181424857,
+                "cook_d": 0.001716541342,
+                "dffits": -0.0407075475,
+                "hat": 0.05059482734,
+                "label": "Trial 1"
+              },
+              {
+                "abs_rs": 1.291790186,
+                "cook_d": 0.1132497014,
+                "dffits": -0.3435877099,
+                "hat": 0.06364679373,
+                "label": "Trial 2"
+              },
+              {
+                "abs_rs": 0.7547197657,
+                "cook_d": 0.02598033104,
+                "dffits": -0.160361504,
+                "hat": 0.04436027403,
+                "label": "Trial 3"
+              },
+              {
+                "abs_rs": 1.451200664,
+                "cook_d": 0.2294816391,
+                "dffits": -0.5200509885,
+                "hat": 0.09698747019,
+                "label": "Trial 4"
+              },
+              {
+                "abs_rs": 0.8477105776,
+                "cook_d": 0.07623144462,
+                "dffits": 0.2707452182,
+                "hat": 0.08868456391,
+                "label": "Trial 5"
+              },
+              {
+                "abs_rs": 0.1179994906,
+                "cook_d": 0.0004134962686,
+                "dffits": -0.01900634833,
+                "hat": 0.1009573854,
+                "label": "Trial 6"
+              },
+              {
+                "abs_rs": 1.303727059,
+                "cook_d": 0.1087416195,
+                "dffits": -0.3361575038,
+                "hat": 0.06027181414,
+                "label": "Trial 7"
+              },
+              {
+                "abs_rs": 1.450080525,
+                "cook_d": 0.1991775917,
+                "dffits": 0.4774600074,
+                "hat": 0.1018943904,
+                "label": "Trial 8"
+              },
+              {
+                "abs_rs": 0.4076131684,
+                "cook_d": 0.02199843082,
+                "dffits": 0.141548473,
+                "hat": 0.08743133212,
+                "label": "Trial 9"
+              },
+              {
+                "abs_rs": 1.127738776,
+                "cook_d": 0.1170178352,
+                "dffits": -0.3486946995,
+                "hat": 0.08367607258,
+                "label": "Trial 10"
+              },
+              {
+                "abs_rs": 0.6690791768,
+                "cook_d": 0.05807815595,
+                "dffits": 0.2315045129,
+                "hat": 0.09925027,
+                "label": "Trial 11"
+              },
+              {
+                "abs_rs": 1.289840968,
+                "cook_d": 0.06343341626,
+                "dffits": 0.2526198948,
+                "hat": 0.03821629063,
+                "label": "Trial 12"
+              },
+              {
+                "abs_rs": 1.187902893,
+                "cook_d": 0.122812904,
+                "dffits": 0.3548608993,
+                "hat": 0.08402851552,
+                "label": "Trial 13"
+              }
+            ]
+          },
+          "encoding": {
+            "tooltip": [
+              {
+                "field": "label",
+                "title": "Study",
+                "type": "nominal"
+              },
+              {
+                "field": "cook_d",
+                "format": ".4f",
+                "title": "Cook's D",
+                "type": "quantitative"
+              }
+            ],
+            "x": {
+              "field": "cook_d",
+              "title": "Cook's D",
+              "type": "quantitative"
+            },
+            "y": {
+              "field": "label",
+              "sort": [
+                "Trial 1",
+                "Trial 2",
+                "Trial 3",
+                "Trial 4",
+                "Trial 5",
+                "Trial 6",
+                "Trial 7",
+                "Trial 8",
+                "Trial 9",
+                "Trial 10",
+                "Trial 11",
+                "Trial 12",
+                "Trial 13"
+              ],
+              "title": null,
+              "type": "nominal"
+            }
+          },
+          "mark": {
+            "color": "#ed7d31",
+            "size": 10,
+            "type": "bar"
+          }
+        }
+      ],
+      "width": 162
+    },
+    {
+      "layer": [
+        {
+          "data": {
+            "values": [
+              {
+                "x": -0.8660254038
+              }
+            ]
+          },
+          "encoding": {
+            "x": {
+              "field": "x",
+              "type": "quantitative"
+            }
+          },
+          "mark": {
+            "color": "orange",
+            "strokeDash": [
+              3,
+              3
+            ],
+            "strokeWidth": 1,
+            "type": "rule"
+          }
+        },
+        {
+          "data": {
+            "values": [
+              {
+                "x": 0.8660254038
+              }
+            ]
+          },
+          "encoding": {
+            "x": {
+              "field": "x",
+              "type": "quantitative"
+            }
+          },
+          "mark": {
+            "color": "orange",
+            "strokeDash": [
+              3,
+              3
+            ],
+            "strokeWidth": 1,
+            "type": "rule"
+          }
+        },
+        {
+          "data": {
+            "values": [
+              {
+                "dffits": -0.0407075475,
+                "label": "Trial 1"
+              },
+              {
+                "dffits": -0.3435877099,
+                "label": "Trial 2"
+              },
+              {
+                "dffits": -0.160361504,
+                "label": "Trial 3"
+              },
+              {
+                "dffits": -0.5200509885,
+                "label": "Trial 4"
+              },
+              {
+                "dffits": 0.2707452182,
+                "label": "Trial 5"
+              },
+              {
+                "dffits": -0.01900634833,
+                "label": "Trial 6"
+              },
+              {
+                "dffits": -0.3361575038,
+                "label": "Trial 7"
+              },
+              {
+                "dffits": 0.4774600074,
+                "label": "Trial 8"
+              },
+              {
+                "dffits": 0.141548473,
+                "label": "Trial 9"
+              },
+              {
+                "dffits": -0.3486946995,
+                "label": "Trial 10"
+              },
+              {
+                "dffits": 0.2315045129,
+                "label": "Trial 11"
+              },
+              {
+                "dffits": 0.2526198948,
+                "label": "Trial 12"
+              },
+              {
+                "dffits": 0.3548608993,
+                "label": "Trial 13"
+              }
+            ]
+          },
+          "encoding": {
+            "color": {
+              "condition": {
+                "test": "datum.dffits >= 0",
+                "value": "#70ad47"
+              },
+              "value": "#c00000"
+            },
+            "tooltip": [
+              {
+                "field": "label",
+                "title": "Study",
+                "type": "nominal"
+              },
+              {
+                "field": "dffits",
+                "format": ".4f",
+                "title": "DFFITS",
+                "type": "quantitative"
+              }
+            ],
+            "x": {
+              "field": "dffits",
+              "title": "DFFITS",
+              "type": "quantitative"
+            },
+            "y": {
+              "axis": null,
+              "field": "label",
+              "sort": [
+                "Trial 1",
+                "Trial 2",
+                "Trial 3",
+                "Trial 4",
+                "Trial 5",
+                "Trial 6",
+                "Trial 7",
+                "Trial 8",
+                "Trial 9",
+                "Trial 10",
+                "Trial 11",
+                "Trial 12",
+                "Trial 13"
+              ],
+              "title": null,
+              "type": "nominal"
+            }
+          },
+          "mark": {
+            "size": 10,
+            "type": "bar"
+          }
+        }
+      ],
+      "width": 162
+    },
+    {
+      "layer": [
+        {
+          "data": {
+            "values": [
+              {
+                "x": 1.96
+              }
+            ]
+          },
+          "encoding": {
+            "x": {
+              "field": "x",
+              "type": "quantitative"
+            }
+          },
+          "mark": {
+            "color": "orange",
+            "strokeDash": [
+              3,
+              3
+            ],
+            "strokeWidth": 1,
+            "type": "rule"
+          }
+        },
+        {
+          "data": {
+            "values": [
+              {
+                "abs_rs": 0.2181424857,
+                "cook_d": 0.001716541342,
+                "dffits": -0.0407075475,
+                "hat": 0.05059482734,
+                "label": "Trial 1"
+              },
+              {
+                "abs_rs": 1.291790186,
+                "cook_d": 0.1132497014,
+                "dffits": -0.3435877099,
+                "hat": 0.06364679373,
+                "label": "Trial 2"
+              },
+              {
+                "abs_rs": 0.7547197657,
+                "cook_d": 0.02598033104,
+                "dffits": -0.160361504,
+                "hat": 0.04436027403,
+                "label": "Trial 3"
+              },
+              {
+                "abs_rs": 1.451200664,
+                "cook_d": 0.2294816391,
+                "dffits": -0.5200509885,
+                "hat": 0.09698747019,
+                "label": "Trial 4"
+              },
+              {
+                "abs_rs": 0.8477105776,
+                "cook_d": 0.07623144462,
+                "dffits": 0.2707452182,
+                "hat": 0.08868456391,
+                "label": "Trial 5"
+              },
+              {
+                "abs_rs": 0.1179994906,
+                "cook_d": 0.0004134962686,
+                "dffits": -0.01900634833,
+                "hat": 0.1009573854,
+                "label": "Trial 6"
+              },
+              {
+                "abs_rs": 1.303727059,
+                "cook_d": 0.1087416195,
+                "dffits": -0.3361575038,
+                "hat": 0.06027181414,
+                "label": "Trial 7"
+              },
+              {
+                "abs_rs": 1.450080525,
+                "cook_d": 0.1991775917,
+                "dffits": 0.4774600074,
+                "hat": 0.1018943904,
+                "label": "Trial 8"
+              },
+              {
+                "abs_rs": 0.4076131684,
+                "cook_d": 0.02199843082,
+                "dffits": 0.141548473,
+                "hat": 0.08743133212,
+                "label": "Trial 9"
+              },
+              {
+                "abs_rs": 1.127738776,
+                "cook_d": 0.1170178352,
+                "dffits": -0.3486946995,
+                "hat": 0.08367607258,
+                "label": "Trial 10"
+              },
+              {
+                "abs_rs": 0.6690791768,
+                "cook_d": 0.05807815595,
+                "dffits": 0.2315045129,
+                "hat": 0.09925027,
+                "label": "Trial 11"
+              },
+              {
+                "abs_rs": 1.289840968,
+                "cook_d": 0.06343341626,
+                "dffits": 0.2526198948,
+                "hat": 0.03821629063,
+                "label": "Trial 12"
+              },
+              {
+                "abs_rs": 1.187902893,
+                "cook_d": 0.122812904,
+                "dffits": 0.3548608993,
+                "hat": 0.08402851552,
+                "label": "Trial 13"
+              }
+            ]
+          },
+          "encoding": {
+            "tooltip": [
+              {
+                "field": "label",
+                "title": "Study",
+                "type": "nominal"
+              },
+              {
+                "field": "abs_rs",
+                "format": ".4f",
+                "title": "|rstudent|",
+                "type": "quantitative"
+              }
+            ],
+            "x": {
+              "field": "abs_rs",
+              "title": "|rstudent|",
+              "type": "quantitative"
+            },
+            "y": {
+              "field": "label",
+              "sort": [
+                "Trial 1",
+                "Trial 2",
+                "Trial 3",
+                "Trial 4",
+                "Trial 5",
+                "Trial 6",
+                "Trial 7",
+                "Trial 8",
+                "Trial 9",
+                "Trial 10",
+                "Trial 11",
+                "Trial 12",
+                "Trial 13"
+              ],
+              "title": null,
+              "type": "nominal"
+            }
+          },
+          "mark": {
+            "color": "#7030a0",
+            "size": 10,
+            "type": "bar"
+          }
+        }
+      ],
+      "width": 162
+    }
+  ],
+  "resolve": {
+    "scale": {
+      "y": "shared"
+    }
+  },
+  "title": {
+    "anchor": "start",
+    "color": "#666",
+    "fontSize": 10,
+    "text": "Influence diagnostics: REML, k=13  |  Orange lines: hat > 3/k=0.231,  Cook's D > 0.455,  |DFFITS| > 0.866,  |rstudent| > 1.96"
+  }
+}
