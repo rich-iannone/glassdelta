@@ -1,11 +1,13 @@
 """Tests for residual_plot() and qq_plot() meta-regression diagnostics."""
 
+import inspect
+
 import numpy as np
 import pytest
 
 import glassdelta as gd
 from glassdelta._effect_sizes import EffectSizeResult
-from glassdelta._models import meta, metareg
+from glassdelta._models import MetaRegResult, meta, metareg
 from glassdelta._render_gt import qq_plot, residual_plot
 
 _RNG = np.random.default_rng(0)
@@ -98,3 +100,27 @@ class TestQQPlot:
         pytest.importorskip("altair")
         chart = gd.qq_plot(reg, es_reg)
         assert chart is not None
+
+
+# ── Validation ─────────────────────────────────────────────────────────────────
+
+
+def _without_design(reg) -> MetaRegResult:
+    """A MetaRegResult built by hand from `reg`'s public fields, so without the design matrix."""
+    fields = inspect.signature(MetaRegResult).parameters
+    return MetaRegResult(**{name: getattr(reg, name) for name in fields if name[0] != "_"})
+
+
+@pytest.mark.parametrize("plot", [residual_plot, qq_plot], ids=["residual", "qq"])
+def test_needs_the_design_matrix(plot, es_reg, reg) -> None:
+    pytest.importorskip("altair")
+    with pytest.raises(ValueError, match=rf"{plot.__name__}\(\) needs the design matrix"):
+        plot(_without_design(reg), es_reg)
+
+
+@pytest.mark.parametrize("plot", [residual_plot, qq_plot], ids=["residual", "qq"])
+def test_needs_a_metareg_result(plot, es_reg) -> None:
+    pytest.importorskip("altair")
+    name = plot.__name__
+    with pytest.raises(TypeError, match=rf"{name}\(\) needs a MetaRegResult.*got MetaResult"):
+        plot(meta(es_reg), es_reg)
