@@ -175,9 +175,18 @@ tau2_hard <- list(
   tiny_vi       = data.frame(yi = c(0.5, 0, 1), vi = c(1e-9, 1, 1), x = 1:3)
 )
 
+# Large, very significant log odds ratios (z from 4.9 to 9.8), for puniform() only.
+pu_extra <- list(
+  large_or = local({
+    es <- escalc("OR", ai = c(100, 95, 90, 85, 80), bi = c(10, 15, 20, 25, 30),
+                 ci = c(10, 15, 20, 25, 30), di = c(100, 95, 90, 85, 80))
+    data.frame(yi = c(es$yi), vi = es$vi, x = 1:5)
+  })
+)
+
 all_data <- c(tau2_data, sel_data)
-data_rows <- do.call(rbind, lapply(names(c(all_data, tau2_hard)), function(d) {
-  dat <- c(all_data, tau2_hard)[[d]]
+data_rows <- do.call(rbind, lapply(names(c(all_data, tau2_hard, pu_extra)), function(d) {
+  dat <- c(all_data, tau2_hard, pu_extra)[[d]]
   data.frame(dataset = d, yi = format(c(dat$yi), digits = 17),
              vi = format(c(dat$vi), digits = 17), x = dat$x)
 }))
@@ -311,11 +320,12 @@ pu_cases <- list(
   list(d = "bcg_rr",   side = "left",  alpha = 0.05),
   list(d = "sel",      side = "right", alpha = 0.05),
   list(d = "molloy",   side = "right", alpha = 0.05),
-  list(d = "molloy",   side = "right", alpha = 0.10)
+  list(d = "molloy",   side = "right", alpha = 0.10),
+  list(d = "large_or", side = "right", alpha = 0.05)
 )
 
 for (pc in pu_cases) {
-  dat <- all_data[[pc$d]]
+  dat <- c(all_data, pu_extra)[[pc$d]]
   for (meth in c("P", "LNP", "LN1MINP", "ML")) {
     r <- puniform(yi = dat$yi, vi = dat$vi, alpha = pc$alpha, side = pc$side, method = meth)
     # Every case is in the range where puniform() computes tail probabilities exactly, rather
@@ -654,7 +664,8 @@ write_fixture("gosh")
 
 # ── Meta-regression: rma(mods = ) ────────────────────────────────────────────
 #
-# Moderators `x` (~ x) and `x2` (~ x + x²), for each τ² estimator, with test = "z" and "knha".
+# Moderators `x` (~ x) and `x2` (~ x + x²), and none (`1`, ~ 1, where QM tests the intercept and
+# R² is NULL, written as NaN), for each τ² estimator, with test = "z" and "knha".
 # Coefficient j (0 is the intercept) has keys b{j}, se{j}, stat{j}, pval{j}, ci_lb{j}, ci_ub{j}.
 # Under knha, QM is the F statistic. R² is in percent.
 
@@ -665,12 +676,12 @@ for (d in setdiff(names(tau2_data), "bimodal")) {  # see the tau2_mods cases
   ctl <- tight_for(dat)
   for (meth in c("FE", "DL", "REML", "ML", "PM", "SJ")) {
     for (test in c("z", "knha")) {
-      for (mods in c("x", "x2")) {
-        f <- if (mods == "x") ~ x else ~ x + I(x^2)
+      for (mods in c("1", "x", "x2")) {
+        f <- switch(mods, "1" = ~ 1, x = ~ x, x2 = ~ x + I(x^2))
         fit <- suppressWarnings(rma(yi, vi, mods = f, data = dat, method = meth, test = test,
                                     control = ctl))
         vals <- list(tau2 = fit$tau2, QM = fit$QM, QMp = fit$QMp, QE = fit$QE, QEp = fit$QEp,
-                     I2 = fit$I2, H2 = fit$H2, R2 = fit$R2)
+                     I2 = fit$I2, H2 = fit$H2, R2 = if (is.null(fit$R2)) NaN else fit$R2)
         for (j in seq_along(fit$beta)) {
           vals[[paste0("b", j - 1)]] <- fit$beta[j]
           vals[[paste0("se", j - 1)]] <- fit$se[j]
