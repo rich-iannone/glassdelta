@@ -111,6 +111,10 @@ With equal sampling variances the slope is undefined, and `side` must be given.
 L0 is the usual choice and metafor's default. If an estimate of k0 would leave too few studies to
 fit the model, it is truncated and a `RuntimeWarning` is issued; treat such results as unreliable.
 
+Studies with equal effect sizes keep their input order when they are ranked, as in metafor. If such
+studies have different sampling variances, which of them is trimmed first depends on that order, and
+so can the result.
+
 ## Accessing results numerically
 
 ```{python}
