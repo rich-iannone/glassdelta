@@ -138,6 +138,21 @@ class TestValidation:
         with pytest.raises(ValueError, match="fitted to"):
             profile_ci(other, ml_result)
 
+    @pytest.mark.parametrize(
+        ("yi", "vi", "match"),
+        [
+            (np.nan, 0.1, "finite effect sizes"),
+            (0.1, np.inf, "finite effect sizes"),
+            (0.1, 0.0, "positive sampling variances"),
+        ],
+    )
+    def test_bad_study(self, bcg_es, ml_result, yi, vi, match):
+        # A result fitted to other data with the same k gets past the check of `es`.
+        yis, vis = bcg_es.yi.copy(), bcg_es.vi.copy()
+        yis[0], vis[0] = yi, vi
+        with pytest.raises(ValueError, match=match):
+            profile_ci(EffectSizeResult(yi=yis, vi=vis, measure="OR"), ml_result)
+
 
 class TestReprAndAccess:
     def test_repr(self, bcg_es, ml_result, reml_result):
