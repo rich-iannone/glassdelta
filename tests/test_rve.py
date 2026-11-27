@@ -179,6 +179,18 @@ class TestWeights:
         vbar = (np.bincount(_CL2, _VI2) / np.bincount(_CL2))[_CL2]
         assert np.allclose(zero.weights, 1 / (k_j * vbar), rtol=1e-14)
 
+    @pytest.mark.parametrize("model", ["CORR", "HIER"])
+    def test_identical_effects(self, model) -> None:
+        # No residual variation: se = 0, so the t-test is undefined; I² is 0 (robumeta: -Inf → 0).
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            r = rve(_es2(yi=np.zeros(_K2)), _CL2, model=model)
+        assert r.coefficients[0] == 0.0 and r.se[0] == 0.0
+        assert np.isnan(r.t_stats[0])
+        assert r.tau2 == 0.0
+        if model == "CORR":
+            assert r.i2 == 0.0
+
     def test_tau2_truncated_at_zero(self) -> None:
         # Homogeneous effects: the moment estimates are negative and truncated.
         yi = np.full(_K2, 0.3) + np.random.default_rng(0).normal(0, 0.01, _K2)
@@ -275,6 +287,13 @@ class TestValidation:
     def test_bad_conf_level(self, conf_level) -> None:
         with pytest.raises(ValueError, match="conf_level"):
             rve(_es(), _CLUSTER, conf_level=conf_level)
+
+    def test_hier_needs_a_repeated_cluster(self) -> None:
+        # One effect size per cluster leaves ω² unidentified (robumeta: singular matrix).
+        es = _es()
+        with pytest.raises(ValueError, match="more than one effect size"):
+            rve(es, np.arange(es.k), model="HIER")
+        rve(es, np.arange(es.k), model="CORR")  # fine: CORR has no ω²
 
     def test_cluster_length(self) -> None:
         with pytest.raises(ValueError, match="one label per effect size"):
