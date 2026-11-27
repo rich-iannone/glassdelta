@@ -78,6 +78,17 @@ _MEASURE_LABELS: dict[str, tuple[str, str]] = {
 }
 
 
+def _check_result(obj: Any, expected: str, func: str, source: str) -> None:
+    """Raise a TypeError unless `obj` is the `glassdelta._models` class named `expected`."""
+    from glassdelta import _models
+
+    if not isinstance(obj, getattr(_models, expected)):
+        article = "an" if expected[0] in "AEIOU" else "a"
+        raise TypeError(
+            f"{func}() needs {article} {expected} from {source}; got {type(obj).__name__}."
+        )
+
+
 def _back_transform(x: Any, measure: str) -> Any:
     if measure in _TANH_MEASURES:
         return np.tanh(x)
@@ -151,18 +162,9 @@ def summary_table(
     pct = int(result.conf_level * 100)
 
     if back_transform:
-        if result.measure in _TANH_MEASURES:
-            est_bt = float(np.tanh(est))
-            ci_lo_bt = float(np.tanh(ci_lo))
-            ci_hi_bt = float(np.tanh(ci_hi))
-        elif result.measure in _ASIN2_MEASURES:
-            est_bt = float(_back_transform(est, result.measure))
-            ci_lo_bt = float(_back_transform(ci_lo, result.measure))
-            ci_hi_bt = float(_back_transform(ci_hi, result.measure))
-        else:
-            est_bt = float(np.exp(est))
-            ci_lo_bt = float(np.exp(ci_lo))
-            ci_hi_bt = float(np.exp(ci_hi))
+        est_bt = float(_back_transform(est, result.measure))
+        ci_lo_bt = float(_back_transform(ci_lo, result.measure))
+        ci_hi_bt = float(_back_transform(ci_hi, result.measure))
         bt_label, raw_label = _MEASURE_LABELS.get(result.measure, ("Effect", "Effect (raw)"))
     else:
         _, raw_label = _MEASURE_LABELS.get(result.measure, ("Effect", "Effect"))
@@ -2119,13 +2121,20 @@ def bubble_plot(
     Returns
     -------
     altair.LayerChart
+
+    Raises
+    ------
+    TypeError
+        If `reg_result` is not a `MetaRegResult`.
+    ValueError
+        If `reg_result` doesn't hold the design matrix (it wasn't returned by `metareg()`), has
+        no moderators, or `moderator` doesn't name or index one of them.
     """
     import altair as alt
 
+    _check_result(reg_result, "MetaRegResult", "bubble_plot", "metareg()")
     if reg_result._X is None or reg_result._beta is None:
-        raise ValueError(
-            "bubble_plot requires a MetaRegResult fitted with the current version of metareg()."
-        )
+        raise ValueError("bubble_plot() needs the design matrix that metareg() stores.")
 
     X = reg_result._X
     beta = reg_result._beta
@@ -3062,11 +3071,7 @@ def _influence_stat_plot(
         valid = ", ".join(f"'{s}'" for s in _STAT_ATTRS)
         raise ValueError(f"stat={stat!r} is not available. Valid stats: {valid}.")
 
-    attr = _STAT_ATTRS[stat]
-    if not hasattr(result, attr):
-        raise ValueError(f"stat={stat!r} is not available in InfluenceResult.")
-
-    values = getattr(result, attr)
+    values = getattr(result, _STAT_ATTRS[stat])
     k = result.k
 
     if threshold is None:
@@ -3177,6 +3182,13 @@ def influence_plot(
     -------
     altair.HConcatChart or altair.LayerChart
 
+    Raises
+    ------
+    TypeError
+        If `result` is not an `InfluenceResult`.
+    ValueError
+        If `stat` is not one of the statistics above.
+
     Examples
     --------
     ```{python}
@@ -3195,6 +3207,7 @@ def influence_plot(
     gd.influence_plot(inf, stat="cook_d")
     ```
     """
+    _check_result(result, "InfluenceResult", "influence_plot", "influence()")
     if stat is not None:
         return _influence_stat_plot(
             result, stat=stat, width=width, height=height, threshold=threshold
@@ -3998,6 +4011,13 @@ def residual_plot(
     -------
     altair.Chart
 
+    Raises
+    ------
+    TypeError
+        If `reg_result` is not a `MetaRegResult`.
+    ValueError
+        If `reg_result` doesn't hold the design matrix (it wasn't returned by `metareg()`).
+
     Examples
     --------
     ```{python}
@@ -4012,7 +4032,7 @@ def residual_plot(
     vi = rng.uniform(0.02, 0.08, k)
     es = gd.EffectSizeResult(yi=yi, vi=vi, measure="SMD")
     m = gd.meta(es)
-    reg = gd.metareg(es, m, mods={"year": year})
+    reg = gd.metareg(es, m, moderators={"year": year})
     gd.residual_plot(reg, es)
     ```
     """
@@ -4026,14 +4046,13 @@ def residual_plot(
     vi_arr = es.vi
     labels = es.labels if es.labels is not None else [f"Study {i + 1}" for i in range(es.k)]
 
+    _check_result(reg_result, "MetaRegResult", "residual_plot", "metareg()")
     X = getattr(reg_result, "_X", None)
     beta = getattr(reg_result, "_beta", None)
     tau2 = float(getattr(reg_result, "tau2", 0.0) or 0.0)
 
     if X is None or beta is None:
-        raise ValueError(
-            "reg_result does not store _X or _beta. Ensure this result was produced by metareg()."
-        )
+        raise ValueError("residual_plot() needs the design matrix that metareg() stores.")
 
     fitted = (X @ beta).astype(float)
     resid = yi_arr - fitted
@@ -4119,6 +4138,13 @@ def qq_plot(
     -------
     altair.Chart
 
+    Raises
+    ------
+    TypeError
+        If `reg_result` is not a `MetaRegResult`.
+    ValueError
+        If `reg_result` doesn't hold the design matrix (it wasn't returned by `metareg()`).
+
     Examples
     --------
     ```{python}
@@ -4132,7 +4158,7 @@ def qq_plot(
     vi = rng.uniform(0.02, 0.08, k)
     es = gd.EffectSizeResult(yi=yi, vi=vi, measure="SMD")
     m = gd.meta(es)
-    reg = gd.metareg(es, m, mods={"year": year})
+    reg = gd.metareg(es, m, moderators={"year": year})
     gd.qq_plot(reg, es)
     ```
     """
@@ -4146,12 +4172,13 @@ def qq_plot(
     vi_arr = es.vi
     labels = es.labels if es.labels is not None else [f"Study {i + 1}" for i in range(es.k)]
 
+    _check_result(reg_result, "MetaRegResult", "qq_plot", "metareg()")
     X = getattr(reg_result, "_X", None)
     beta = getattr(reg_result, "_beta", None)
     tau2 = float(getattr(reg_result, "tau2", 0.0) or 0.0)
 
     if X is None or beta is None:
-        raise ValueError("reg_result does not store _X or _beta.")
+        raise ValueError("qq_plot() needs the design matrix that metareg() stores.")
 
     fitted = (X @ beta).astype(float)
     resid = yi_arr - fitted
