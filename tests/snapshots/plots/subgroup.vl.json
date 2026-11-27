@@ -1,0 +1,267 @@
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.4.1.json",
+  "config": {
+    "axis": {
+      "grid": false
+    },
+    "view": {
+      "continuousHeight": 300,
+      "continuousWidth": 300,
+      "strokeWidth": 0
+    }
+  },
+  "datasets": {
+    "data-0": [
+      {
+        "ci_high": 0.630051549,
+        "ci_low": 0.1831534591,
+        "est": 0.3397000451,
+        "label": "random  (k = 6)",
+        "row": 3,
+        "stat_str": "0.340 [0.183, 0.630]"
+      },
+      {
+        "ci_high": 1.011198295,
+        "ci_low": 0.335302563,
+        "est": 0.5822863384,
+        "label": "alternate  (k = 2)",
+        "row": 2,
+        "stat_str": "0.582 [0.335, 1.011]"
+      },
+      {
+        "ci_high": 1.066987647,
+        "ci_low": 0.3810327263,
+        "est": 0.6376183905,
+        "label": "systematic  (k = 5)",
+        "row": 1,
+        "stat_str": "0.638 [0.381, 1.067]"
+      }
+    ],
+    "data-1": [
+      {
+        "x": 0.4894209398
+      }
+    ]
+  },
+  "hconcat": [
+    {
+      "data": {
+        "name": "data-0"
+      },
+      "encoding": {
+        "text": {
+          "field": "label",
+          "type": "nominal"
+        },
+        "x": {
+          "value": 194
+        },
+        "y": {
+          "axis": {
+            "domain": false,
+            "grid": false,
+            "labels": false,
+            "ticks": false,
+            "title": null
+          },
+          "field": "row",
+          "scale": {
+            "domain": [
+              0,
+              4
+            ]
+          },
+          "type": "quantitative"
+        }
+      },
+      "height": 130,
+      "mark": {
+        "align": "right",
+        "baseline": "middle",
+        "color": "#222",
+        "fontSize": 11,
+        "type": "text"
+      },
+      "width": 200
+    },
+    {
+      "height": 130,
+      "layer": [
+        {
+          "data": {
+            "name": "data-1"
+          },
+          "encoding": {
+            "x": {
+              "field": "x",
+              "scale": {
+                "domain": [
+                  0.09477004039,
+                  1.155371065
+                ]
+              },
+              "type": "quantitative"
+            }
+          },
+          "mark": {
+            "color": "#e07020",
+            "strokeDash": [
+              4,
+              3
+            ],
+            "strokeWidth": 1.5,
+            "type": "rule"
+          }
+        },
+        {
+          "data": {
+            "name": "data-0"
+          },
+          "encoding": {
+            "x": {
+              "axis": {
+                "labelFontSize": 10,
+                "tickCount": 5,
+                "title": "Risk Ratio",
+                "titleFontSize": 11
+              },
+              "field": "ci_low",
+              "scale": {
+                "domain": [
+                  0.09477004039,
+                  1.155371065
+                ]
+              },
+              "type": "quantitative"
+            },
+            "x2": {
+              "field": "ci_high"
+            },
+            "y": {
+              "axis": {
+                "domain": false,
+                "grid": false,
+                "labels": false,
+                "ticks": false,
+                "title": null
+              },
+              "field": "row",
+              "scale": {
+                "domain": [
+                  0,
+                  4
+                ]
+              },
+              "type": "quantitative"
+            }
+          },
+          "mark": {
+            "color": "#1f77b4",
+            "strokeWidth": 2,
+            "type": "rule"
+          }
+        },
+        {
+          "data": {
+            "name": "data-0"
+          },
+          "encoding": {
+            "x": {
+              "axis": {
+                "labelFontSize": 10,
+                "tickCount": 5,
+                "title": "Risk Ratio",
+                "titleFontSize": 11
+              },
+              "field": "est",
+              "scale": {
+                "domain": [
+                  0.09477004039,
+                  1.155371065
+                ]
+              },
+              "type": "quantitative"
+            },
+            "y": {
+              "axis": {
+                "domain": false,
+                "grid": false,
+                "labels": false,
+                "ticks": false,
+                "title": null
+              },
+              "field": "row",
+              "scale": {
+                "domain": [
+                  0,
+                  4
+                ]
+              },
+              "type": "quantitative"
+            }
+          },
+          "mark": {
+            "color": "#1f77b4",
+            "filled": true,
+            "shape": "diamond",
+            "size": 100,
+            "type": "point"
+          }
+        }
+      ],
+      "width": 235
+    },
+    {
+      "data": {
+        "name": "data-0"
+      },
+      "encoding": {
+        "text": {
+          "field": "stat_str",
+          "type": "nominal"
+        },
+        "x": {
+          "value": 6
+        },
+        "y": {
+          "axis": {
+            "domain": false,
+            "grid": false,
+            "labels": false,
+            "ticks": false,
+            "title": null
+          },
+          "field": "row",
+          "scale": {
+            "domain": [
+              0,
+              4
+            ]
+          },
+          "type": "quantitative"
+        }
+      },
+      "height": 130,
+      "mark": {
+        "align": "left",
+        "baseline": "middle",
+        "color": "#222",
+        "fontSize": 11,
+        "type": "text"
+      },
+      "width": 165
+    }
+  ],
+  "resolve": {
+    "scale": {
+      "y": "shared"
+    }
+  },
+  "spacing": 0,
+  "title": {
+    "anchor": "start",
+    "color": "#666",
+    "fontSize": 10,
+    "text": "Q_between(2) = 2.589, p = 0.274  (method: REML);  orange line = overall pooled estimate"
+  }
+}
