@@ -1,0 +1,168 @@
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.4.1.json",
+  "config": {
+    "axis": {
+      "grid": false
+    },
+    "view": {
+      "continuousHeight": 300,
+      "continuousWidth": 300,
+      "strokeWidth": 0
+    }
+  },
+  "datasets": {
+    "data-0": [
+      {
+        "y": 0.0
+      }
+    ],
+    "data-1": [
+      {
+        "fitted": -1.029007691,
+        "label": "Trial 1",
+        "std_resid": 0.220347635
+      },
+      {
+        "fitted": -1.349126666,
+        "label": "Trial 2",
+        "std_resid": -0.453906127
+      },
+      {
+        "fitted": -0.9708042405,
+        "label": "Trial 3",
+        "std_resid": -0.5380143705
+      },
+      {
+        "fitted": -1.261821491,
+        "label": "Trial 4",
+        "std_resid": -0.5789965403
+      },
+      {
+        "fitted": -0.1268542151,
+        "label": "Trial 5",
+        "std_resid": -0.2539336167
+      },
+      {
+        "fitted": -1.029007691,
+        "label": "Trial 6",
+        "std_resid": 0.8418058373
+      },
+      {
+        "fitted": -0.3014645652,
+        "label": "Trial 7",
+        "std_resid": -2.411497929
+      },
+      {
+        "fitted": -0.1268542151,
+        "label": "Trial 8",
+        "std_resid": 0.4898085682
+      },
+      {
+        "fitted": -0.5342783653,
+        "label": "Trial 9",
+        "std_resid": 0.1779966605
+      },
+      {
+        "fitted": -0.9708042405,
+        "label": "Trial 10",
+        "std_resid": -1.036360387
+      },
+      {
+        "fitted": -0.2723628402,
+        "label": "Trial 11",
+        "std_resid": -0.2248742433
+      },
+      {
+        "fitted": -0.7088887154,
+        "label": "Trial 12",
+        "std_resid": 1.479963679
+      },
+      {
+        "fitted": -0.7088887154,
+        "label": "Trial 13",
+        "std_resid": 1.799167256
+      }
+    ]
+  },
+  "height": 350,
+  "layer": [
+    {
+      "data": {
+        "name": "data-0"
+      },
+      "encoding": {
+        "y": {
+          "field": "y",
+          "type": "quantitative"
+        }
+      },
+      "mark": {
+        "color": "#aaa",
+        "strokeDash": [
+          4,
+          3
+        ],
+        "strokeWidth": 1.0,
+        "type": "rule"
+      }
+    },
+    {
+      "data": {
+        "name": "data-1"
+      },
+      "encoding": {
+        "tooltip": [
+          {
+            "field": "label",
+            "title": "Study",
+            "type": "nominal"
+          },
+          {
+            "field": "fitted",
+            "format": ".3f",
+            "title": "Fitted",
+            "type": "quantitative"
+          },
+          {
+            "field": "std_resid",
+            "format": ".3f",
+            "title": "Std. residual",
+            "type": "quantitative"
+          }
+        ],
+        "x": {
+          "axis": {
+            "labelFontSize": 10,
+            "title": "Fitted value",
+            "titleFontSize": 11
+          },
+          "field": "fitted",
+          "type": "quantitative"
+        },
+        "y": {
+          "axis": {
+            "labelFontSize": 10,
+            "title": "Standardized residual",
+            "titleFontSize": 11
+          },
+          "field": "std_resid",
+          "type": "quantitative"
+        }
+      },
+      "mark": {
+        "color": "#1f77b4",
+        "filled": true,
+        "opacity": 0.8,
+        "size": 60,
+        "type": "point"
+      }
+    }
+  ],
+  "title": {
+    "anchor": "start",
+    "color": "#666",
+    "fontSize": 10,
+    "text": "Meta-regression residual plot — standardized residuals vs. fitted values"
+  },
+  "width": 450
+}
