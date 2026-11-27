@@ -60,7 +60,7 @@ Each study gets nᵢ = 100·max(v)/vᵢ, which is proportional to its weight. It
 LFK = 5/(2k) · Σ [zᵢ + (max z − min z)/(max d − min d) · dᵢ]
 ```
 
-The index doesn't change if the effect sizes are shifted or rescaled, or if all the variances are multiplied by a constant.
+The index doesn't change if the effect sizes are shifted or rescaled, or if all the variances are multiplied by a constant. Studies with equal effect sizes keep their input order, as in metasens, so with ties the index can change when the studies are reordered. Negating the effect sizes doesn't exactly negate the index either, because the percentiles (mᵢ − 0.5)/Σn are not symmetric.
 
 ## Drawing the plot
 
