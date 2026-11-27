@@ -115,6 +115,16 @@ def _wls_fit(
     return beta, cov, yi - X @ beta
 
 
+def _tr_p1(wi: NDArray[_F64]) -> float:
+    """tr(P) for the intercept-only model, Σw − Σw²/Σw, without cancellation.
+
+    It equals 2 Σ_{i<j} wᵢwⱼ / Σw, a sum of positive terms. The difference loses all precision
+    when one weight dwarfs the rest (Σw² ≈ (Σw)²).
+    """
+    cum = np.cumsum(wi)
+    return float(2.0 * np.sum(wi[1:] * cum[:-1]) / cum[-1])
+
+
 def _tau2_neg_ll(
     yi: NDArray[_F64], vi: NDArray[_F64], X: NDArray[_F64], tau2: float, reml: bool
 ) -> float:
@@ -125,6 +135,32 @@ def _tau2_neg_ll(
     if reml:
         val -= float(np.linalg.slogdet(cov)[1])  # + log|X'WX|
     return 0.5 * val
+
+
+def _tau2_fisher_step(
+    yi: NDArray[_F64], vi: NDArray[_F64], X: NDArray[_F64], tau2: float, reml: bool
+) -> float:
+    """The Fisher scoring step for ML or REML τ²: the score over its expected information.
+
+    The information is positive, so the step has the sign of the score.
+    """
+    wi = 1.0 / (vi + tau2)
+    _, cov, resid = _wls_fit(yi, X, wi)
+    py = wi * resid  # P y, with P = W − W X (X'WX)⁻¹ X' W
+    if not reml:
+        return (float(py @ py) - float(wi.sum())) / float(np.sum(wi**2))
+    # tr(P) and tr(P²) without forming the k × k matrix P.
+    a_w2 = cov @ ((X.T * wi**2) @ X)
+    tr_p = float(wi.sum() - np.trace(a_w2))
+    sum_w2 = float(np.sum(wi**2))
+    tr_pp = float(sum_w2 - 2.0 * np.trace(cov @ ((X.T * wi**3) @ X)) + np.trace(a_w2 @ a_w2))
+    if tr_pp <= 1e-8 * sum_w2:
+        # When one weight dwarfs the rest, the identity above cancels to nothing (or below 0).
+        # Form P instead, as metafor does: tr(P²) is then a sum of squares.
+        wx = X * wi[:, None]
+        p_mat = np.diag(wi) - wx @ cov @ wx.T
+        tr_pp = float(np.sum(p_mat * p_mat))
+    return (float(py @ py) - tr_p) / tr_pp
 
 
 def _tau2_fisher(
@@ -142,18 +178,7 @@ def _tau2_fisher(
     tau2 = max(0.0, (float(ols_resid @ ols_resid) - tr_pv) / (k - p))
 
     def step(tau2: float) -> float:
-        wi = 1.0 / (vi + tau2)
-        _, cov, resid = _wls_fit(yi, X, wi)
-        py = wi * resid  # P y, with P = W − W X (X'WX)⁻¹ X' W
-        if reml:
-            # tr(P) and tr(P²) without forming the k × k matrix P.
-            a_w2 = cov @ ((X.T * wi**2) @ X)
-            tr_p = float(wi.sum() - np.trace(a_w2))
-            tr_pp = float(
-                np.sum(wi**2) - 2.0 * np.trace(cov @ ((X.T * wi**3) @ X)) + np.trace(a_w2 @ a_w2)
-            )
-            return (float(py @ py) - tr_p) / tr_pp
-        return (float(py @ py) - float(wi.sum())) / float(np.sum(wi**2))
+        return _tau2_fisher_step(yi, vi, X, tau2, reml)
 
     for _ in range(_FS_MAXITER):
         adj = step(tau2)
@@ -168,6 +193,33 @@ def _tau2_fisher(
         if abs(adj) <= _FS_RTOL * (tau2 + scale):
             return tau2
     return None
+
+
+def _tau2_score_root(
+    yi: NDArray[_F64], vi: NDArray[_F64], X: NDArray[_F64], tau2: float, reml: bool
+) -> float:
+    """Refine an approximate ML or REML optimum `tau2` to the root of the score next to it.
+
+    Bounded optimisation of the likelihood locates the optimum only to about √ε relative, as the
+    likelihood is flat there; the score crosses 0 steeply. If the score at 0 is already
+    non-positive the optimum is the boundary. If no sign change is found close by, `tau2` is
+    returned unchanged.
+    """
+    scale = float(np.mean(vi))
+    width = 1e-6 * (tau2 + scale)
+    while width <= 1e-2 * (tau2 + scale):
+        lo, hi = max(0.0, tau2 - width), tau2 + width
+        f_lo = _tau2_fisher_step(yi, vi, X, lo, reml)
+        if lo == 0.0 and f_lo <= 0.0:
+            return 0.0
+        if f_lo > 0.0 > _tau2_fisher_step(yi, vi, X, hi, reml):
+            return float(
+                brentq(  # pyright: ignore[reportArgumentType]
+                    lambda t: _tau2_fisher_step(yi, vi, X, t, reml), lo, hi, xtol=1e-15 * scale
+                )
+            )
+        width *= 10.0
+    return tau2
 
 
 def _tau2_upper(yi: NDArray[_F64], vi: NDArray[_F64]) -> float:
@@ -185,7 +237,9 @@ def _tau2_mixed(
 
     * `"DL"`: the generalized DerSimonian-Laird (1986) moment estimator, `(Q_E − (k − p)) / tr(P)`.
     * `"REML"`, `"ML"`: Fisher scoring from Hedges' estimate. As in metafor, τ² is set to 0 (with
-      a warning) if τ² = 0 has a higher likelihood than the converged value.
+      a warning) if τ² = 0 has a higher likelihood than the converged value. If Fisher scoring
+      oscillates (metafor then stops with an error), bounded optimisation of the likelihood
+      takes over, with a warning, and its result is refined to the root of the score.
     * `"PM"`: the root of the generalized Q-statistic `Q*(τ²) = k − p` (Paule & Mandel, 1982).
     * `"EB"`: the empirical Bayes estimator (Morris, 1983; Berkey et al., 1995). metafor solves
       `Q*(τ²) · k / (k − p) = k`, which is the PM equation, so EB and PM are identical.
@@ -201,7 +255,10 @@ def _tau2_mixed(
         _, cov, resid = _wls_fit(yi, X, wi)
         q_e = float(np.sum(wi * resid**2))
         # tr(P) with P = W - W X (X'WX)^-1 X' W
-        tr_p = float(wi.sum() - np.trace(cov @ ((X.T * wi**2) @ X)))
+        if p == 1 and np.all(X == 1.0):
+            tr_p = _tr_p1(wi)
+        else:
+            tr_p = float(wi.sum() - np.trace(cov @ ((X.T * wi**2) @ X)))
         return max(0.0, (q_e - (k - p)) / tr_p)
 
     if method == "SJ":
@@ -246,6 +303,7 @@ def _tau2_mixed(
             if tau2_hat < 0.99 * upper:
                 break
             upper *= 10.0
+        tau2_hat = _tau2_score_root(yi, vi, X, tau2_hat, reml)
 
     # metafor's `ll0check`. Log-likelihood differences do not depend on the scale of y.
     ll_gain_at_zero = _tau2_neg_ll(yi, vi, X, tau2_hat, reml) - _tau2_neg_ll(yi, vi, X, 0.0, reml)
@@ -290,6 +348,8 @@ def _tau2_ci_qprofile(
         mu = float(np.sum(wi * yi) / wi.sum())
         return float(np.sum(wi * (yi - mu) ** 2))
 
+    xtol = 1e-12 * float(np.mean(vi))  # in the units of τ², so the bounds are unit-free
+
     # Upper CI bound: Q(τ²) = chi2_lo  (small Q → large τ²)
     q_at_0 = _q_tau2(0.0)
     if q_at_0 <= chi2_lo:
@@ -299,14 +359,14 @@ def _tau2_ci_qprofile(
         tau2_max = float(np.var(yi, ddof=1)) + 10.0 * float(np.mean(vi))
         while _q_tau2(tau2_max) > chi2_lo:
             tau2_max *= 10.0
-        ci_high = float(brentq(lambda t: _q_tau2(t) - chi2_lo, 0.0, tau2_max, xtol=1e-10))
+        ci_high = float(brentq(lambda t: _q_tau2(t) - chi2_lo, 0.0, tau2_max, xtol=xtol))
 
     # Lower CI bound: Q(τ²) = chi2_hi  (large Q → small τ²)
     if q_at_0 < chi2_hi:
         ci_low = 0.0
     else:
         tau2_max2 = max(ci_high, 1.0)
-        ci_low = float(brentq(lambda t: _q_tau2(t) - chi2_hi, 0.0, tau2_max2, xtol=1e-10))
+        ci_low = float(brentq(lambda t: _q_tau2(t) - chi2_hi, 0.0, tau2_max2, xtol=xtol))
 
     return max(0.0, ci_low), max(0.0, ci_high)
 
@@ -1184,7 +1244,7 @@ def meta(
 
     # I² and H², as in metafor: Q-based for fixed effects, τ²-based otherwise. vt is the
     # "typical" within-study variance (k − 1) / tr(P) (Higgins & Thompson, 2002).
-    vt = float(q_df * wi_fe.sum() / (wi_fe.sum() ** 2 - (wi_fe**2).sum())) if k > 1 else 0.0
+    vt = q_df / _tr_p1(wi_fe) if k > 1 else 0.0
     if k < 2:
         i2, h2 = 0.0, 1.0
     elif method in _METHODS_FE:
@@ -3120,7 +3180,9 @@ def trimfill(
     estimate, then imputes k0 mirror-image studies around that centre. Finally pools all original
     plus imputed studies to produce a bias-adjusted estimate.
 
-    Requires k ≥ 3.
+    Requires k ≥ 3. Studies with equal effect sizes keep their input order, as in metafor, so
+    when such studies have different sampling variances the result can depend on the order of
+    the studies: which of them is trimmed first is decided by that order.
 
     Parameters
     ----------
@@ -3808,6 +3870,10 @@ def doi(
     category. The index is negative when the effect sizes trail out further below the tip than
     above it, and positive in the reverse case.
 
+    Studies with equal effect sizes keep their input order, as in metasens, and their mid-ranks
+    depend on that order. With tied effect sizes, then, the LFK index can change when the studies
+    are reordered.
+
     References
     ----------
     Furuya-Kanamori, L., Barendregt, J. J., & Doi, S. A. R. (2018). A new improved graphical and
@@ -3903,7 +3969,7 @@ def _compute_gosh_subset(
         tau2 = _tau2(yi_s, vi_s, method)
     wi = 1.0 / (vi_s + tau2)
     mu = float((wi * yi_s).sum() / wi.sum())
-    vt = (k_s - 1) * wi_fe.sum() / (wi_fe.sum() ** 2 - (wi_fe**2).sum())
+    vt = (k_s - 1) / _tr_p1(wi_fe)
     return mu, float(100.0 * tau2 / (vt + tau2)), k_s
 
 
@@ -4697,7 +4763,7 @@ def meta3(
     q_df = k - 1
     q_pval = float(chi2.sf(q_stat, df=q_df)) if q_df > 0 else 1.0
     # Viechtbauer's multilevel I²: the typical sampling variance is (k − 1)/tr(P).
-    tr_p = float(wi_fe.sum() - np.sum(wi_fe**2) / wi_fe.sum())
+    tr_p = _tr_p1(wi_fe)
     denom = tau2_w + tau2_b + (k - 1) / tr_p
     i2_within = 100.0 * tau2_w / denom
     i2_between = 100.0 * tau2_b / denom
@@ -6229,7 +6295,8 @@ def _rve_moments_corr(
     term_b = float(np.trace(Q @ ((c_j[:, None] * t).T @ t - X.T @ (c[:, None] * X))))
     tau2 = max(0.0, (q_e - n_clusters + term_a) / denom + rho * term_b / denom)
     df = n_clusters - term_a - rho * term_b
-    i2 = max(0.0, (q_e - df) / q_e * 100.0)
+    # robumeta's (Q_E − df)/Q_E is −Inf for identical effects (Q_E = 0), which it truncates to 0.
+    i2 = max(0.0, (q_e - df) / q_e * 100.0) if q_e > 0.0 else 0.0
     return tau2, i2
 
 
@@ -6443,7 +6510,8 @@ def rve(
     ValueError
         If the inputs are not finite or don't match in length, a sampling variance is not
         positive, `X` is not of full column rank, there are no more clusters than
-        coefficients, or `model`, `rho`, `tau2` or `conf_level` is invalid.
+        coefficients, `model="HIER"` has only one effect size per cluster, or `model`, `rho`,
+        `tau2` or `conf_level` is invalid.
 
     Warns
     -----
@@ -6520,6 +6588,12 @@ def rve(
     if n_clusters <= p:
         raise ValueError(f"rve() needs more clusters ({n_clusters}) than coefficients ({p}).")
     counts = np.bincount(codes).astype(float)
+    if model == "HIER" and counts.max() == 1.0:
+        # ω² is then not identified (robumeta stops with a singular matrix).
+        raise ValueError(
+            'model="HIER" needs at least one cluster with more than one effect size; '
+            "with one effect size per cluster, use meta() instead."
+        )
     k_obs = counts[codes]
     vbar = (np.bincount(codes, weights=vi) / counts)[codes]
 
@@ -6594,7 +6668,8 @@ def rve(
             )
 
     se_arr = np.sqrt(np.diag(V_robust))
-    t_stats = beta / se_arr
+    with np.errstate(divide="ignore", invalid="ignore"):  # se = 0 for identical effects
+        t_stats = beta / se_arr
     t_crit = t_dist.ppf((1.0 + conf_level) / 2.0, df=df_arr)
     p_values = 2.0 * t_dist.sf(np.abs(t_stats), df=df_arr)
 
@@ -6910,8 +6985,13 @@ def meta_mh(
                 )
             )
 
-    z_stat = beta / se if np.isfinite(beta) else nan
-    p_val = float(2.0 * norm.sf(abs(z_stat))) if np.isfinite(z_stat) else nan
+    if not np.isfinite(beta):
+        z_stat = nan
+    elif se == 0.0:  # e.g. an RD with no events in any study: z = 0/0 = NaN, as in metafor
+        z_stat = float(np.sign(beta) * np.inf) if beta != 0.0 else nan
+    else:
+        z_stat = beta / se
+    p_val = float(2.0 * norm.sf(abs(z_stat))) if not np.isnan(z_stat) else nan
     lo, hi = beta - z_crit * se, beta + z_crit * se
     if measure == "RD":
         estimate, ci_lo, ci_hi = beta, lo, hi
