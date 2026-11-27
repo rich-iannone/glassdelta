@@ -69,6 +69,7 @@ RANKTEST = _load("ranktest")
 SENS = _load("sens")
 MH = _load("mh")
 META3 = _load("meta3")
+MVMETA = _load("mvmeta")
 POWER = _load("power")
 DATA = _load_data()
 
@@ -899,6 +900,76 @@ def test_meta3(case: str) -> None:
     assert _meta3_ll(yi, vi, cluster, ours, reml) >= r_ll - 1e-12 * abs(r_ll)
 
 
+# ── Multivariate model ────────────────────────────────────────────────────────
+
+
+def _mv_data(d: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+    p = int(d["outcome"].max())
+    studies = [g for _, g in d.sort_values(["study", "outcome"]).groupby("study")]
+    yi = np.array([g["yi"].to_numpy() for g in studies])
+    S = np.array([g[[f"v{j + 1}" for j in range(p)]].to_numpy() for g in studies])
+    return yi, S
+
+
+MVMETA_DATA = {
+    name: _mv_data(d)
+    for name, d in pd.read_csv(_FIXTURES / "metafor_mvmeta_data.csv").groupby("dataset")
+}
+
+
+def _mvmeta_ll(yi: np.ndarray, S: np.ndarray, T: np.ndarray, reml: bool) -> float:
+    """metafor's logLik() for the multivariate model at the between-study covariance T."""
+    k, p = yi.shape
+    V_inv = np.linalg.inv(S + T)
+    W = V_inv.sum(axis=0)
+    r = yi - np.linalg.solve(W, np.einsum("kab,kb->a", V_inv, yi))
+    ll = -0.5 * np.linalg.slogdet(S + T)[1].sum() - 0.5 * np.einsum("ka,kab,kb->", r, V_inv, r)
+    if reml:  # metafor keeps the constant 0.5 log|X'X| = 0.5 p log k
+        return (
+            ll
+            - 0.5 * (k * p - p) * np.log(2 * np.pi)
+            + 0.5 * p * np.log(k)
+            - 0.5 * (np.linalg.slogdet(W)[1])
+        )
+    return ll - 0.5 * k * p * np.log(2 * np.pi)
+
+
+@pytest.mark.parametrize("case", _cases("mvmeta", MVMETA))
+def test_mvmeta(case: str) -> None:
+    _, dname, method = case.split("|")
+    yi, S = MVMETA_DATA[dname]
+    res = gd.mvmeta(yi, S, method=method)
+    ref = MVMETA[case]
+    p = int(ref["p"])
+    assert res.converged
+    assert (res.k, res.p) == (int(ref["k"]), p)
+    for j in range(p):
+        for key, values in [
+            ("est", res.estimates),
+            ("se", res.se),
+            ("zval", res.zval),
+            ("pval", res.pval),
+            ("ci_lb", res.ci_low),
+            ("ci_ub", res.ci_high),
+        ]:
+            _check(case, f"{key}{j + 1}", values[j], TOL_META3, MVMETA)
+        for m in range(p):
+            _check(case, f"T_{j + 1}_{m + 1}", res.T[j, m], TOL_META3, MVMETA)
+    _check(case, "QE", res.q, TOL_EXACT, MVMETA)
+    _check(case, "QEp", res.q_pvalue, TOL_EXACT, MVMETA)
+    _check(case, "QM", res.qm, TOL_META3, MVMETA)
+    _check(case, "QMp", res.qm_pvalue, TOL_META3, MVMETA)
+    # As for meta3: the likelihood matches metafor's at metafor's T, and glassdelta's optimum is
+    # at least as high.
+    reml = method == "REML"
+    r_T = np.array([[float(ref[f"T_{j + 1}_{m + 1}"]) for m in range(p)] for j in range(p)])
+    r_ll = float(ref["ll"])
+    _check(case, "ll", _mvmeta_ll(yi, S, r_T, reml), TOL_EXACT, MVMETA)
+    _check(case, "ll", res.loglik, TOL_META3, MVMETA)
+    assert res.loglik >= r_ll - 1e-12 * abs(r_ll)
+    assert res.loglik == pytest.approx(_mvmeta_ll(yi, S, res.T, reml), rel=1e-12)
+
+
 # ── Power ─────────────────────────────────────────────────────────────────────
 
 
@@ -984,6 +1055,8 @@ def test_fixture_is_complete() -> None:
     assert META3["meta"]["metafor_version"]
     assert len(_cases("meta3", META3)) == 2 * 2 * 2
     assert set(META3_DATA) == {"konstantopoulos2011", "assink2016"}
+    assert len(_cases("mvmeta", MVMETA)) == 4 * 2
+    assert set(MVMETA_DATA) == {"berkey1998", "guide_diag", "guide_rho", "sim3"}
     assert POWER["meta"]["metapower_version"]
     assert len(_cases("power", POWER)) == 5 * 2 * 2 * 2
     assert len(_cases("power_k", POWER)) == 3 * 2 * 2
