@@ -165,6 +165,16 @@ class TestTau2REMLML:
         assert tau2 == pytest.approx(0.0650533931558941, rel=1e-8)
         assert _score(yi, vi, tau2, reml=True) == pytest.approx(0.0, abs=1e-8)
 
+    @pytest.mark.parametrize("method", ["DL", "REML", "ML"])
+    def test_one_study_far_more_precise(self, method: str) -> None:
+        # v₁ is 1e9 times smaller than the others: the trace terms Σw − Σw²/Σw cancel badly
+        # unless computed without subtraction. metafor gives τ² = 0 and μ̂ = y₁.
+        yi = np.array([0.5, 0.0, 1.0])
+        vi = np.array([1e-9, 1.0, 1.0])
+        assert _tau2(yi, vi, method) == 0.0
+        res = meta(_make_es(yi, vi), method=method)
+        assert res.estimate == pytest.approx(0.5, abs=1e-12)
+
     def test_fallback_widens_bracket(self, monkeypatch: pytest.MonkeyPatch) -> None:
         # With a too-small starting bracket, the bounded fallback must widen it, not cap τ².
         yi = np.array([1200.0, 850.0, 1430.0, 990.0, 1610.0, 700.0])
