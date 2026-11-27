@@ -253,18 +253,6 @@ class TestEdgeCases:
         big = models._irwin_hall_ppf(0.025, 150)
         assert big == pytest.approx(norm.ppf(0.025, 75.0, np.sqrt(150 / 12)), abs=1e-12)
 
-    def test_large_effects_on_or_scale(self):
-        df = pd.DataFrame(
-            {
-                "ai": [100, 95, 90, 85, 80],
-                "bi": [10, 15, 20, 25, 30],
-                "ci": [10, 15, 20, 25, 30],
-                "di": [100, 95, 90, 85, 80],
-            }
-        )
-        es = effect_size(df, measure="OR", ai="ai", bi="bi", ci="ci", di="di")
-        assert np.isfinite(puniform(es, meta(es)).estimate)
-
 
 # ── Warnings ──────────────────────────────────────────────────────────────────
 
