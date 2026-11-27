@@ -218,6 +218,19 @@ the stability of the pooled estimate as evidence accumulated. The first step is 
 its own. Implemented by `cumulative()`, following metafor's `cumul()`, and visualized by
 `CumulativeResult.plot()`.
 
+**Multivariate meta-analysis**
+Joint pooling of p correlated outcomes per study: $y_i \sim \text{MVN}(\mu, S_i + T)$, with
+known within-study covariance matrices $S_i$ and an unstructured between-study covariance
+matrix T estimated by REML or ML. Implemented by `mvmeta()`, following metafor's
+`rma.mv(struct = "UN")`. T can be singular: a between-study variance of 0 or a correlation of
+±1.
+
+**MvmetaResult**
+The return type of `mvmeta()`. Holds the pooled `estimates` with their `se`, `zval`, `pval` and
+CIs, the between-study covariance matrix `T` with its variances `tau2` and correlations `rho`,
+the covariance of the estimates `cov_mu`, the heterogeneity test `q`, the omnibus test `qm`, and
+the log-likelihood `loglik`.
+
 **MetaRegResult**
 The return type of `metareg()`. Holds regression coefficients, standard errors, test statistics
 (z, or t under Hartung-Knapp), p-values, CIs, the residual τ², I² and H², R², Q_model, and
