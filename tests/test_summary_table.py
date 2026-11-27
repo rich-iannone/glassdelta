@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -70,3 +71,39 @@ class TestSummaryTable:
     def test_accessible_from_top_level(self, bcg_result: gd.MetaResult) -> None:
         result = gd.summary_table(bcg_result)
         assert type(result).__name__ in {"DataFrame", "GT"}
+
+
+def _rows(table) -> dict[str, str]:
+    return dict(zip(table._tbl_data["Statistic"], table._tbl_data["Value"], strict=True))
+
+
+class TestBackTransform:
+    def test_fisher_z_to_correlation(self) -> None:
+        es = gd.EffectSizeResult(
+            yi=np.array([0.2, 0.3, 0.4, 0.5, 0.6]), vi=np.full(5, 0.02), measure="ZCOR"
+        )
+        m = gd.meta(es)
+        rows = _rows(summary_table(m, back_transform=True))
+        assert rows["Estimate (Correlation (r))"] == f"{np.tanh(m.estimate):.4f}"
+        low, high = np.tanh(m.ci_low), np.tanh(m.ci_high)
+        assert rows["95% CI (back-transformed)"] == f"[{low:.4f}, {high:.4f}]"
+
+    def test_freeman_tukey_to_proportion(self) -> None:
+        # The CI of the pooled PFT dips below 0, where sin² would fold back; it is clipped to 0.
+        es = gd.EffectSizeResult(
+            yi=np.array([0.02, 0.05, 0.1, 0.03, 0.08]), vi=np.full(5, 0.02), measure="PFT"
+        )
+        m = gd.meta(es)
+        assert m.ci_low < 0
+        rows = _rows(summary_table(m, back_transform=True))
+        assert rows["Estimate (Proportion)"] == f"{np.sin(m.estimate) ** 2:.4f}"
+        assert rows["95% CI (back-transformed)"] == f"[0.0000, {np.sin(m.ci_high) ** 2:.4f}]"
+
+    def test_freeman_tukey_clipped_above(self) -> None:
+        es = gd.EffectSizeResult(
+            yi=np.array([1.5, 1.55, 1.45, 1.52, 1.48]), vi=np.full(5, 0.02), measure="PFT"
+        )
+        m = gd.meta(es)
+        assert m.ci_high > np.pi / 2
+        rows = _rows(summary_table(m, back_transform=True))
+        assert rows["95% CI (back-transformed)"].endswith(", 1.0000]")
