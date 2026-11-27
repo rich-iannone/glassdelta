@@ -918,6 +918,86 @@ meta3_rows <- do.call(rbind, lapply(names(meta3_data),
 write.csv(meta3_rows, "tests/fixtures/metafor_meta3_data.csv", row.names = FALSE)
 cat("Wrote", nrow(meta3_rows), "rows to tests/fixtures/metafor_meta3_data.csv\n")
 
+# ── Multivariate model: rma.mv(struct = "UN") ────────────────────────────────
+#
+# Case mvmeta|dataset|method: rma.mv(yi, V, mods = ~ outcome - 1, random = ~ outcome | study,
+# struct = "UN"), with V block-diagonal from each study's covariance matrix. T_a_b is the
+# between-study covariance matrix (fit$G). As for meta3, nlminb stops short of the exact
+# optimum, and rel.tol = 1e-12 fails for some fits, which fall back to 1e-10 (`rel_tol`
+# records which), so `ll` is recorded for the tests to compare against. berkey1998 is
+# dat.berkey1998 (k = 5, p = 2, full covariances); guide_diag and guide_rho are the user guide's
+# example (k = 8, p = 2) with diagonal covariances and a within-study correlation of 0.5 (T has
+# ρ = 1 and T = 0, both boundaries); sim3 is simulated (k = 15, p = 3, seed 23). The data go to
+# tests/fixtures/metafor_mvmeta_data.csv (`dataset`, `study`, `outcome`, `yi`, and the study's
+# covariance-matrix row `v1`–`v3`).
+
+mv_long <- function(Y, S) {
+  do.call(rbind, lapply(seq_len(nrow(Y)), function(i) {
+    d <- data.frame(study = i, outcome = seq_len(ncol(Y)), yi = Y[i, ])
+    for (j in 1:3) d[[paste0("v", j)]] <- if (j <= ncol(Y)) S[[i]][, j] else NA
+    d
+  }))
+}
+mv_cov2 <- function(v, r) {
+  c12 <- r * sqrt(v[1] * v[2])
+  matrix(c(v[1], c12, c12, v[2]), 2)
+}
+guide_y <- matrix(c(0.10, 0.25, -0.15, 0.05, 0.30, 0.45, 0.00, 0.20,
+                    0.25, 0.35, -0.05, 0.10, 0.40, 0.55, 0.15, 0.30), ncol = 2, byrow = TRUE)
+guide_v <- matrix(c(0.02, 0.03, 0.04, 0.05, 0.03, 0.04, 0.05, 0.06,
+                    0.02, 0.03, 0.04, 0.05, 0.03, 0.04, 0.02, 0.03), ncol = 2, byrow = TRUE)
+berkey_y <- matrix(dat.berkey1998$yi, ncol = 2, byrow = TRUE)
+berkey_s <- lapply(1:5, function(i) {
+  as.matrix(dat.berkey1998[dat.berkey1998$trial == i, c("v1i", "v2i")])
+})
+set.seed(23)
+sim_t <- matrix(c(0.04, 0.02, 0.01, 0.02, 0.05, 0.015, 0.01, 0.015, 0.03), 3)
+sim_s <- lapply(1:15, function(i) {
+  s <- sqrt(runif(3, 0.01, 0.06))
+  R <- matrix(0.4, 3, 3)
+  diag(R) <- 1
+  outer(s, s) * R
+})
+sim_y <- t(sapply(1:15, function(i) c(0.2, 0.4, -0.1) + MASS::mvrnorm(1, rep(0, 3), sim_t + sim_s[[i]])))
+mv_data <- list(
+  berkey1998 = mv_long(berkey_y, berkey_s),
+  guide_diag = mv_long(guide_y, lapply(1:8, function(i) diag(guide_v[i, ]))),
+  guide_rho = mv_long(guide_y, lapply(1:8, function(i) mv_cov2(guide_v[i, ], 0.5))),
+  sim3 = mv_long(sim_y, sim_s)
+)
+for (d in names(mv_data)) {
+  dat <- mv_data[[d]]
+  p <- max(dat$outcome)
+  V <- bldiag(lapply(split(dat, dat$study), function(s) as.matrix(s[, paste0("v", 1:p)])))
+  for (meth in c("REML", "ML")) {
+    fit <- NULL
+    for (rel_tol in c(1e-12, 1e-10)) {
+      fit <- tryCatch(rma.mv(
+        yi, V, mods = ~ factor(outcome) - 1, random = ~ factor(outcome) | study, struct = "UN",
+        data = dat, method = meth,
+        control = list(rel.tol = rel_tol, iter.max = 10000, eval.max = 10000)
+      ), error = function(e) NULL)
+      if (!is.null(fit)) break
+    }
+    vals <- list(QE = fit$QE, QEp = fit$QEp, QM = fit$QM, QMp = fit$QMp,
+                 ll = as.numeric(logLik(fit)), k = nrow(dat) / p, p = p, rel_tol = rel_tol)
+    for (j in 1:p) {
+      vals[[paste0("est", j)]] <- fit$beta[j]
+      vals[[paste0("se", j)]] <- fit$se[j]
+      vals[[paste0("zval", j)]] <- fit$zval[j]
+      vals[[paste0("pval", j)]] <- fit$pval[j]
+      vals[[paste0("ci_lb", j)]] <- fit$ci.lb[j]
+      vals[[paste0("ci_ub", j)]] <- fit$ci.ub[j]
+      for (l in 1:p) vals[[paste("T", j, l, sep = "_")]] <- fit$G[j, l]
+    }
+    do.call(add, c(list(paste("mvmeta", d, meth, sep = "|")), vals))
+  }
+}
+write_fixture("mvmeta")
+mv_rows <- do.call(rbind, lapply(names(mv_data), function(d) cbind(dataset = d, mv_data[[d]])))
+write.csv(mv_rows, "tests/fixtures/metafor_mvmeta_data.csv", row.names = FALSE)
+cat("Wrote", nrow(mv_rows), "rows to tests/fixtures/metafor_mvmeta_data.csv\n")
+
 # ── Power: metapower::mpower() ───────────────────────────────────────────────
 #
 # Case power|scenario|alpha|tails|test. The z power is Hedges & Pigott's normal power, checked
