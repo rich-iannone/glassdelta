@@ -1,0 +1,312 @@
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.4.1.json",
+  "config": {
+    "axis": {
+      "grid": false
+    },
+    "view": {
+      "continuousHeight": 300,
+      "continuousWidth": 300,
+      "strokeWidth": 0
+    }
+  },
+  "datasets": {
+    "data-0": [
+      {
+        "x": 0.0,
+        "y": -0.0
+      },
+      {
+        "x": 18.27105663,
+        "y": -13.05526089
+      }
+    ],
+    "data-1": [
+      {
+        "x": 0.0,
+        "y": 1.96
+      },
+      {
+        "x": 18.27105663,
+        "y": -11.09526089
+      }
+    ],
+    "data-2": [
+      {
+        "x": 0.0,
+        "y": -1.96
+      },
+      {
+        "x": 18.27105663,
+        "y": -15.01526089
+      }
+    ],
+    "data-3": [
+      {
+        "label": "Trial 1",
+        "x": 1.752540095,
+        "y": -1.558553769
+      },
+      {
+        "label": "Trial 2",
+        "x": 2.266990233,
+        "y": -3.594060601
+      },
+      {
+        "label": "Trial 3",
+        "x": 1.551613324,
+        "y": -2.091688259
+      },
+      {
+        "label": "Trial 4",
+        "x": 7.069295072,
+        "y": -10.19075072
+      },
+      {
+        "label": "Trial 5",
+        "x": 4.418978434,
+        "y": -0.9613369251
+      },
+      {
+        "label": "Trial 6",
+        "x": 12.03368698,
+        "y": -9.459868887
+      },
+      {
+        "label": "Trial 7",
+        "x": 2.117535862,
+        "y": -3.432310118
+      },
+      {
+        "label": "Trial 8",
+        "x": 15.88787533,
+        "y": 0.1898971849
+      },
+      {
+        "label": "Trial 9",
+        "x": 4.209483129,
+        "y": -1.976005673
+      },
+      {
+        "label": "Trial 10",
+        "x": 3.700537682,
+        "y": -5.07471312
+      },
+      {
+        "label": "Trial 11",
+        "x": 8.975845596,
+        "y": -3.046032445
+      },
+      {
+        "label": "Trial 12",
+        "x": 1.370369898,
+        "y": 0.6110663015
+      },
+      {
+        "label": "Trial 13",
+        "x": 3.742283831,
+        "y": -0.06479370846
+      }
+    ]
+  },
+  "height": 400,
+  "layer": [
+    {
+      "data": {
+        "name": "data-0"
+      },
+      "encoding": {
+        "x": {
+          "axis": {
+            "labelFontSize": 10,
+            "title": "Precision (1/SE)",
+            "titleFontSize": 11
+          },
+          "field": "x",
+          "scale": {
+            "domain": [
+              0.0,
+              18.27105663
+            ],
+            "zero": true
+          },
+          "type": "quantitative"
+        },
+        "y": {
+          "axis": {
+            "labelFontSize": 10,
+            "title": "Standardized Effect (y/SE)",
+            "titleFontSize": 11
+          },
+          "field": "y",
+          "type": "quantitative"
+        }
+      },
+      "mark": {
+        "color": "#1f77b4",
+        "strokeWidth": 1.5,
+        "type": "line"
+      }
+    },
+    {
+      "data": {
+        "name": "data-1"
+      },
+      "encoding": {
+        "x": {
+          "axis": {
+            "labelFontSize": 10,
+            "title": "Precision (1/SE)",
+            "titleFontSize": 11
+          },
+          "field": "x",
+          "scale": {
+            "domain": [
+              0.0,
+              18.27105663
+            ],
+            "zero": true
+          },
+          "type": "quantitative"
+        },
+        "y": {
+          "field": "y",
+          "type": "quantitative"
+        }
+      },
+      "mark": {
+        "color": "#999",
+        "strokeDash": [
+          4,
+          3
+        ],
+        "strokeWidth": 1,
+        "type": "line"
+      }
+    },
+    {
+      "data": {
+        "name": "data-2"
+      },
+      "encoding": {
+        "x": {
+          "axis": {
+            "labelFontSize": 10,
+            "title": "Precision (1/SE)",
+            "titleFontSize": 11
+          },
+          "field": "x",
+          "scale": {
+            "domain": [
+              0.0,
+              18.27105663
+            ],
+            "zero": true
+          },
+          "type": "quantitative"
+        },
+        "y": {
+          "field": "y",
+          "type": "quantitative"
+        }
+      },
+      "mark": {
+        "color": "#999",
+        "strokeDash": [
+          4,
+          3
+        ],
+        "strokeWidth": 1,
+        "type": "line"
+      }
+    },
+    {
+      "data": {
+        "name": "data-3"
+      },
+      "encoding": {
+        "tooltip": [
+          {
+            "field": "label",
+            "title": "Study",
+            "type": "nominal"
+          },
+          {
+            "field": "x",
+            "format": ".3f",
+            "title": "Precision (1/SE)",
+            "type": "quantitative"
+          },
+          {
+            "field": "y",
+            "format": ".3f",
+            "title": "z (y/SE)",
+            "type": "quantitative"
+          }
+        ],
+        "x": {
+          "field": "x",
+          "scale": {
+            "domain": [
+              0.0,
+              18.27105663
+            ],
+            "zero": true
+          },
+          "type": "quantitative"
+        },
+        "y": {
+          "field": "y",
+          "type": "quantitative"
+        }
+      },
+      "mark": {
+        "color": "#1f77b4",
+        "filled": true,
+        "size": 60,
+        "type": "point"
+      }
+    },
+    {
+      "data": {
+        "name": "data-3"
+      },
+      "encoding": {
+        "text": {
+          "field": "label",
+          "type": "nominal"
+        },
+        "x": {
+          "field": "x",
+          "scale": {
+            "domain": [
+              0.0,
+              18.27105663
+            ],
+            "zero": true
+          },
+          "type": "quantitative"
+        },
+        "y": {
+          "field": "y",
+          "type": "quantitative"
+        }
+      },
+      "mark": {
+        "align": "left",
+        "color": "#444",
+        "dx": 6,
+        "dy": -4,
+        "fontSize": 10,
+        "type": "text"
+      }
+    }
+  ],
+  "title": {
+    "anchor": "start",
+    "color": "#666",
+    "fontSize": 10,
+    "text": "Radial plot — method: REML  (RR);  slope = pooled estimate (-0.7145);  dashed lines: ±1.96"
+  },
+  "width": 500
+}
