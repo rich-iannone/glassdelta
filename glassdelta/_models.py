@@ -2305,13 +2305,14 @@ class MetaRegResult:
     r2 : float
         Pseudo-R², the proportion of τ² explained by the moderators: max(0, (τ²₀ − τ²)/τ²₀), with
         τ²₀ the τ² of the intercept-only model (0 when τ²₀ = 0). For fixed effects, the adjusted R²
-        of the weighted least-squares fit, floored at 0. A proportion, not a percentage.
+        of the weighted least-squares fit, floored at 0. A proportion, not a percentage. `nan`
+        for a model without moderators.
     q_model : float
         Omnibus Wald test of all non-intercept coefficients: χ²(q_model_df), or under the
         Hartung-Knapp adjustment the F statistic, Q_M / q_model_df, on (q_model_df, df) degrees of
-        freedom.
+        freedom. For a model without moderators, the test of the intercept, as in metafor.
     q_model_df : int
-        Number of moderator coefficients (p − 1).
+        Number of moderator coefficients (p − 1), or 1 for a model without moderators.
     q_model_pvalue : float
         p-value of the omnibus test.
     q_residual : float
@@ -2524,7 +2525,9 @@ class MetaRegResult:
         level_pct = int(self.conf_level * 100)
         lines = [
             f"MetaRegResult(method={self.method!r}, k={self.k}, p={self.p}, "
-            f"{level_pct}% CI,  τ²={self.tau2:.4f},  I²={self.i2:.1f}%,  R²={self.r2:.1%})",
+            f"{level_pct}% CI,  τ²={self.tau2:.4f},  I²={self.i2:.1f}%"
+            + ("" if np.isnan(self.r2) else f",  R²={self.r2:.1%}")
+            + ")",
         ]
         stat_name = "z" if self.df is None else "t"
         for name in self.predictor_names:
@@ -2567,7 +2570,7 @@ def metareg(
     moderators : dict[str, array-like] or DataFrame
         Moderator variables. Dict keys or DataFrame column names become predictor names. Numeric
         arrays are used as-is; string/categorical arrays are dummy-coded with the first category as
-        reference.
+        reference. An empty dict gives the model without moderators (metafor's `mods = ~ 1`).
 
     Returns
     -------
@@ -2651,14 +2654,14 @@ def metareg(
     ci_high_d = {n: float(beta[j] + crit * se_arr[j]) for j, n in enumerate(names)}
 
     # Omnibus Wald test of the moderators: χ²(m), or F(m, k − p) = Q_M / m under Hartung-Knapp.
-    q_model_df = p - 1
-    if q_model_df == 0:  # pragma: no cover
-        q_model, q_model_pvalue = 0.0, 1.0
-    elif hk and not np.all(se_arr[1:] > 0.0):
+    # Without moderators it tests the intercept, as metafor's default `btt` does.
+    btt = slice(1, p) if p > 1 else slice(0, 1)
+    q_model_df = max(p - 1, 1)
+    if hk and not np.all(se_arr[btt] > 0.0):
         q_model, q_model_pvalue = float("nan"), float("nan")
     else:
-        beta_mods = beta[1:]
-        q_model = float(beta_mods @ np.linalg.solve(cov_beta[1:, 1:], beta_mods))
+        beta_mods = beta[btt]
+        q_model = float(beta_mods @ np.linalg.solve(cov_beta[btt, btt], beta_mods))
         if df is None:
             q_model_pvalue = float(chi2.sf(q_model, df=q_model_df))
         else:
@@ -2667,7 +2670,8 @@ def metareg(
 
     # I², H² and R², as in metafor. R² is the proportional reduction in τ² from the
     # intercept-only model with the same estimator (`result.tau2`); for fixed effects, it is the
-    # adjusted R² of the weighted least-squares fit, 1 − (Q_E / (k − p)) / (Q / (k − 1)).
+    # adjusted R² of the weighted least-squares fit, 1 − (Q_E / (k − p)) / (Q / (k − 1)). Without
+    # moderators there is nothing to explain, and R² is undefined (metafor: NULL).
     if fe:
         i2 = max(0.0, 100.0 * (q_residual - df_res) / q_residual) if q_residual > 0.0 else 0.0
         h2 = q_residual / df_res
@@ -2676,6 +2680,8 @@ def metareg(
         i2 = 100.0 * tau2 / (vt + tau2)
         h2 = tau2 / vt + 1.0
         r2 = max(0.0, (result.tau2 - tau2) / result.tau2) if result.tau2 > 0.0 else 0.0
+    if p == 1:
+        r2 = float("nan")
 
     return MetaRegResult(
         coef=coef,
