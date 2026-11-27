@@ -214,9 +214,13 @@ def _data_es(dname: str) -> EffectSizeResult:
 # On the "bimodal" dataset REML and ML warn about a local maximum, as metafor does; that warning is
 # tested in tests/test_models.py.
 _IGNORE_LOCAL_MAX = pytest.mark.filterwarnings("ignore:.*local maximum:RuntimeWarning")
+# On "fs_cycle_reml" and "fs_cycle_ml" Fisher scoring oscillates, and glassdelta warns that it
+# falls back to bounded optimisation (metafor stops with an error unless `stepadj` is set).
+_IGNORE_FS_FALLBACK = pytest.mark.filterwarnings("ignore:Fisher scoring .*:RuntimeWarning")
 
 
 @_IGNORE_LOCAL_MAX
+@_IGNORE_FS_FALLBACK
 @pytest.mark.parametrize("case", _cases("tau2", TAU2))
 def test_tau2(case: str) -> None:
     _, dname, method = case.split("|")
@@ -229,6 +233,7 @@ def test_tau2(case: str) -> None:
     _check(case, "se_hk", m_hk.se, TOL_ITER, TAU2)
 
 
+@_IGNORE_FS_FALLBACK
 @pytest.mark.parametrize("case", _cases("tau2_mods", TAU2))
 def test_tau2_mods(case: str) -> None:
     _, dname, method = case.split("|")
@@ -242,6 +247,7 @@ def test_tau2_mods(case: str) -> None:
 
 
 @_IGNORE_LOCAL_MAX
+@_IGNORE_FS_FALLBACK
 @pytest.mark.parametrize("case", _cases("tau2_ci", TAU2))
 def test_tau2_qprofile_ci(case: str) -> None:
     _, dname = case.split("|")
@@ -250,8 +256,12 @@ def test_tau2_qprofile_ci(case: str) -> None:
     assert m.i2_ci_low is not None and m.i2_ci_high is not None
     _check(case, "tau2_lo", m.tau2_ci_low, TOL_ITER, TAU2)
     _check(case, "tau2_hi", m.tau2_ci_high, TOL_ITER, TAU2)
-    _check(case, "i2_lo", m.i2_ci_low, TOL_ITER, TAU2)
-    _check(case, "i2_hi", m.i2_ci_high, TOL_ITER, TAU2)
+    # On "tiny_vi" metafor's typical variance ṽ = (k − 1)/tr(P) is off by ~1e-7 relative
+    # (0.4999999555 against the exact 0.50000000075): its tr(P) cancels when one weight is 1e9
+    # times the others. glassdelta's ṽ is exact, so the I² bounds differ by ~5e-9 relative.
+    tol_i2 = 1e-7 if dname == "tiny_vi" else TOL_ITER
+    _check(case, "i2_lo", m.i2_ci_low, tol_i2, TAU2)
+    _check(case, "i2_hi", m.i2_ci_high, tol_i2, TAU2)
 
 
 # ── Effect sizes ──────────────────────────────────────────────────────────────
@@ -1011,9 +1021,9 @@ def test_fixture_is_complete() -> None:
     assert len(_cases("egger")) == 3 * 7
     assert len(_cases("egger_pred")) == 3 * 5 * 5
     assert TAU2["meta"]["metafor_version"]
-    assert len(_cases("tau2", TAU2)) == 6 * 6
-    assert len(_cases("tau2_mods", TAU2)) == 5 * 6
-    assert len(_cases("tau2_ci", TAU2)) == 6
+    assert len(_cases("tau2", TAU2)) == (6 + 3) * 6
+    assert len(_cases("tau2_mods", TAU2)) == (5 + 2) * 6
+    assert len(_cases("tau2_ci", TAU2)) == 6 + 3
     assert {case.split("|")[0] for case in ES} == set(_ES_ARGS)
     assert len(ES) == 33
     assert SEL["meta"]["metafor_version"]
