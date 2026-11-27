@@ -323,11 +323,36 @@ class TestMetareg:
         with pytest.raises(ValueError, match="length"):
             metareg(es, m, {"x": np.array([1.0, 2.0])})
 
+    @pytest.mark.parametrize("hk", [False, True])
+    def test_without_moderators(self, hk: bool) -> None:
+        # metafor's `mods = ~ 1`: the coefficient is the pooled estimate, Q_model tests it (the
+        # default `btt`), and R² is undefined.
+        es = EffectSizeResult(yi=YI + 0.05 * (-1) ** np.arange(K), vi=VI.copy(), measure="SMD")
+        m = meta(es, hartung_knapp=hk)
+        mr = metareg(es, m, {})
+        assert mr.p == 1 and mr.predictor_names == ["intercept"]
+        assert mr.coef["intercept"] == pytest.approx(m.estimate, rel=1e-12)
+        assert mr.se["intercept"] == pytest.approx(m.se, rel=1e-12)
+        assert mr.tau2 == pytest.approx(m.tau2, rel=1e-12)
+        assert mr.q_residual == pytest.approx(m.q, rel=1e-12)
+        assert mr.q_model_df == 1
+        assert mr.q_model == pytest.approx((m.estimate / m.se) ** 2, rel=1e-12)
+        if hk:
+            assert mr.q_model_pvalue == pytest.approx(f.sf(mr.q_model, 1, K - 1), rel=1e-12)
+        else:
+            assert mr.q_model_pvalue == pytest.approx(chi2.sf(mr.q_model, 1), rel=1e-12)
+        assert mr.q_model_pvalue == pytest.approx(mr.pval["intercept"], rel=1e-10)
+        assert np.isnan(mr.r2)
+        assert "R²" not in repr(mr)
+
 
 # ── MetaRegResult.__repr__() ──────────────────────────────────────────────────
 
 
 class TestMetaregRepr:
+    def test_repr_contains_r2(self) -> None:
+        assert "R²=" in repr(_mr())
+
     def test_repr_contains_class_name(self) -> None:
         assert "MetaRegResult" in repr(_mr())
 
