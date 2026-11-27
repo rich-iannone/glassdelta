@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import inspect
+
 import numpy as np
 import pytest
 
@@ -109,3 +111,65 @@ class TestBubblePlot:
         reg, es = _reg()
         chart = bubble_plot(reg, es)
         assert len(chart.layer) >= 2
+
+
+# ── Choice of moderator ───────────────────────────────────────────────────────
+
+_DOSE = np.linspace(10, 100, _K)
+
+
+def _reg_two() -> tuple[MetaRegResult, EffectSizeResult]:
+    es = _es()
+    return metareg(es, meta(es, method="REML"), {"year": _YEAR, "dose": _DOSE}), es
+
+
+class TestModeratorChoice:
+    @pytest.mark.parametrize(("moderator", "values"), [("dose", _DOSE), (0, _YEAR), (1, _DOSE)])
+    def test_plots_the_chosen_moderator(self, moderator, values) -> None:
+        reg, es = _reg_two()
+        chart = bubble_plot(reg, es, moderator=moderator)
+        points = chart.layer[0].data.values
+        assert [row["x"] for row in points] == pytest.approx(values, abs=0)
+        name = "dose" if values is _DOSE else "year"
+        assert chart.layer[0].to_dict()["encoding"]["x"]["title"] == name
+        assert f"moderator: {name}" in chart.title.text
+        assert f"coef={reg.coef[name]:+.4f}" in chart.title.text
+
+    def test_two_moderators_need_a_choice(self) -> None:
+        reg, es = _reg_two()
+        with pytest.raises(ValueError, match="Multiple moderators.*Specify `moderator`"):
+            bubble_plot(reg, es)
+
+    def test_unknown_name(self) -> None:
+        reg, es = _reg_two()
+        with pytest.raises(ValueError, match="'nonexistent' not found.*'year', 'dose'"):
+            bubble_plot(reg, es, moderator="nonexistent")
+
+    @pytest.mark.parametrize("index", [2, -1])
+    def test_index_out_of_range(self, index) -> None:
+        reg, es = _reg_two()
+        with pytest.raises(ValueError, match=rf"index {index} out of range \(0\.\.1\)"):
+            bubble_plot(reg, es, moderator=index)
+
+
+class TestValidation:
+    def test_needs_the_design_matrix(self) -> None:
+        # A MetaRegResult built by hand from the public fields has no design matrix.
+        reg, es = _reg()
+        fields = inspect.signature(MetaRegResult).parameters
+        bare = MetaRegResult(**{name: getattr(reg, name) for name in fields if name[0] != "_"})
+        with pytest.raises(ValueError, match="needs the design matrix"):
+            bubble_plot(bare, es)
+
+    def test_model_without_moderators(self) -> None:
+        es = _es()
+        reg = metareg(es, meta(es), {})
+        with pytest.raises(ValueError, match="non-intercept moderator"):
+            bubble_plot(reg, es)
+
+    def test_needs_a_metareg_result(self) -> None:
+        es = _es()
+        with pytest.raises(
+            TypeError, match=r"needs a MetaRegResult from metareg\(\); got MetaResult"
+        ):
+            bubble_plot(meta(es), es)
