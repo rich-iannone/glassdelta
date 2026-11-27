@@ -645,7 +645,7 @@ def test_metareg(case: str) -> None:
     _, dname, method, test, mods = case.split("|")
     es = _data_es(dname)
     x = DATA[dname][2]
-    moderators = {"x": x} if mods == "x" else {"x": x, "x2": x**2}
+    moderators = {"1": {}, "x": {"x": x}, "x2": {"x": x, "x2": x**2}}[mods]
     m = gd.meta(es, method=method, hartung_knapp=test == "knha")
     mr = gd.metareg(es, m, moderators)
     assert mr.df == (mr.k - mr.p if test == "knha" else None)
@@ -659,9 +659,12 @@ def test_metareg(case: str) -> None:
     ]:
         _check(case, key, value, TOL_ITER, METAREG)
     # I² and R² are in percent; see test_gosh for why I² gets 100 · TOL_ITER.
+    # Without moderators (`1`), R² is NULL in metafor (NaN in the fixture).
     for key, value in [("I2", mr.i2), ("R2", 100 * mr.r2)]:
         expected = float(METAREG[case][key])
-        assert value == pytest.approx(expected, rel=TOL_ITER, abs=100 * TOL_ITER), f"{case} {key}"
+        assert value == pytest.approx(expected, rel=TOL_ITER, abs=100 * TOL_ITER, nan_ok=True), (
+            f"{case} {key}"
+        )
     for j, name in enumerate(mr.predictor_names):
         for key, value in [
             ("b", mr.coef[name]),
@@ -1029,7 +1032,7 @@ def test_fixture_is_complete() -> None:
     assert SEL["meta"]["metafor_version"]
     assert len(_cases("selmodel", SEL)) == 8 * 2
     assert PU["meta"]["puniform_version"]
-    assert len(_cases("puniform", PU)) == 6 * 4
+    assert len(_cases("puniform", PU)) == 7 * 4
     assert RVE["meta"]["robumeta_version"]
     assert RVE["meta"]["clubSandwich_version"]
     assert len(_cases("rve", RVE)) == 14
@@ -1048,7 +1051,7 @@ def test_fixture_is_complete() -> None:
     assert GOSH["meta"]["metafor_version"]
     assert len(_cases("gosh", GOSH)) == 4 * 3
     assert METAREG["meta"]["metafor_version"]
-    assert len(_cases("metareg", METAREG)) == 5 * 6 * 2 * 2
+    assert len(_cases("metareg", METAREG)) == 5 * 6 * 2 * 3
     assert SUBGROUP["meta"]["metafor_version"]
     assert SUBGROUP["meta"]["meta_version"]
     assert len(_cases("subgroup", SUBGROUP)) == (6 + 5) * 4 * 2
