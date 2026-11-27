@@ -68,3 +68,17 @@ class TestInfluencePlot:
         pytest.importorskip("altair")
         chart = gd.influence_plot(inf, stat="cook_d")
         assert chart is not None
+
+
+class TestValidation:
+    def test_unknown_stat(self, inf) -> None:
+        pytest.importorskip("altair")
+        with pytest.raises(ValueError, match="stat='bogus' is not available.*cook_d"):
+            influence_plot(inf, stat="bogus")
+
+    @pytest.mark.parametrize("stat", [None, "cook_d"])
+    def test_needs_an_influence_result(self, inf, stat) -> None:
+        pytest.importorskip("altair")
+        es = gd.effect_size(_BCG, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+        with pytest.raises(TypeError, match="needs an InfluenceResult.*got MetaResult"):
+            influence_plot(meta(es), stat=stat)
