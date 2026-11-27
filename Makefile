@@ -13,9 +13,11 @@ install: ## Install the package with dev extras into .venv
 
 .PHONY: test
 test: ## Run the full test suite with coverage
+# The coverage floor catches untested new code; it is a floor, not a goal.
 	@$(PYTHON) -m pytest tests \
 		--cov=glassdelta \
 		--cov-report=term-missing \
+		--cov-fail-under=98 \
 		--durations 10
 
 .PHONY: test-unit
