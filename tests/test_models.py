@@ -535,6 +535,10 @@ class TestMetaErrors:
 
         assert m.method == "REML"
 
+    def test_no_studies_raises(self) -> None:
+        with pytest.raises(ValueError, match="at least 1 study; got k=0"):
+            meta(_make_es(np.array([]), np.array([])))
+
 
 # ── Prediction intervals ──────────────────────────────────────────────────────
 
