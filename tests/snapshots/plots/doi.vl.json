@@ -1,0 +1,314 @@
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.4.1.json",
+  "config": {
+    "axis": {
+      "grid": false
+    },
+    "view": {
+      "continuousHeight": 300,
+      "continuousWidth": 300,
+      "strokeWidth": 0
+    }
+  },
+  "datasets": {
+    "data-0": [
+      {
+        "x": 0.4894209398
+      }
+    ],
+    "data-1": [
+      {
+        "label": "Trial 7",
+        "order": 0,
+        "size": 46.65599797,
+        "x": 0.1977210216,
+        "y": 2.681761809
+      },
+      {
+        "label": "Trial 2",
+        "order": 1,
+        "size": 48.53736181,
+        "x": 0.2048681542,
+        "y": 2.271660167
+      },
+      {
+        "label": "Trial 4",
+        "order": 2,
+        "size": 108.9898105,
+        "x": 0.2365605236,
+        "y": 1.582644561
+      },
+      {
+        "label": "Trial 10",
+        "order": 3,
+        "size": 66.58316616,
+        "x": 0.2537654653,
+        "y": 1.232053777
+      },
+      {
+        "label": "Trial 3",
+        "order": 4,
+        "size": 39.53204305,
+        "x": 0.2597402597,
+        "y": 1.164212698
+      },
+      {
+        "label": "Trial 1",
+        "order": 5,
+        "size": 42.06135255,
+        "x": 0.4109386548,
+        "y": 1.142312761
+      },
+      {
+        "label": "Trial 6",
+        "order": 6,
+        "size": 171.4826461,
+        "x": 0.4556111448,
+        "y": 0.681000889
+      },
+      {
+        "label": "Trial 9",
+        "order": 7,
+        "size": 72.98988118,
+        "x": 0.6253663451,
+        "y": 0.3022738719
+      },
+      {
+        "label": "Trial 11",
+        "order": 8,
+        "size": 132.9898795,
+        "x": 0.7122268361,
+        "y": 0.09584178041
+      },
+      {
+        "label": "Trial 5",
+        "order": 9,
+        "size": 75.62705324,
+        "x": 0.8044895338,
+        "y": 0.1102815906
+      },
+      {
+        "label": "Trial 13",
+        "order": 10,
+        "size": 67.10867569,
+        "x": 0.9828350769,
+        "y": 0.1799542462
+      },
+      {
+        "label": "Trial 8",
+        "order": 11,
+        "size": 220.0,
+        "x": 1.012024048,
+        "y": 0.8060659641
+      },
+      {
+        "label": "Trial 12",
+        "order": 12,
+        "size": 37.25051173,
+        "x": 1.5619162,
+        "y": 2.956565789
+      }
+    ]
+  },
+  "height": 400,
+  "layer": [
+    {
+      "data": {
+        "name": "data-0"
+      },
+      "encoding": {
+        "x": {
+          "field": "x",
+          "scale": {
+            "domain": [
+              0.08858540737,
+              1.671051814
+            ]
+          },
+          "type": "quantitative"
+        }
+      },
+      "mark": {
+        "color": "#e07020",
+        "strokeDash": [
+          4,
+          3
+        ],
+        "strokeWidth": 1.5,
+        "type": "rule"
+      }
+    },
+    {
+      "data": {
+        "name": "data-1"
+      },
+      "encoding": {
+        "order": {
+          "field": "order",
+          "type": "quantitative"
+        },
+        "x": {
+          "axis": {
+            "labelFontSize": 10,
+            "title": "Risk Ratio",
+            "titleFontSize": 11
+          },
+          "field": "x",
+          "scale": {
+            "domain": [
+              0.08858540737,
+              1.671051814
+            ]
+          },
+          "type": "quantitative"
+        },
+        "y": {
+          "axis": {
+            "labelFontSize": 10,
+            "title": "|Z-score|",
+            "titleFontSize": 11
+          },
+          "field": "y",
+          "scale": {
+            "domain": [
+              0.0,
+              3.252222368
+            ],
+            "reverse": true,
+            "zero": true
+          },
+          "type": "quantitative"
+        }
+      },
+      "mark": {
+        "color": "#1f77b4",
+        "opacity": 0.6,
+        "strokeWidth": 1.2,
+        "type": "line"
+      }
+    },
+    {
+      "data": {
+        "name": "data-1"
+      },
+      "encoding": {
+        "size": {
+          "field": "size",
+          "legend": null,
+          "scale": {
+            "range": [
+              20,
+              220
+            ]
+          },
+          "type": "quantitative"
+        },
+        "tooltip": [
+          {
+            "field": "label",
+            "title": "Study",
+            "type": "nominal"
+          },
+          {
+            "field": "x",
+            "format": ".3f",
+            "title": "Risk Ratio",
+            "type": "quantitative"
+          },
+          {
+            "field": "y",
+            "format": ".3f",
+            "title": "|z|",
+            "type": "quantitative"
+          }
+        ],
+        "x": {
+          "axis": {
+            "labelFontSize": 10,
+            "title": "Risk Ratio",
+            "titleFontSize": 11
+          },
+          "field": "x",
+          "scale": {
+            "domain": [
+              0.08858540737,
+              1.671051814
+            ]
+          },
+          "type": "quantitative"
+        },
+        "y": {
+          "axis": {
+            "labelFontSize": 10,
+            "title": "|Z-score|",
+            "titleFontSize": 11
+          },
+          "field": "y",
+          "scale": {
+            "domain": [
+              0.0,
+              3.252222368
+            ],
+            "reverse": true,
+            "zero": true
+          },
+          "type": "quantitative"
+        }
+      },
+      "mark": {
+        "color": "#1f77b4",
+        "filled": true,
+        "opacity": 0.8,
+        "type": "point"
+      }
+    },
+    {
+      "data": {
+        "name": "data-1"
+      },
+      "encoding": {
+        "text": {
+          "field": "label",
+          "type": "nominal"
+        },
+        "x": {
+          "field": "x",
+          "scale": {
+            "domain": [
+              0.08858540737,
+              1.671051814
+            ]
+          },
+          "type": "quantitative"
+        },
+        "y": {
+          "field": "y",
+          "scale": {
+            "domain": [
+              0.0,
+              3.252222368
+            ],
+            "reverse": true,
+            "zero": true
+          },
+          "type": "quantitative"
+        }
+      },
+      "mark": {
+        "align": "left",
+        "color": "#444",
+        "dx": 6,
+        "dy": -4,
+        "fontSize": 10,
+        "type": "text"
+      }
+    }
+  ],
+  "title": {
+    "anchor": "start",
+    "color": "#666",
+    "fontSize": 10,
+    "text": "Doi plot — LFK index = -4.10 [major asymmetry];  orange line = pooled estimate (REML);  point area ∝ precision"
+  },
+  "width": 500
+}
