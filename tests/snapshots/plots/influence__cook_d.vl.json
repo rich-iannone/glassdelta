@@ -1,0 +1,263 @@
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.4.1.json",
+  "config": {
+    "axis": {
+      "grid": false
+    },
+    "view": {
+      "continuousHeight": 300,
+      "continuousWidth": 300,
+      "strokeWidth": 0
+    }
+  },
+  "datasets": {
+    "data-0": [
+      {
+        "label": "Trial 1",
+        "x0": 0.0,
+        "x1": 0.001716541342
+      },
+      {
+        "label": "Trial 2",
+        "x0": 0.0,
+        "x1": 0.1132497014
+      },
+      {
+        "label": "Trial 3",
+        "x0": 0.0,
+        "x1": 0.02598033104
+      },
+      {
+        "label": "Trial 4",
+        "x0": 0.0,
+        "x1": 0.2294816391
+      },
+      {
+        "label": "Trial 5",
+        "x0": 0.0,
+        "x1": 0.07623144462
+      },
+      {
+        "label": "Trial 6",
+        "x0": 0.0,
+        "x1": 0.0004134962686
+      },
+      {
+        "label": "Trial 7",
+        "x0": 0.0,
+        "x1": 0.1087416195
+      },
+      {
+        "label": "Trial 8",
+        "x0": 0.0,
+        "x1": 0.1991775917
+      },
+      {
+        "label": "Trial 9",
+        "x0": 0.0,
+        "x1": 0.02199843082
+      },
+      {
+        "label": "Trial 10",
+        "x0": 0.0,
+        "x1": 0.1170178352
+      },
+      {
+        "label": "Trial 11",
+        "x0": 0.0,
+        "x1": 0.05807815595
+      },
+      {
+        "label": "Trial 12",
+        "x0": 0.0,
+        "x1": 0.06343341626
+      },
+      {
+        "label": "Trial 13",
+        "x0": 0.0,
+        "x1": 0.122812904
+      }
+    ],
+    "data-1": [
+      {
+        "label": "Trial 1",
+        "value": 0.001716541342
+      },
+      {
+        "label": "Trial 2",
+        "value": 0.1132497014
+      },
+      {
+        "label": "Trial 3",
+        "value": 0.02598033104
+      },
+      {
+        "label": "Trial 4",
+        "value": 0.2294816391
+      },
+      {
+        "label": "Trial 5",
+        "value": 0.07623144462
+      },
+      {
+        "label": "Trial 6",
+        "value": 0.0004134962686
+      },
+      {
+        "label": "Trial 7",
+        "value": 0.1087416195
+      },
+      {
+        "label": "Trial 8",
+        "value": 0.1991775917
+      },
+      {
+        "label": "Trial 9",
+        "value": 0.02199843082
+      },
+      {
+        "label": "Trial 10",
+        "value": 0.1170178352
+      },
+      {
+        "label": "Trial 11",
+        "value": 0.05807815595
+      },
+      {
+        "label": "Trial 12",
+        "value": 0.06343341626
+      },
+      {
+        "label": "Trial 13",
+        "value": 0.122812904
+      }
+    ],
+    "data-2": [
+      {
+        "x": 0.4549364231
+      }
+    ]
+  },
+  "height": 520,
+  "layer": [
+    {
+      "data": {
+        "name": "data-0"
+      },
+      "encoding": {
+        "x": {
+          "field": "x0",
+          "title": null,
+          "type": "quantitative"
+        },
+        "x2": {
+          "field": "x1"
+        },
+        "y": {
+          "field": "label",
+          "sort": [
+            "Trial 1",
+            "Trial 2",
+            "Trial 3",
+            "Trial 4",
+            "Trial 5",
+            "Trial 6",
+            "Trial 7",
+            "Trial 8",
+            "Trial 9",
+            "Trial 10",
+            "Trial 11",
+            "Trial 12",
+            "Trial 13"
+          ],
+          "title": null,
+          "type": "nominal"
+        }
+      },
+      "mark": {
+        "color": "#999",
+        "strokeWidth": 1.5,
+        "type": "rule"
+      }
+    },
+    {
+      "data": {
+        "name": "data-1"
+      },
+      "encoding": {
+        "tooltip": [
+          {
+            "field": "label",
+            "title": "Study",
+            "type": "nominal"
+          },
+          {
+            "field": "value",
+            "format": ".4f",
+            "title": "Cook's D",
+            "type": "quantitative"
+          }
+        ],
+        "x": {
+          "field": "value",
+          "title": "Cook's D",
+          "type": "quantitative"
+        },
+        "y": {
+          "field": "label",
+          "sort": [
+            "Trial 1",
+            "Trial 2",
+            "Trial 3",
+            "Trial 4",
+            "Trial 5",
+            "Trial 6",
+            "Trial 7",
+            "Trial 8",
+            "Trial 9",
+            "Trial 10",
+            "Trial 11",
+            "Trial 12",
+            "Trial 13"
+          ],
+          "title": null,
+          "type": "nominal"
+        }
+      },
+      "mark": {
+        "color": "#1f77b4",
+        "filled": true,
+        "opacity": 0.9,
+        "size": 70,
+        "type": "point"
+      }
+    },
+    {
+      "data": {
+        "name": "data-2"
+      },
+      "encoding": {
+        "x": {
+          "field": "x",
+          "type": "quantitative"
+        }
+      },
+      "mark": {
+        "color": "orange",
+        "strokeDash": [
+          4,
+          3
+        ],
+        "strokeWidth": 1.0,
+        "type": "rule"
+      }
+    }
+  ],
+  "title": {
+    "anchor": "start",
+    "color": "#666",
+    "fontSize": 10,
+    "text": "Influence: Cook's D — REML, k=13"
+  },
+  "width": 650
+}
