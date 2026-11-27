@@ -11,7 +11,7 @@ from typing import Any
 import narwhals as nw
 import numpy as np
 from numpy.typing import NDArray
-from scipy.optimize import brentq, minimize_scalar
+from scipy.optimize import brentq, minimize, minimize_scalar
 from scipy.stats import binom, chi2, nct, norm, rankdata
 from scipy.stats import f as f_dist
 from scipy.stats import kendalltau as _kendalltau
@@ -5237,60 +5237,34 @@ def selection_model(
 # ── Multivariate meta-analysis ────────────────────────────────────────────────
 
 
-def _mvmeta_loglik(
-    params: np.ndarray,
-    yi_mat: np.ndarray,
-    S_list: list,
-    p: int,
-    reml: bool,
-) -> float:
+def _mvmeta_negll(
+    theta: NDArray[_F64], yi: NDArray[_F64], S: NDArray[_F64], reml: bool
+) -> tuple[float, NDArray[_F64]]:
+    """Negative (restricted) log-likelihood of `mvmeta` and its gradient, up to a constant.
+
+    `theta` is the lower triangle of a Cholesky factor L of T = LLᵀ with an unconstrained
+    diagonal, so T can be singular: a boundary solution (a τ² of 0, or ρ = ±1) is an interior
+    optimum in L.
+    """
+    k, p = yi.shape
+    lower = np.tril_indices(p)
     L = np.zeros((p, p))
-    idx = 0
-    for row in range(p):
-        for col in range(row + 1):
-            if row == col:
-                L[row, col] = np.exp(params[idx])
-            else:
-                L[row, col] = params[idx]
-            idx += 1
-    T = L @ L.T
-
-    k = len(yi_mat)
-    W = np.zeros((p, p))
-    Wmu = np.zeros(p)
-    ll = 0.0
-    cached = []
-
-    for i in range(k):
-        V_i = S_list[i] + T
-        try:
-            V_inv = np.linalg.inv(V_i)
-            sign, logdet = np.linalg.slogdet(V_i)
-            if sign <= 0:  # pragma: no cover
-                return 1e15
-        except np.linalg.LinAlgError:  # pragma: no cover
-            return 1e15
-        W += V_inv
-        Wmu += V_inv @ yi_mat[i]
-        ll -= 0.5 * logdet
-        cached.append(V_inv)
-
-    try:
-        mu = np.linalg.solve(W, Wmu)
-    except np.linalg.LinAlgError:  # pragma: no cover
-        return 1e15
-
-    for i in range(k):
-        r = yi_mat[i] - mu
-        ll -= 0.5 * float(r @ cached[i] @ r)
-
+    L[lower] = theta
+    V = S + L @ L.T
+    sign, logdet = np.linalg.slogdet(V)
+    if np.any(sign <= 0):
+        return 1e15, np.zeros_like(theta)
+    V_inv = np.linalg.inv(V)
+    W = V_inv.sum(axis=0)
+    mu = np.linalg.solve(W, np.einsum("kab,kb->a", V_inv, yi))
+    Vr = np.einsum("kab,kb->ka", V_inv, yi - mu)
+    ll = -0.5 * float(logdet.sum()) - 0.5 * float(np.einsum("ka,ka->", yi - mu, Vr))
+    # dℓ/dT, with μ̂ profiled out (its own derivative is zero at μ̂).
+    grad_T = -0.5 * (W - Vr.T @ Vr)
     if reml:
-        sign, logdet_W = np.linalg.slogdet(W)
-        if sign <= 0:  # pragma: no cover
-            return 1e15
-        ll -= 0.5 * logdet_W
-
-    return -float(ll)
+        ll -= 0.5 * float(np.linalg.slogdet(W)[1])
+        grad_T += 0.5 * np.einsum("kab,bc,kcd->ad", V_inv, np.linalg.inv(W), V_inv)
+    return -ll, -(2.0 * grad_T @ L)[lower]
 
 
 class MvmetaResult:
@@ -5306,10 +5280,34 @@ class MvmetaResult:
         Lower confidence-interval bounds.
     ci_high : ndarray, shape (p,)
         Upper confidence-interval bounds.
+    zval : ndarray, shape (p,)
+        z statistics for each pooled effect being 0.
+    pval : ndarray, shape (p,)
+        Two-sided p-values of `zval`.
     T : ndarray, shape (p, p)
         Estimated between-study covariance matrix.
+    tau2 : ndarray, shape (p,)
+        Between-study variances for each outcome (the diagonal of `T`).
+    rho : ndarray, shape (p, p)
+        Between-study correlations implied by `T`, with ones on the diagonal. An entry is NaN
+        when either outcome's τ² is 0.
     cov_mu : ndarray, shape (p, p)
         Covariance matrix of the pooled estimates.
+    q : float
+        Test for residual heterogeneity: the weighted residual sum of squares of the
+        fixed-effects fit (T = 0), as metafor's QE.
+    q_df : int
+        Degrees of freedom for `q` (kp − p).
+    q_pvalue : float
+        p-value for `q`.
+    qm : float
+        Omnibus Wald test that all p pooled effects are 0, as metafor's QM.
+    qm_df : int
+        Degrees of freedom for `qm` (p).
+    qm_pvalue : float
+        p-value for `qm`.
+    loglik : float
+        Log-likelihood (restricted for REML), on metafor's scale.
     p : int
         Number of outcomes.
     k : int
@@ -5323,14 +5321,48 @@ class MvmetaResult:
     """
 
     def __init__(
-        self, *, estimates, se, ci_low, ci_high, T, cov_mu, p, k, method, conf_level, converged
-    ):
+        self,
+        *,
+        estimates: NDArray[_F64],
+        se: NDArray[_F64],
+        ci_low: NDArray[_F64],
+        ci_high: NDArray[_F64],
+        zval: NDArray[_F64],
+        pval: NDArray[_F64],
+        T: NDArray[_F64],
+        tau2: NDArray[_F64],
+        rho: NDArray[_F64],
+        cov_mu: NDArray[_F64],
+        q: float,
+        q_df: int,
+        q_pvalue: float,
+        qm: float,
+        qm_df: int,
+        qm_pvalue: float,
+        loglik: float,
+        p: int,
+        k: int,
+        method: str,
+        conf_level: float,
+        converged: bool,
+    ) -> None:
         self.estimates = estimates
         self.se = se
         self.ci_low = ci_low
         self.ci_high = ci_high
+        self.zval = zval
+        self.pval = pval
         self.T = T
+        self.tau2 = tau2
+        self.rho = rho
         self.cov_mu = cov_mu
+        self.q = q
+        self.q_df = q_df
+        self.q_pvalue = q_pvalue
+        self.qm = qm
+        self.qm_df = qm_df
+        self.qm_pvalue = qm_pvalue
+        self.loglik = loglik
         self.p = p
         self.k = k
         self.method = method
@@ -5338,6 +5370,9 @@ class MvmetaResult:
         self.converged = converged
 
     def __repr__(self) -> str:
+        def fmt_p(pv: float) -> str:
+            return "< 0.0001" if pv < 0.0001 else f"= {pv:.4f}"
+
         pct = int(self.conf_level * 100)
         conv = "" if self.converged else " [did not converge]"
         lines = [f"MvmetaResult(method={self.method!r}, k={self.k}, p={self.p}){conv}"]
@@ -5345,10 +5380,14 @@ class MvmetaResult:
             lines.append(
                 f"  outcome {j + 1}: est={self.estimates[j]:.4f}  "
                 f"{pct}% CI [{self.ci_low[j]:.4f}, {self.ci_high[j]:.4f}]  "
-                f"SE={self.se[j]:.4f}"
+                f"SE={self.se[j]:.4f}  z={self.zval[j]:.4f}  p {fmt_p(float(self.pval[j]))}"
             )
-        tau_diag = np.sqrt(np.diag(self.T))
-        lines.append("  τ (per outcome): " + "  ".join(f"{v:.4f}" for v in tau_diag))
+        lines.append("  τ² (per outcome): " + "  ".join(f"{v:.4f}" for v in self.tau2))
+        if self.p > 1:
+            rho = self.rho[np.tril_indices(self.p, -1)]
+            lines.append("  ρ (between-study): " + "  ".join(f"{v:.3f}" for v in rho))
+        lines.append(f"  Q({self.q_df}) = {self.q:.4f}  p {fmt_p(self.q_pvalue)}")
+        lines.append(f"  QM({self.qm_df}) = {self.qm:.4f}  p {fmt_p(self.qm_pvalue)}")
         return "\n".join(lines)
 
 
@@ -5363,15 +5402,16 @@ def mvmeta(
 
     Jointly pools p correlated outcomes across k studies, accounting for
     within-study correlations via user-supplied covariance matrices and
-    estimating the between-study covariance matrix T.
+    estimating the between-study covariance matrix T. It is the model of metafor's
+    `rma.mv(yi, V, mods = ~ outcome - 1, random = ~ outcome | study, struct = "UN")`.
 
     Parameters
     ----------
     yi : array-like, shape (k, p)
         Observed effect sizes: k studies, p outcomes.
     S : array-like, shape (k, p, p) or list of k arrays (p, p)
-        Within-study covariance matrices. If you only have standard errors
-        (not correlations), pass diagonal matrices:
+        Within-study covariance matrices (symmetric and positive definite). If you only have
+        standard errors (not correlations), pass diagonal matrices:
         `[np.diag(vi[i]) for i in range(k)]`.
     method : str
         `'REML'` (default) or `'ML'`.
@@ -5384,9 +5424,13 @@ def mvmeta(
 
     Notes
     -----
-    All k studies must report all p outcomes (complete data). T is
-    parameterized via its Cholesky factor and estimated by numerical
-    optimisation (L-BFGS-B).
+    All k ≥ 2 studies must report all p outcomes (complete data). T is unstructured and is
+    estimated by maximizing the (restricted) log-likelihood over its Cholesky factor, with an
+    analytic gradient. The factor's diagonal is unconstrained, so T can be singular: a τ² of 0
+    or a between-study correlation of ±1 is reached when that is the optimum (metafor gets within
+    its optimizer's tolerance of such boundaries). A τ² below 1e-10 times the median sampling
+    variance is set to 0, and its correlations are NaN. The pooled effects are the GLS
+    estimates given T, with z tests and CIs, as metafor's default `test="z"`.
 
     Examples
     --------
@@ -5408,75 +5452,125 @@ def mvmeta(
     gd.mvmeta(yi, S)
     ```
     """
-    try:
-        from scipy.optimize import minimize
-    except ImportError as exc:  # pragma: no cover
-        raise ImportError("scipy is required for mvmeta().") from exc
-
+    method = method.upper()
+    if method not in ("REML", "ML"):
+        raise ValueError(f"method must be 'REML' or 'ML'; got {method!r}.")
+    if not 0.0 < conf_level < 1.0:
+        raise ValueError(f"conf_level must be in (0, 1); got {conf_level}.")
     yi_mat = np.asarray(yi, dtype=np.float64)
-    if yi_mat.ndim == 1:
+    if yi_mat.ndim != 2:
         raise ValueError("`yi` must be 2-D (k studies × p outcomes).")
     k, p = yi_mat.shape
+    if k < 2 or p < 1:
+        raise ValueError(f"mvmeta() needs at least 2 studies and 1 outcome; got k={k}, p={p}.")
+    if not np.all(np.isfinite(yi_mat)):
+        raise ValueError("`yi` must be finite; mvmeta() needs complete data.")
+    S_arr = np.asarray(S, dtype=np.float64)
+    if S_arr.shape != (k, p, p):
+        raise ValueError(
+            f"`S` must hold one {p} × {p} covariance matrix per study, shape ({k}, {p}, {p}); "
+            f"got shape {S_arr.shape}."
+        )
+    if not np.all(np.isfinite(S_arr)):
+        raise ValueError("`S` must be finite.")
+    if not np.allclose(S_arr, S_arr.transpose(0, 2, 1), rtol=1e-10, atol=0.0):
+        raise ValueError("Each within-study covariance matrix in `S` must be symmetric.")
+    try:
+        np.linalg.cholesky(S_arr)
+    except np.linalg.LinAlgError:
+        raise ValueError(
+            "Each within-study covariance matrix in `S` must be positive definite."
+        ) from None
 
-    if isinstance(S, np.ndarray) and S.ndim == 3:
-        S_list = [S[i] for i in range(k)]
-    else:
-        S_list = [np.asarray(s, dtype=np.float64) for s in S]
-
-    reml = method.upper() == "REML"
-    n_chol = p * (p + 1) // 2
-    x0 = np.zeros(n_chol)
-    idx = 0
-    for row in range(p):
-        for col in range(row + 1):
-            if row == col:
-                x0[idx] = np.log(0.1)
-            idx += 1
-
+    # Fit on a unit scale, so the optimizer's tolerances do not depend on the data's units.
+    scale = float(np.sqrt(np.median(np.diagonal(S_arr, axis1=1, axis2=2))))
+    y_s = yi_mat / scale
+    S_s = S_arr / scale**2
+    reml = method == "REML"
+    lower = np.tril_indices(p)
+    start = np.diag(np.maximum(y_s.var(axis=0, ddof=1), 0.1 * S_s.diagonal(0, 1, 2).mean(0)))
     res = minimize(
-        _mvmeta_loglik,
-        x0,
-        args=(yi_mat, S_list, p, reml),
-        method="L-BFGS-B",
-        options={"maxiter": 2000, "ftol": 1e-12, "gtol": 1e-8},
+        _mvmeta_negll,
+        np.linalg.cholesky(start)[lower],
+        args=(y_s, S_s, reml),
+        jac=True,
+        method="BFGS",
+        options={"gtol": 1e-10, "maxiter": 10_000},
     )
-
+    # BFGS often stops with a precision-loss message at the optimum; judge by the gradient.
+    _, grad = _mvmeta_negll(res.x, y_s, S_s, reml)
+    converged = bool(np.isfinite(res.fun) and np.max(np.abs(grad)) <= 1e-6)
+    if not converged:
+        warnings.warn(
+            f"The {method} optimization for mvmeta() did not converge; treat the results with "
+            "caution.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
     L = np.zeros((p, p))
-    idx = 0
-    for row in range(p):
-        for col in range(row + 1):
-            L[row, col] = np.exp(res.x[idx]) if row == col else res.x[idx]
-            idx += 1
-    T = L @ L.T
+    L[lower] = res.x
+    # The optimizer approaches a τ² of 0 only to ~1e-18; set such an outcome's row of T to 0.
+    T_s = L @ L.T
+    L[np.diag(T_s) < 1e-10] = 0.0
+    T = (L @ L.T) * scale**2
 
-    W = np.zeros((p, p))
-    Wmu = np.zeros(p)
-    for i in range(k):
-        V_i = S_list[i] + T
-        V_inv = np.linalg.inv(V_i)
-        W += V_inv
-        Wmu += V_inv @ yi_mat[i]
-
+    V_inv = np.linalg.inv(S_arr + T)
+    W = V_inv.sum(axis=0)
     cov_mu = np.linalg.inv(W)
-    mu = cov_mu @ Wmu
+    mu = cov_mu @ np.einsum("kab,kb->a", V_inv, yi_mat)
     se = np.sqrt(np.diag(cov_mu))
-
+    zval = mu / se
     z_crit = float(norm.ppf((1.0 + conf_level) / 2.0))
-    ci_low = mu - z_crit * se
-    ci_high = mu + z_crit * se
+
+    tau2 = np.diag(T).copy()
+    tau = np.sqrt(tau2)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        rho = np.where(np.outer(tau, tau) > 0.0, T / np.outer(tau, tau), np.nan)
+    np.fill_diagonal(rho, 1.0)
+
+    # Log-likelihood with metafor's constants (for REML, metafor adds ½ log|XᵀX| = ½ p log k).
+    r = yi_mat - mu
+    n_obs = k * p
+    loglik = -0.5 * float(np.linalg.slogdet(S_arr + T)[1].sum()) - 0.5 * float(
+        np.einsum("ka,kab,kb->", r, V_inv, r)
+    )
+    if reml:
+        loglik += -0.5 * (n_obs - p) * np.log(2.0 * np.pi) + 0.5 * p * np.log(k)
+        loglik -= 0.5 * float(np.linalg.slogdet(W)[1])
+    else:
+        loglik -= 0.5 * n_obs * np.log(2.0 * np.pi)
+
+    # Heterogeneity test: the fixed-effects (T = 0) fit.
+    S_inv = np.linalg.inv(S_arr)
+    mu_fe = np.linalg.solve(S_inv.sum(axis=0), np.einsum("kab,kb->a", S_inv, yi_mat))
+    r_fe = yi_mat - mu_fe
+    q = float(np.einsum("ka,kab,kb->", r_fe, S_inv, r_fe))
+    q_df = n_obs - p
+    qm = float(mu @ W @ mu)
 
     return MvmetaResult(
         estimates=mu,
         se=se,
-        ci_low=ci_low,
-        ci_high=ci_high,
+        ci_low=mu - z_crit * se,
+        ci_high=mu + z_crit * se,
+        zval=zval,
+        pval=2.0 * norm.sf(np.abs(zval)),
         T=T,
+        tau2=tau2,
+        rho=rho,
         cov_mu=cov_mu,
+        q=q,
+        q_df=q_df,
+        q_pvalue=float(chi2.sf(q, df=q_df)) if q_df > 0 else float("nan"),
+        qm=qm,
+        qm_df=p,
+        qm_pvalue=float(chi2.sf(qm, df=p)),
+        loglik=float(loglik),
         p=p,
         k=k,
-        method=method.upper(),
+        method=method,
         conf_level=conf_level,
-        converged=bool(res.success),
+        converged=converged,
     )
 
 
