@@ -165,26 +165,39 @@ sel_data <- list(
                         x = seq_len(nrow(dat.hackshaw1998)))
 )
 
+# Hard cases for the τ² estimators only (found by tests/test_properties.py). Fisher scoring
+# oscillates on the first two (REML and ML respectively); metafor needs `stepadj = 0.5` for them.
+# On the third, one sampling variance is 1e9 times smaller than the others.
+tau2_hard <- list(
+  fs_cycle_reml = data.frame(yi = c(0, 0, 0, 0, 0, 1), vi = c(1, 1, 1, 1, 1, 0.125), x = 1:6),
+  fs_cycle_ml   = data.frame(yi = c(0, 0, 0, 2, 0, 0, 0, 0), vi = c(1, 1, 1, 0.25, 1, 1, 1, 1),
+                             x = 1:8),
+  tiny_vi       = data.frame(yi = c(0.5, 0, 1), vi = c(1e-9, 1, 1), x = 1:3)
+)
+
 all_data <- c(tau2_data, sel_data)
-data_rows <- do.call(rbind, lapply(names(all_data), function(d) {
-  data.frame(dataset = d, yi = format(c(all_data[[d]]$yi), digits = 17),
-             vi = format(c(all_data[[d]]$vi), digits = 17), x = all_data[[d]]$x)
+data_rows <- do.call(rbind, lapply(names(c(all_data, tau2_hard)), function(d) {
+  dat <- c(all_data, tau2_hard)[[d]]
+  data.frame(dataset = d, yi = format(c(dat$yi), digits = 17),
+             vi = format(c(dat$vi), digits = 17), x = dat$x)
 }))
 write.csv(data_rows, "tests/fixtures/metafor_data.csv", row.names = FALSE)
 cat("Wrote", nrow(data_rows), "rows to tests/fixtures/metafor_data.csv\n")
 
 add("meta", metafor_version = as.character(packageVersion("metafor")))
 
-for (d in names(tau2_data)) {
-  dat <- tau2_data[[d]]
+for (d in names(c(tau2_data, tau2_hard))) {
+  dat <- c(tau2_data, tau2_hard)[[d]]
   ctl <- tight_for(dat)
+  if (d %in% names(tau2_hard)) ctl <- modifyList(ctl, list(stepadj = 0.5, maxiter = 10000))
   for (meth in c("DL", "REML", "ML", "PM", "EB", "SJ")) {
     res <- suppressWarnings(rma(yi, vi, data = dat, method = meth, control = ctl))
     hk <- suppressWarnings(rma(yi, vi, data = dat, method = meth, test = "knha", control = ctl))
     add(paste("tau2", d, meth, sep = "|"),
         tau2 = res$tau2, estimate = c(res$beta), se = res$se, se_hk = hk$se)
 
-    if (d != "bimodal") {  # k = 4 leaves too few degrees of freedom for a slope plus τ²
+    # k = 4 (bimodal) or 3 (tiny_vi) leaves too few degrees of freedom for a slope plus τ².
+    if (!d %in% c("bimodal", "tiny_vi")) {
       rm <- suppressWarnings(rma(yi, vi, mods = ~ x, data = dat, method = meth, control = ctl))
       add(paste("tau2_mods", d, meth, sep = "|"),
           tau2 = rm$tau2, b0 = rm$beta[1], b1 = rm$beta[2])
