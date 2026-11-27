@@ -1,0 +1,848 @@
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.4.1.json",
+  "config": {
+    "axis": {
+      "grid": false
+    },
+    "view": {
+      "continuousHeight": 300,
+      "continuousWidth": 300,
+      "strokeWidth": 0
+    }
+  },
+  "datasets": {
+    "data-0": [
+      {
+        "label": "Trial 1",
+        "row": 2.0,
+        "stat_str": "0.411 [0.134, 1.257]",
+        "weight_str": "13.1%"
+      },
+      {
+        "label": "Trial 2",
+        "row": 3.0,
+        "stat_str": "0.205 [0.086, 0.486]",
+        "weight_str": "15.8%"
+      },
+      {
+        "label": "Trial 3",
+        "row": 4.0,
+        "stat_str": "0.260 [0.073, 0.919]",
+        "weight_str": "11.7%"
+      },
+      {
+        "label": "Trial 4",
+        "row": 5.0,
+        "stat_str": "0.237 [0.179, 0.312]",
+        "weight_str": "21.8%"
+      },
+      {
+        "label": "Trial 7",
+        "row": 6.0,
+        "stat_str": "0.198 [0.078, 0.499]",
+        "weight_str": "15.1%"
+      },
+      {
+        "label": "Trial 8",
+        "row": 7.0,
+        "stat_str": "1.012 [0.895, 1.145]",
+        "weight_str": "22.6%"
+      },
+      {
+        "label": "Trial 5",
+        "row": 11.0,
+        "stat_str": "0.804 [0.516, 1.254]",
+        "weight_str": "43.1%"
+      },
+      {
+        "label": "Trial 6",
+        "row": 12.0,
+        "stat_str": "0.456 [0.387, 0.536]",
+        "weight_str": "56.9%"
+      },
+      {
+        "label": "Trial 9",
+        "row": 16.0,
+        "stat_str": "0.625 [0.393, 0.996]",
+        "weight_str": "22.4%"
+      },
+      {
+        "label": "Trial 10",
+        "row": 17.0,
+        "stat_str": "0.254 [0.149, 0.431]",
+        "weight_str": "21.3%"
+      },
+      {
+        "label": "Trial 11",
+        "row": 18.0,
+        "stat_str": "0.712 [0.573, 0.886]",
+        "weight_str": "26.1%"
+      },
+      {
+        "label": "Trial 12",
+        "row": 19.0,
+        "stat_str": "1.562 [0.374, 6.528]",
+        "weight_str": "8.8%"
+      },
+      {
+        "label": "Trial 13",
+        "row": 20.0,
+        "stat_str": "0.983 [0.582, 1.659]",
+        "weight_str": "21.4%"
+      }
+    ],
+    "data-1": [
+      {
+        "label": "Study",
+        "row": 0.0,
+        "stat_str": "Estimate [95% CI]",
+        "weight_str": "Weight†"
+      },
+      {
+        "label": "random",
+        "row": 1.0,
+        "stat_str": "",
+        "weight_str": ""
+      },
+      {
+        "label": "alternate",
+        "row": 10.0,
+        "stat_str": "",
+        "weight_str": ""
+      },
+      {
+        "label": "systematic",
+        "row": 15.0,
+        "stat_str": "",
+        "weight_str": ""
+      },
+      {
+        "label": "Subtotal  (k = 6)",
+        "row": 8.0,
+        "stat_str": "0.340 [0.183, 0.630]",
+        "weight_str": ""
+      },
+      {
+        "label": "Subtotal  (k = 2)",
+        "row": 13.0,
+        "stat_str": "0.582 [0.335, 1.011]",
+        "weight_str": ""
+      },
+      {
+        "label": "Subtotal  (k = 5)",
+        "row": 21.0,
+        "stat_str": "0.638 [0.381, 1.067]",
+        "weight_str": ""
+      },
+      {
+        "label": "Overall",
+        "row": 23.0,
+        "stat_str": "0.489 [0.344, 0.696]",
+        "weight_str": ""
+      }
+    ],
+    "data-2": [
+      {
+        "x": 1.0
+      }
+    ],
+    "data-3": [
+      {
+        "ci_high": 1.257398383,
+        "ci_low": 0.1343015708,
+        "label": "Trial 1",
+        "row": 2.0,
+        "stat_str": "0.411 [0.134, 1.257]",
+        "weight": 13.05304556,
+        "weight_str": "13.1%",
+        "yi": 0.4109386548
+      },
+      {
+        "ci_high": 0.4863522707,
+        "ci_low": 0.08629744963,
+        "label": "Trial 2",
+        "row": 3.0,
+        "stat_str": "0.205 [0.086, 0.486]",
+        "weight": 15.7672144,
+        "weight_str": "15.8%",
+        "yi": 0.2048681542
+      },
+      {
+        "ci_high": 0.9186086969,
+        "ci_low": 0.07344259069,
+        "label": "Trial 3",
+        "row": 4.0,
+        "stat_str": "0.260 [0.073, 0.919]",
+        "weight": 11.67560466,
+        "weight_str": "11.7%",
+        "yi": 0.2597402597
+      },
+      {
+        "ci_high": 0.3121407979,
+        "ci_low": 0.1792808941,
+        "label": "Trial 4",
+        "row": 5.0,
+        "stat_str": "0.237 [0.179, 0.312]",
+        "weight": 21.81062428,
+        "weight_str": "21.8%",
+        "yi": 0.2365605236
+      },
+      {
+        "ci_high": 0.4989192234,
+        "ci_low": 0.07835657668,
+        "label": "Trial 7",
+        "row": 6.0,
+        "stat_str": "0.198 [0.078, 0.499]",
+        "weight": 15.08629658,
+        "weight_str": "15.1%",
+        "yi": 0.1977210216
+      },
+      {
+        "ci_high": 1.144896889,
+        "ci_low": 0.8945719776,
+        "label": "Trial 8",
+        "row": 7.0,
+        "stat_str": "1.012 [0.895, 1.145]",
+        "weight": 22.60721451,
+        "weight_str": "22.6%",
+        "yi": 1.012024048
+      },
+      {
+        "ci_high": 1.253558058,
+        "ci_low": 0.5162931271,
+        "label": "Trial 5",
+        "row": 11.0,
+        "stat_str": "0.804 [0.516, 1.254]",
+        "weight": 43.14743535,
+        "weight_str": "43.1%",
+        "yi": 0.8044895338
+      },
+      {
+        "ci_high": 0.5362029889,
+        "ci_low": 0.3871323353,
+        "label": "Trial 6",
+        "row": 12.0,
+        "stat_str": "0.456 [0.387, 0.536]",
+        "weight": 56.85256465,
+        "weight_str": "56.9%",
+        "yi": 0.4556111448
+      },
+      {
+        "ci_high": 0.9961964069,
+        "ci_low": 0.392576266,
+        "label": "Trial 9",
+        "row": 16.0,
+        "stat_str": "0.625 [0.393, 0.996]",
+        "weight": 22.41109192,
+        "weight_str": "22.4%",
+        "yi": 0.6253663451
+      },
+      {
+        "ci_high": 0.430976474,
+        "ci_low": 0.1494209435,
+        "label": "Trial 10",
+        "row": 17.0,
+        "stat_str": "0.254 [0.149, 0.431]",
+        "weight": 21.26525684,
+        "weight_str": "21.3%",
+        "yi": 0.2537654653
+      },
+      {
+        "ci_high": 0.8860348339,
+        "ci_low": 0.572513683,
+        "label": "Trial 11",
+        "row": 18.0,
+        "stat_str": "0.712 [0.573, 0.886]",
+        "weight": 26.14986409,
+        "weight_str": "26.1%",
+        "yi": 0.7122268361
+      },
+      {
+        "ci_high": 6.528373831,
+        "ci_low": 0.3736891112,
+        "label": "Trial 12",
+        "row": 19.0,
+        "stat_str": "1.562 [0.374, 6.528]",
+        "weight": 8.801823351,
+        "weight_str": "8.8%",
+        "yi": 1.5619162
+      },
+      {
+        "ci_high": 1.659341396,
+        "ci_low": 0.5821374615,
+        "label": "Trial 13",
+        "row": 20.0,
+        "stat_str": "0.983 [0.582, 1.659]",
+        "weight": 21.37196381,
+        "weight_str": "21.4%",
+        "yi": 0.9828350769
+      }
+    ],
+    "data-4": [
+      {
+        "y": 9.0
+      },
+      {
+        "y": 14.0
+      },
+      {
+        "y": 22.0
+      }
+    ],
+    "data-5": [
+      {
+        "ci_high": 0.630051549,
+        "ci_low": 0.1831534591,
+        "est": 0.3397000451,
+        "label": "Subtotal  (k = 6)",
+        "row": 8.0,
+        "stat_str": "0.340 [0.183, 0.630]",
+        "weight_str": ""
+      },
+      {
+        "ci_high": 1.011198295,
+        "ci_low": 0.335302563,
+        "est": 0.5822863384,
+        "label": "Subtotal  (k = 2)",
+        "row": 13.0,
+        "stat_str": "0.582 [0.335, 1.011]",
+        "weight_str": ""
+      },
+      {
+        "ci_high": 1.066987647,
+        "ci_low": 0.3810327263,
+        "est": 0.6376183905,
+        "label": "Subtotal  (k = 5)",
+        "row": 21.0,
+        "stat_str": "0.638 [0.381, 1.067]",
+        "weight_str": ""
+      },
+      {
+        "ci_high": 0.6961660667,
+        "ci_low": 0.3440743061,
+        "est": 0.4894209398,
+        "label": "Overall",
+        "row": 23.0,
+        "stat_str": "0.489 [0.344, 0.696]",
+        "weight_str": ""
+      }
+    ]
+  },
+  "hconcat": [
+    {
+      "height": 528,
+      "layer": [
+        {
+          "data": {
+            "name": "data-0"
+          },
+          "encoding": {
+            "text": {
+              "field": "label",
+              "type": "nominal"
+            },
+            "x": {
+              "value": 180
+            },
+            "y": {
+              "axis": {
+                "domain": false,
+                "grid": false,
+                "labels": false,
+                "ticks": false,
+                "title": null
+              },
+              "field": "row",
+              "scale": {
+                "domain": [
+                  24.3,
+                  -0.7
+                ]
+              },
+              "type": "quantitative"
+            }
+          },
+          "mark": {
+            "align": "right",
+            "baseline": "middle",
+            "color": "#444",
+            "fontSize": 11,
+            "type": "text"
+          }
+        },
+        {
+          "data": {
+            "name": "data-1"
+          },
+          "encoding": {
+            "text": {
+              "field": "label",
+              "type": "nominal"
+            },
+            "x": {
+              "value": 194
+            },
+            "y": {
+              "axis": {
+                "domain": false,
+                "grid": false,
+                "labels": false,
+                "ticks": false,
+                "title": null
+              },
+              "field": "row",
+              "scale": {
+                "domain": [
+                  24.3,
+                  -0.7
+                ]
+              },
+              "type": "quantitative"
+            }
+          },
+          "mark": {
+            "align": "right",
+            "baseline": "middle",
+            "color": "#222",
+            "fontSize": 11,
+            "fontWeight": "bold",
+            "type": "text"
+          }
+        }
+      ],
+      "width": 200
+    },
+    {
+      "height": 528,
+      "layer": [
+        {
+          "data": {
+            "name": "data-2"
+          },
+          "encoding": {
+            "x": {
+              "field": "x",
+              "scale": {
+                "domain": [
+                  -0.4429519085,
+                  7.04476833
+                ]
+              },
+              "type": "quantitative"
+            }
+          },
+          "mark": {
+            "color": "#999",
+            "strokeDash": [
+              4,
+              3
+            ],
+            "strokeWidth": 1,
+            "type": "rule"
+          }
+        },
+        {
+          "data": {
+            "name": "data-3"
+          },
+          "encoding": {
+            "x": {
+              "axis": {
+                "labelFontSize": 10,
+                "tickCount": 5,
+                "title": "Risk Ratio",
+                "titleFontSize": 11
+              },
+              "field": "ci_low",
+              "scale": {
+                "domain": [
+                  -0.4429519085,
+                  7.04476833
+                ]
+              },
+              "type": "quantitative"
+            },
+            "x2": {
+              "field": "ci_high"
+            },
+            "y": {
+              "axis": {
+                "domain": false,
+                "grid": false,
+                "labels": false,
+                "ticks": false,
+                "title": null
+              },
+              "field": "row",
+              "scale": {
+                "domain": [
+                  24.3,
+                  -0.7
+                ]
+              },
+              "type": "quantitative"
+            }
+          },
+          "mark": {
+            "color": "#1f77b4",
+            "strokeWidth": 1.5,
+            "type": "rule"
+          }
+        },
+        {
+          "data": {
+            "name": "data-3"
+          },
+          "encoding": {
+            "size": {
+              "field": "weight",
+              "legend": null,
+              "scale": {
+                "range": [
+                  20,
+                  200
+                ]
+              },
+              "type": "quantitative"
+            },
+            "x": {
+              "axis": {
+                "labelFontSize": 10,
+                "tickCount": 5,
+                "title": "Risk Ratio",
+                "titleFontSize": 11
+              },
+              "field": "yi",
+              "scale": {
+                "domain": [
+                  -0.4429519085,
+                  7.04476833
+                ]
+              },
+              "type": "quantitative"
+            },
+            "y": {
+              "axis": {
+                "domain": false,
+                "grid": false,
+                "labels": false,
+                "ticks": false,
+                "title": null
+              },
+              "field": "row",
+              "scale": {
+                "domain": [
+                  24.3,
+                  -0.7
+                ]
+              },
+              "type": "quantitative"
+            }
+          },
+          "mark": {
+            "color": "#1f77b4",
+            "filled": true,
+            "shape": "square",
+            "type": "point"
+          }
+        },
+        {
+          "data": {
+            "name": "data-4"
+          },
+          "encoding": {
+            "y": {
+              "field": "y",
+              "scale": {
+                "domain": [
+                  24.3,
+                  -0.7
+                ]
+              },
+              "type": "quantitative"
+            }
+          },
+          "mark": {
+            "color": "#ccc",
+            "strokeWidth": 0.8,
+            "type": "rule"
+          }
+        },
+        {
+          "data": {
+            "name": "data-5"
+          },
+          "encoding": {
+            "x": {
+              "axis": {
+                "labelFontSize": 10,
+                "tickCount": 5,
+                "title": "Risk Ratio",
+                "titleFontSize": 11
+              },
+              "field": "ci_low",
+              "scale": {
+                "domain": [
+                  -0.4429519085,
+                  7.04476833
+                ]
+              },
+              "type": "quantitative"
+            },
+            "x2": {
+              "field": "ci_high"
+            },
+            "y": {
+              "axis": {
+                "domain": false,
+                "grid": false,
+                "labels": false,
+                "ticks": false,
+                "title": null
+              },
+              "field": "row",
+              "scale": {
+                "domain": [
+                  24.3,
+                  -0.7
+                ]
+              },
+              "type": "quantitative"
+            }
+          },
+          "mark": {
+            "color": "#1f77b4",
+            "strokeWidth": 2,
+            "type": "rule"
+          }
+        },
+        {
+          "data": {
+            "name": "data-5"
+          },
+          "encoding": {
+            "x": {
+              "axis": {
+                "labelFontSize": 10,
+                "tickCount": 5,
+                "title": "Risk Ratio",
+                "titleFontSize": 11
+              },
+              "field": "est",
+              "scale": {
+                "domain": [
+                  -0.4429519085,
+                  7.04476833
+                ]
+              },
+              "type": "quantitative"
+            },
+            "y": {
+              "axis": {
+                "domain": false,
+                "grid": false,
+                "labels": false,
+                "ticks": false,
+                "title": null
+              },
+              "field": "row",
+              "scale": {
+                "domain": [
+                  24.3,
+                  -0.7
+                ]
+              },
+              "type": "quantitative"
+            }
+          },
+          "mark": {
+            "color": "#1f77b4",
+            "filled": true,
+            "shape": "diamond",
+            "size": 140,
+            "type": "point"
+          }
+        }
+      ],
+      "width": 275
+    },
+    {
+      "height": 528,
+      "layer": [
+        {
+          "data": {
+            "name": "data-0"
+          },
+          "encoding": {
+            "text": {
+              "field": "stat_str",
+              "type": "nominal"
+            },
+            "x": {
+              "value": 6
+            },
+            "y": {
+              "axis": {
+                "domain": false,
+                "grid": false,
+                "labels": false,
+                "ticks": false,
+                "title": null
+              },
+              "field": "row",
+              "scale": {
+                "domain": [
+                  24.3,
+                  -0.7
+                ]
+              },
+              "type": "quantitative"
+            }
+          },
+          "mark": {
+            "align": "left",
+            "baseline": "middle",
+            "color": "#222",
+            "fontSize": 11,
+            "type": "text"
+          }
+        },
+        {
+          "data": {
+            "name": "data-1"
+          },
+          "encoding": {
+            "text": {
+              "field": "stat_str",
+              "type": "nominal"
+            },
+            "x": {
+              "value": 6
+            },
+            "y": {
+              "axis": {
+                "domain": false,
+                "grid": false,
+                "labels": false,
+                "ticks": false,
+                "title": null
+              },
+              "field": "row",
+              "scale": {
+                "domain": [
+                  24.3,
+                  -0.7
+                ]
+              },
+              "type": "quantitative"
+            }
+          },
+          "mark": {
+            "align": "left",
+            "baseline": "middle",
+            "color": "#222",
+            "fontSize": 11,
+            "fontWeight": "bold",
+            "type": "text"
+          }
+        }
+      ],
+      "width": 160
+    },
+    {
+      "height": 528,
+      "layer": [
+        {
+          "data": {
+            "name": "data-0"
+          },
+          "encoding": {
+            "text": {
+              "field": "weight_str",
+              "type": "nominal"
+            },
+            "x": {
+              "value": 61
+            },
+            "y": {
+              "axis": {
+                "domain": false,
+                "grid": false,
+                "labels": false,
+                "ticks": false,
+                "title": null
+              },
+              "field": "row",
+              "scale": {
+                "domain": [
+                  24.3,
+                  -0.7
+                ]
+              },
+              "type": "quantitative"
+            }
+          },
+          "mark": {
+            "align": "right",
+            "baseline": "middle",
+            "color": "#555",
+            "fontSize": 11,
+            "type": "text"
+          }
+        },
+        {
+          "data": {
+            "name": "data-1"
+          },
+          "encoding": {
+            "text": {
+              "field": "weight_str",
+              "type": "nominal"
+            },
+            "x": {
+              "value": 61
+            },
+            "y": {
+              "axis": {
+                "domain": false,
+                "grid": false,
+                "labels": false,
+                "ticks": false,
+                "title": null
+              },
+              "field": "row",
+              "scale": {
+                "domain": [
+                  24.3,
+                  -0.7
+                ]
+              },
+              "type": "quantitative"
+            }
+          },
+          "mark": {
+            "align": "right",
+            "baseline": "middle",
+            "color": "#555",
+            "fontSize": 11,
+            "fontWeight": "bold",
+            "type": "text"
+          }
+        }
+      ],
+      "width": 65
+    }
+  ],
+  "resolve": {
+    "scale": {
+      "y": "shared"
+    }
+  },
+  "spacing": 0,
+  "title": {
+    "anchor": "start",
+    "color": "#666",
+    "fontSize": 10,
+    "text": "Q_between(2) = 2.589, p = 0.274  (method: REML)  |  † weight within subgroup"
+  }
+}
