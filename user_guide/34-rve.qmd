@@ -42,7 +42,9 @@ There are two working models, chosen with `model`:
   correlation `rho` (default 0.8).
 - **`"HIER"` (hierarchical effects).** This suits independent samples nested in studies. The
   weights are $1 / (v_i + \tau^2 + \omega^2)$, where τ² is the variance between studies and ω²
-  the variance between effects within a study. Both are moment estimates.
+  the variance between effects within a study. Both are moment estimates. ω² needs at least one
+  study with more than one effect size; with one effect size per study, `rve()` raises an error
+  (use `meta()` instead).
 
 With few studies the plain sandwich is biased downwards. The **CR2 correction** (Tipton, 2015)
 fixes this, and is used by default (`small_sample=True`). CR2 adjusts each study's residuals
