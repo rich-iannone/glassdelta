@@ -48,7 +48,7 @@ bcg = pd.DataFrame({
 })
 
 es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg",
-                    labels=bcg["trial"])
+                    labels="trial")
 m = gd.meta(es, method="REML")
 reg = gd.metareg(es, m, {"year": bcg["year"]})
 reg
