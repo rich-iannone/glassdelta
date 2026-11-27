@@ -1,0 +1,278 @@
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.4.1.json",
+  "config": {
+    "axis": {
+      "grid": false
+    },
+    "view": {
+      "continuousHeight": 300,
+      "continuousWidth": 300,
+      "strokeWidth": 0
+    }
+  },
+  "height": 400,
+  "layer": [
+    {
+      "data": {
+        "values": [
+          {
+            "x": 0.9334799741
+          }
+        ]
+      },
+      "encoding": {
+        "x": {
+          "field": "x",
+          "type": "quantitative"
+        }
+      },
+      "mark": {
+        "color": "#aaa",
+        "strokeDash": [
+          3,
+          3
+        ],
+        "strokeWidth": 1,
+        "type": "rule"
+      }
+    },
+    {
+      "data": {
+        "values": [
+          {
+            "y": 0.08506537277
+          }
+        ]
+      },
+      "encoding": {
+        "y": {
+          "field": "y",
+          "type": "quantitative"
+        }
+      },
+      "mark": {
+        "color": "#aaa",
+        "strokeDash": [
+          3,
+          3
+        ],
+        "strokeWidth": 1,
+        "type": "rule"
+      }
+    },
+    {
+      "data": {
+        "values": [
+          {
+            "heterogeneity": 0.04781834055,
+            "influence": 0.001537500918,
+            "label": "Trial 1"
+          },
+          {
+            "heterogeneity": 1.493411408,
+            "influence": 0.1121070734,
+            "label": "Trial 2"
+          },
+          {
+            "heterogeneity": 0.5508753367,
+            "influence": 0.0243490469,
+            "label": "Trial 3"
+          },
+          {
+            "heterogeneity": 1.586050073,
+            "influence": 0.2377736417,
+            "label": "Trial 4"
+          },
+          {
+            "heterogeneity": 0.6777110311,
+            "influence": 0.066985835,
+            "label": "Trial 5"
+          },
+          {
+            "heterogeneity": 0.016005556,
+            "influence": 0.0003332721802,
+            "label": "Trial 6"
+          },
+          {
+            "heterogeneity": 1.531903063,
+            "influence": 0.1079094854,
+            "label": "Trial 7"
+          },
+          {
+            "heterogeneity": 1.66384595,
+            "influence": 0.1989646719,
+            "label": "Trial 8"
+          },
+          {
+            "heterogeneity": 0.1625233292,
+            "influence": 0.01838162178,
+            "label": "Trial 9"
+          },
+          {
+            "heterogeneity": 1.116847763,
+            "influence": 0.1113896159,
+            "label": "Trial 10"
+          },
+          {
+            "heterogeneity": 0.4322210972,
+            "influence": 0.04897064067,
+            "label": "Trial 11"
+          },
+          {
+            "heterogeneity": 1.592238545,
+            "influence": 0.06183456396,
+            "label": "Trial 12"
+          },
+          {
+            "heterogeneity": 1.263788172,
+            "influence": 0.1153128762,
+            "label": "Trial 13"
+          }
+        ]
+      },
+      "encoding": {
+        "tooltip": [
+          {
+            "field": "label",
+            "title": "Study",
+            "type": "nominal"
+          },
+          {
+            "field": "heterogeneity",
+            "format": ".4f",
+            "title": "Squared Pearson residual",
+            "type": "quantitative"
+          },
+          {
+            "field": "influence",
+            "format": ".4f",
+            "title": "Influence on overall result",
+            "type": "quantitative"
+          }
+        ],
+        "x": {
+          "field": "heterogeneity",
+          "scale": {
+            "zero": true
+          },
+          "title": "Squared Pearson residual",
+          "type": "quantitative"
+        },
+        "y": {
+          "field": "influence",
+          "scale": {
+            "zero": true
+          },
+          "title": "Influence on overall result",
+          "type": "quantitative"
+        }
+      },
+      "mark": {
+        "color": "#1e6091",
+        "filled": true,
+        "size": 70,
+        "type": "point"
+      }
+    },
+    {
+      "data": {
+        "values": [
+          {
+            "heterogeneity": 0.04781834055,
+            "influence": 0.001537500918,
+            "label": "Trial 1"
+          },
+          {
+            "heterogeneity": 1.493411408,
+            "influence": 0.1121070734,
+            "label": "Trial 2"
+          },
+          {
+            "heterogeneity": 0.5508753367,
+            "influence": 0.0243490469,
+            "label": "Trial 3"
+          },
+          {
+            "heterogeneity": 1.586050073,
+            "influence": 0.2377736417,
+            "label": "Trial 4"
+          },
+          {
+            "heterogeneity": 0.6777110311,
+            "influence": 0.066985835,
+            "label": "Trial 5"
+          },
+          {
+            "heterogeneity": 0.016005556,
+            "influence": 0.0003332721802,
+            "label": "Trial 6"
+          },
+          {
+            "heterogeneity": 1.531903063,
+            "influence": 0.1079094854,
+            "label": "Trial 7"
+          },
+          {
+            "heterogeneity": 1.66384595,
+            "influence": 0.1989646719,
+            "label": "Trial 8"
+          },
+          {
+            "heterogeneity": 0.1625233292,
+            "influence": 0.01838162178,
+            "label": "Trial 9"
+          },
+          {
+            "heterogeneity": 1.116847763,
+            "influence": 0.1113896159,
+            "label": "Trial 10"
+          },
+          {
+            "heterogeneity": 0.4322210972,
+            "influence": 0.04897064067,
+            "label": "Trial 11"
+          },
+          {
+            "heterogeneity": 1.592238545,
+            "influence": 0.06183456396,
+            "label": "Trial 12"
+          },
+          {
+            "heterogeneity": 1.263788172,
+            "influence": 0.1153128762,
+            "label": "Trial 13"
+          }
+        ]
+      },
+      "encoding": {
+        "text": {
+          "field": "label",
+          "type": "nominal"
+        },
+        "x": {
+          "field": "heterogeneity",
+          "type": "quantitative"
+        },
+        "y": {
+          "field": "influence",
+          "type": "quantitative"
+        }
+      },
+      "mark": {
+        "align": "left",
+        "color": "#444",
+        "dx": 6,
+        "dy": -4,
+        "fontSize": 10,
+        "type": "text"
+      }
+    }
+  ],
+  "title": {
+    "anchor": "start",
+    "color": "#666",
+    "fontSize": 10,
+    "text": "Baujat plot: REML, k=13  |  Dashed lines at column means"
+  },
+  "width": 500
+}
