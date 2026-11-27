@@ -1,0 +1,854 @@
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.4.1.json",
+  "config": {
+    "axis": {
+      "grid": false
+    },
+    "view": {
+      "continuousHeight": 300,
+      "continuousWidth": 300,
+      "strokeWidth": 0
+    }
+  },
+  "hconcat": [
+    {
+      "layer": [
+        {
+          "data": {
+            "values": [
+              {
+                "x": 0.4894209398
+              }
+            ]
+          },
+          "encoding": {
+            "x": {
+              "field": "x",
+              "type": "quantitative"
+            }
+          },
+          "mark": {
+            "color": "orange",
+            "strokeDash": [
+              4,
+              3
+            ],
+            "strokeWidth": 1.5,
+            "type": "rule"
+          }
+        },
+        {
+          "data": {
+            "values": [
+              {
+                "ci_high": 1.257398383,
+                "ci_low": 0.1343015708,
+                "est": 0.4109386548,
+                "i2": 0.0,
+                "k_step": 1,
+                "label": "Trial 1",
+                "step": 0,
+                "tau2": 0.0,
+                "valid": true
+              },
+              {
+                "ci_high": 0.5267664395,
+                "ci_low": 0.1341215411,
+                "est": 0.2658020441,
+                "i2": 0.0,
+                "k_step": 2,
+                "label": "Trial 2",
+                "step": 1,
+                "tau2": 0.0,
+                "valid": true
+              },
+              {
+                "ci_high": 0.4825114655,
+                "ci_low": 0.144899091,
+                "est": 0.2644153414,
+                "i2": 0.0,
+                "k_step": 3,
+                "label": "Trial 3",
+                "step": 2,
+                "tau2": 0.0,
+                "valid": true
+              },
+              {
+                "ci_high": 0.3102876739,
+                "ci_low": 0.1875268518,
+                "est": 0.2412203778,
+                "i2": 0.0,
+                "k_step": 4,
+                "label": "Trial 4",
+                "step": 3,
+                "tau2": 0.0,
+                "valid": true
+              },
+              {
+                "ci_high": 0.6259263932,
+                "ci_low": 0.192309674,
+                "est": 0.3469462504,
+                "i2": 76.5,
+                "k_step": 5,
+                "label": "Trial 5",
+                "step": 4,
+                "tau2": 0.2984,
+                "valid": true
+              },
+              {
+                "ci_high": 0.5922288547,
+                "ci_low": 0.2342015905,
+                "est": 0.3724257506,
+                "i2": 84.2,
+                "k_step": 6,
+                "label": "Trial 6",
+                "step": 5,
+                "tau2": 0.2237,
+                "valid": true
+              },
+              {
+                "ci_high": 0.5367551205,
+                "ci_low": 0.2245995237,
+                "est": 0.3472102309,
+                "i2": 82.2,
+                "k_step": 7,
+                "label": "Trial 7",
+                "step": 6,
+                "tau2": 0.2214,
+                "valid": true
+              },
+              {
+                "ci_high": 0.6563889916,
+                "ci_low": 0.2523277539,
+                "est": 0.4069707114,
+                "i2": 93.9,
+                "k_step": 8,
+                "label": "Trial 8",
+                "step": 7,
+                "tau2": 0.3598,
+                "valid": true
+              },
+              {
+                "ci_high": 0.6617361756,
+                "ci_low": 0.2827647385,
+                "est": 0.4325686727,
+                "i2": 92.8,
+                "k_step": 9,
+                "label": "Trial 9",
+                "step": 8,
+                "tau2": 0.3177,
+                "valid": true
+              },
+              {
+                "ci_high": 0.6088674344,
+                "ci_low": 0.2746988955,
+                "est": 0.4089684728,
+                "i2": 92.2,
+                "k_step": 10,
+                "label": "Trial 10",
+                "step": 9,
+                "tau2": 0.3105,
+                "valid": true
+              },
+              {
+                "ci_high": 0.6306219286,
+                "ci_low": 0.3023339827,
+                "est": 0.4366445227,
+                "i2": 92.8,
+                "k_step": 11,
+                "label": "Trial 11",
+                "step": 10,
+                "tau2": 0.2962,
+                "valid": true
+              },
+              {
+                "ci_high": 0.6610721109,
+                "ci_low": 0.3194418521,
+                "est": 0.4595368315,
+                "i2": 92.3,
+                "k_step": 12,
+                "label": "Trial 12",
+                "step": 11,
+                "tau2": 0.3037,
+                "valid": true
+              },
+              {
+                "ci_high": 0.6961660667,
+                "ci_low": 0.3440743061,
+                "est": 0.4894209398,
+                "i2": 92.2,
+                "k_step": 13,
+                "label": "Trial 13",
+                "step": 12,
+                "tau2": 0.3132,
+                "valid": true
+              }
+            ]
+          },
+          "encoding": {
+            "x": {
+              "field": "ci_low",
+              "scale": {
+                "zero": false
+              },
+              "title": "Risk Ratio",
+              "type": "quantitative"
+            },
+            "x2": {
+              "field": "ci_high"
+            },
+            "y": {
+              "axis": {
+                "labelLimit": 240
+              },
+              "field": "label",
+              "sort": [
+                "Trial 1",
+                "Trial 2",
+                "Trial 3",
+                "Trial 4",
+                "Trial 5",
+                "Trial 6",
+                "Trial 7",
+                "Trial 8",
+                "Trial 9",
+                "Trial 10",
+                "Trial 11",
+                "Trial 12",
+                "Trial 13"
+              ],
+              "title": null,
+              "type": "nominal"
+            }
+          },
+          "mark": {
+            "color": "#555",
+            "strokeWidth": 1.5,
+            "type": "rule"
+          },
+          "transform": [
+            {
+              "filter": "datum.valid === true"
+            }
+          ]
+        },
+        {
+          "data": {
+            "values": [
+              {
+                "ci_high": 1.257398383,
+                "ci_low": 0.1343015708,
+                "est": 0.4109386548,
+                "i2": 0.0,
+                "k_step": 1,
+                "label": "Trial 1",
+                "step": 0,
+                "tau2": 0.0,
+                "valid": true
+              },
+              {
+                "ci_high": 0.5267664395,
+                "ci_low": 0.1341215411,
+                "est": 0.2658020441,
+                "i2": 0.0,
+                "k_step": 2,
+                "label": "Trial 2",
+                "step": 1,
+                "tau2": 0.0,
+                "valid": true
+              },
+              {
+                "ci_high": 0.4825114655,
+                "ci_low": 0.144899091,
+                "est": 0.2644153414,
+                "i2": 0.0,
+                "k_step": 3,
+                "label": "Trial 3",
+                "step": 2,
+                "tau2": 0.0,
+                "valid": true
+              },
+              {
+                "ci_high": 0.3102876739,
+                "ci_low": 0.1875268518,
+                "est": 0.2412203778,
+                "i2": 0.0,
+                "k_step": 4,
+                "label": "Trial 4",
+                "step": 3,
+                "tau2": 0.0,
+                "valid": true
+              },
+              {
+                "ci_high": 0.6259263932,
+                "ci_low": 0.192309674,
+                "est": 0.3469462504,
+                "i2": 76.5,
+                "k_step": 5,
+                "label": "Trial 5",
+                "step": 4,
+                "tau2": 0.2984,
+                "valid": true
+              },
+              {
+                "ci_high": 0.5922288547,
+                "ci_low": 0.2342015905,
+                "est": 0.3724257506,
+                "i2": 84.2,
+                "k_step": 6,
+                "label": "Trial 6",
+                "step": 5,
+                "tau2": 0.2237,
+                "valid": true
+              },
+              {
+                "ci_high": 0.5367551205,
+                "ci_low": 0.2245995237,
+                "est": 0.3472102309,
+                "i2": 82.2,
+                "k_step": 7,
+                "label": "Trial 7",
+                "step": 6,
+                "tau2": 0.2214,
+                "valid": true
+              },
+              {
+                "ci_high": 0.6563889916,
+                "ci_low": 0.2523277539,
+                "est": 0.4069707114,
+                "i2": 93.9,
+                "k_step": 8,
+                "label": "Trial 8",
+                "step": 7,
+                "tau2": 0.3598,
+                "valid": true
+              },
+              {
+                "ci_high": 0.6617361756,
+                "ci_low": 0.2827647385,
+                "est": 0.4325686727,
+                "i2": 92.8,
+                "k_step": 9,
+                "label": "Trial 9",
+                "step": 8,
+                "tau2": 0.3177,
+                "valid": true
+              },
+              {
+                "ci_high": 0.6088674344,
+                "ci_low": 0.2746988955,
+                "est": 0.4089684728,
+                "i2": 92.2,
+                "k_step": 10,
+                "label": "Trial 10",
+                "step": 9,
+                "tau2": 0.3105,
+                "valid": true
+              },
+              {
+                "ci_high": 0.6306219286,
+                "ci_low": 0.3023339827,
+                "est": 0.4366445227,
+                "i2": 92.8,
+                "k_step": 11,
+                "label": "Trial 11",
+                "step": 10,
+                "tau2": 0.2962,
+                "valid": true
+              },
+              {
+                "ci_high": 0.6610721109,
+                "ci_low": 0.3194418521,
+                "est": 0.4595368315,
+                "i2": 92.3,
+                "k_step": 12,
+                "label": "Trial 12",
+                "step": 11,
+                "tau2": 0.3037,
+                "valid": true
+              },
+              {
+                "ci_high": 0.6961660667,
+                "ci_low": 0.3440743061,
+                "est": 0.4894209398,
+                "i2": 92.2,
+                "k_step": 13,
+                "label": "Trial 13",
+                "step": 12,
+                "tau2": 0.3132,
+                "valid": true
+              }
+            ]
+          },
+          "encoding": {
+            "tooltip": [
+              {
+                "field": "label",
+                "title": "Study added",
+                "type": "nominal"
+              },
+              {
+                "field": "k_step",
+                "title": "k",
+                "type": "quantitative"
+              },
+              {
+                "field": "est",
+                "format": ".4f",
+                "title": "Risk Ratio",
+                "type": "quantitative"
+              },
+              {
+                "field": "ci_low",
+                "format": ".4f",
+                "title": "CI low (95%)",
+                "type": "quantitative"
+              },
+              {
+                "field": "ci_high",
+                "format": ".4f",
+                "title": "CI high (95%)",
+                "type": "quantitative"
+              },
+              {
+                "field": "tau2",
+                "format": ".4f",
+                "title": "τ²",
+                "type": "quantitative"
+              },
+              {
+                "field": "i2",
+                "format": ".1f",
+                "title": "I²",
+                "type": "quantitative"
+              }
+            ],
+            "x": {
+              "field": "est",
+              "type": "quantitative"
+            },
+            "y": {
+              "field": "label",
+              "sort": [
+                "Trial 1",
+                "Trial 2",
+                "Trial 3",
+                "Trial 4",
+                "Trial 5",
+                "Trial 6",
+                "Trial 7",
+                "Trial 8",
+                "Trial 9",
+                "Trial 10",
+                "Trial 11",
+                "Trial 12",
+                "Trial 13"
+              ],
+              "type": "nominal"
+            }
+          },
+          "mark": {
+            "color": "#1e6091",
+            "filled": true,
+            "shape": "diamond",
+            "size": 60,
+            "type": "point"
+          },
+          "transform": [
+            {
+              "filter": "datum.valid === true"
+            }
+          ]
+        }
+      ],
+      "width": 650
+    },
+    {
+      "data": {
+        "values": [
+          {
+            "ci_high": 1.257398383,
+            "ci_low": 0.1343015708,
+            "est": 0.4109386548,
+            "i2": 0.0,
+            "k_step": 1,
+            "label": "Trial 1",
+            "step": 0,
+            "tau2": 0.0,
+            "valid": true
+          },
+          {
+            "ci_high": 0.5267664395,
+            "ci_low": 0.1341215411,
+            "est": 0.2658020441,
+            "i2": 0.0,
+            "k_step": 2,
+            "label": "Trial 2",
+            "step": 1,
+            "tau2": 0.0,
+            "valid": true
+          },
+          {
+            "ci_high": 0.4825114655,
+            "ci_low": 0.144899091,
+            "est": 0.2644153414,
+            "i2": 0.0,
+            "k_step": 3,
+            "label": "Trial 3",
+            "step": 2,
+            "tau2": 0.0,
+            "valid": true
+          },
+          {
+            "ci_high": 0.3102876739,
+            "ci_low": 0.1875268518,
+            "est": 0.2412203778,
+            "i2": 0.0,
+            "k_step": 4,
+            "label": "Trial 4",
+            "step": 3,
+            "tau2": 0.0,
+            "valid": true
+          },
+          {
+            "ci_high": 0.6259263932,
+            "ci_low": 0.192309674,
+            "est": 0.3469462504,
+            "i2": 76.5,
+            "k_step": 5,
+            "label": "Trial 5",
+            "step": 4,
+            "tau2": 0.2984,
+            "valid": true
+          },
+          {
+            "ci_high": 0.5922288547,
+            "ci_low": 0.2342015905,
+            "est": 0.3724257506,
+            "i2": 84.2,
+            "k_step": 6,
+            "label": "Trial 6",
+            "step": 5,
+            "tau2": 0.2237,
+            "valid": true
+          },
+          {
+            "ci_high": 0.5367551205,
+            "ci_low": 0.2245995237,
+            "est": 0.3472102309,
+            "i2": 82.2,
+            "k_step": 7,
+            "label": "Trial 7",
+            "step": 6,
+            "tau2": 0.2214,
+            "valid": true
+          },
+          {
+            "ci_high": 0.6563889916,
+            "ci_low": 0.2523277539,
+            "est": 0.4069707114,
+            "i2": 93.9,
+            "k_step": 8,
+            "label": "Trial 8",
+            "step": 7,
+            "tau2": 0.3598,
+            "valid": true
+          },
+          {
+            "ci_high": 0.6617361756,
+            "ci_low": 0.2827647385,
+            "est": 0.4325686727,
+            "i2": 92.8,
+            "k_step": 9,
+            "label": "Trial 9",
+            "step": 8,
+            "tau2": 0.3177,
+            "valid": true
+          },
+          {
+            "ci_high": 0.6088674344,
+            "ci_low": 0.2746988955,
+            "est": 0.4089684728,
+            "i2": 92.2,
+            "k_step": 10,
+            "label": "Trial 10",
+            "step": 9,
+            "tau2": 0.3105,
+            "valid": true
+          },
+          {
+            "ci_high": 0.6306219286,
+            "ci_low": 0.3023339827,
+            "est": 0.4366445227,
+            "i2": 92.8,
+            "k_step": 11,
+            "label": "Trial 11",
+            "step": 10,
+            "tau2": 0.2962,
+            "valid": true
+          },
+          {
+            "ci_high": 0.6610721109,
+            "ci_low": 0.3194418521,
+            "est": 0.4595368315,
+            "i2": 92.3,
+            "k_step": 12,
+            "label": "Trial 12",
+            "step": 11,
+            "tau2": 0.3037,
+            "valid": true
+          },
+          {
+            "ci_high": 0.6961660667,
+            "ci_low": 0.3440743061,
+            "est": 0.4894209398,
+            "i2": 92.2,
+            "k_step": 13,
+            "label": "Trial 13",
+            "step": 12,
+            "tau2": 0.3132,
+            "valid": true
+          }
+        ]
+      },
+      "encoding": {
+        "x": {
+          "field": "tau2",
+          "title": "τ²",
+          "type": "quantitative"
+        },
+        "y": {
+          "axis": null,
+          "field": "label",
+          "sort": [
+            "Trial 1",
+            "Trial 2",
+            "Trial 3",
+            "Trial 4",
+            "Trial 5",
+            "Trial 6",
+            "Trial 7",
+            "Trial 8",
+            "Trial 9",
+            "Trial 10",
+            "Trial 11",
+            "Trial 12",
+            "Trial 13"
+          ],
+          "title": null,
+          "type": "nominal"
+        }
+      },
+      "mark": {
+        "color": "#b0c4d8",
+        "size": 10,
+        "type": "bar"
+      },
+      "transform": [
+        {
+          "filter": "datum.valid === true"
+        }
+      ],
+      "width": 80
+    },
+    {
+      "data": {
+        "values": [
+          {
+            "ci_high": 1.257398383,
+            "ci_low": 0.1343015708,
+            "est": 0.4109386548,
+            "i2": 0.0,
+            "k_step": 1,
+            "label": "Trial 1",
+            "step": 0,
+            "tau2": 0.0,
+            "valid": true
+          },
+          {
+            "ci_high": 0.5267664395,
+            "ci_low": 0.1341215411,
+            "est": 0.2658020441,
+            "i2": 0.0,
+            "k_step": 2,
+            "label": "Trial 2",
+            "step": 1,
+            "tau2": 0.0,
+            "valid": true
+          },
+          {
+            "ci_high": 0.4825114655,
+            "ci_low": 0.144899091,
+            "est": 0.2644153414,
+            "i2": 0.0,
+            "k_step": 3,
+            "label": "Trial 3",
+            "step": 2,
+            "tau2": 0.0,
+            "valid": true
+          },
+          {
+            "ci_high": 0.3102876739,
+            "ci_low": 0.1875268518,
+            "est": 0.2412203778,
+            "i2": 0.0,
+            "k_step": 4,
+            "label": "Trial 4",
+            "step": 3,
+            "tau2": 0.0,
+            "valid": true
+          },
+          {
+            "ci_high": 0.6259263932,
+            "ci_low": 0.192309674,
+            "est": 0.3469462504,
+            "i2": 76.5,
+            "k_step": 5,
+            "label": "Trial 5",
+            "step": 4,
+            "tau2": 0.2984,
+            "valid": true
+          },
+          {
+            "ci_high": 0.5922288547,
+            "ci_low": 0.2342015905,
+            "est": 0.3724257506,
+            "i2": 84.2,
+            "k_step": 6,
+            "label": "Trial 6",
+            "step": 5,
+            "tau2": 0.2237,
+            "valid": true
+          },
+          {
+            "ci_high": 0.5367551205,
+            "ci_low": 0.2245995237,
+            "est": 0.3472102309,
+            "i2": 82.2,
+            "k_step": 7,
+            "label": "Trial 7",
+            "step": 6,
+            "tau2": 0.2214,
+            "valid": true
+          },
+          {
+            "ci_high": 0.6563889916,
+            "ci_low": 0.2523277539,
+            "est": 0.4069707114,
+            "i2": 93.9,
+            "k_step": 8,
+            "label": "Trial 8",
+            "step": 7,
+            "tau2": 0.3598,
+            "valid": true
+          },
+          {
+            "ci_high": 0.6617361756,
+            "ci_low": 0.2827647385,
+            "est": 0.4325686727,
+            "i2": 92.8,
+            "k_step": 9,
+            "label": "Trial 9",
+            "step": 8,
+            "tau2": 0.3177,
+            "valid": true
+          },
+          {
+            "ci_high": 0.6088674344,
+            "ci_low": 0.2746988955,
+            "est": 0.4089684728,
+            "i2": 92.2,
+            "k_step": 10,
+            "label": "Trial 10",
+            "step": 9,
+            "tau2": 0.3105,
+            "valid": true
+          },
+          {
+            "ci_high": 0.6306219286,
+            "ci_low": 0.3023339827,
+            "est": 0.4366445227,
+            "i2": 92.8,
+            "k_step": 11,
+            "label": "Trial 11",
+            "step": 10,
+            "tau2": 0.2962,
+            "valid": true
+          },
+          {
+            "ci_high": 0.6610721109,
+            "ci_low": 0.3194418521,
+            "est": 0.4595368315,
+            "i2": 92.3,
+            "k_step": 12,
+            "label": "Trial 12",
+            "step": 11,
+            "tau2": 0.3037,
+            "valid": true
+          },
+          {
+            "ci_high": 0.6961660667,
+            "ci_low": 0.3440743061,
+            "est": 0.4894209398,
+            "i2": 92.2,
+            "k_step": 13,
+            "label": "Trial 13",
+            "step": 12,
+            "tau2": 0.3132,
+            "valid": true
+          }
+        ]
+      },
+      "encoding": {
+        "x": {
+          "field": "i2",
+          "title": "I² (%)",
+          "type": "quantitative"
+        },
+        "y": {
+          "axis": null,
+          "field": "label",
+          "sort": [
+            "Trial 1",
+            "Trial 2",
+            "Trial 3",
+            "Trial 4",
+            "Trial 5",
+            "Trial 6",
+            "Trial 7",
+            "Trial 8",
+            "Trial 9",
+            "Trial 10",
+            "Trial 11",
+            "Trial 12",
+            "Trial 13"
+          ],
+          "title": null,
+          "type": "nominal"
+        }
+      },
+      "mark": {
+        "color": "#aed6a0",
+        "size": 10,
+        "type": "bar"
+      },
+      "transform": [
+        {
+          "filter": "datum.valid === true"
+        }
+      ],
+      "width": 80
+    }
+  ],
+  "resolve": {
+    "scale": {
+      "y": "shared"
+    }
+  },
+  "title": {
+    "anchor": "start",
+    "color": "#666",
+    "fontSize": 10,
+    "text": "Cumulative meta-analysis: REML, 95% CI  |  Orange line = full-data estimate (0.489)"
+  }
+}
