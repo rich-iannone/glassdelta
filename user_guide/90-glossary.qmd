@@ -248,7 +248,8 @@ Allows study true effects to vary around a moderator-predicted mean.
 **Q_model**
 Omnibus Wald test for the non-intercept coefficients in a meta-regression. Follows χ²(p − 1) under
 the null that all moderator coefficients are zero. Under the Hartung-Knapp adjustment, it is an
-F-statistic on (p − 1, k − p) degrees of freedom.
+F-statistic on (p − 1, k − p) degrees of freedom. For a model without moderators it tests the
+intercept on 1 degree of freedom, as metafor does.
 
 **Q_residual**
 Residual heterogeneity Q after accounting for moderators in a meta-regression, with fixed-effects
@@ -257,7 +258,8 @@ weights. Follows χ²(k − p) under the null of no remaining heterogeneity.
 **R² (pseudo)**
 The proportion of between-study variance (τ²) explained by moderators in a meta-regression:
 max(0, (τ²_null − τ²_model) / τ²_null), with both τ² from the same estimator. R² = 0 when the model
-does not reduce τ². For fixed effects, it is the adjusted R² of the weighted regression.
+does not reduce τ². For fixed effects, it is the adjusted R² of the weighted regression. It is
+undefined (`nan`) for a model without moderators.
 
 **Power analysis**
 The probability that the pooled test rejects μ = 0 when the true effect is μ, for k studies with
