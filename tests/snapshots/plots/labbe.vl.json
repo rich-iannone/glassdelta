@@ -1,0 +1,271 @@
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.4.1.json",
+  "config": {
+    "axis": {
+      "grid": false
+    },
+    "view": {
+      "continuousHeight": 300,
+      "continuousWidth": 300,
+      "strokeWidth": 0
+    }
+  },
+  "datasets": {
+    "data-0": [
+      {
+        "x": 0.0,
+        "y": 0.0
+      },
+      {
+        "x": 0.2691936595,
+        "y": 0.2691936595
+      }
+    ],
+    "data-1": [
+      {
+        "label": "Trial 1",
+        "n_total": 262.0,
+        "x": 0.07913669065,
+        "y": 0.0325203252
+      },
+      {
+        "label": "Trial 2",
+        "n_total": 609.0,
+        "x": 0.09570957096,
+        "y": 0.01960784314
+      },
+      {
+        "label": "Trial 3",
+        "n_total": 451.0,
+        "x": 0.05,
+        "y": 0.01298701299
+      },
+      {
+        "label": "Trial 4",
+        "n_total": 26465.0,
+        "x": 0.01927411207,
+        "y": 0.004559494043
+      },
+      {
+        "label": "Trial 5",
+        "n_total": 10877.0,
+        "x": 0.008092286501,
+        "y": 0.006510159795
+      },
+      {
+        "label": "Trial 6",
+        "n_total": 2992.0,
+        "x": 0.2563749139,
+        "y": 0.116807268
+      },
+      {
+        "label": "Trial 7",
+        "n_total": 3174.0,
+        "x": 0.01589825119,
+        "y": 0.003143418468
+      },
+      {
+        "label": "Trial 8",
+        "n_total": 176782.0,
+        "x": 0.005645371135,
+        "y": 0.005713251349
+      },
+      {
+        "label": "Trial 9",
+        "n_total": 14776.0,
+        "x": 0.006183866978,
+        "y": 0.003867182291
+      },
+      {
+        "label": "Trial 10",
+        "n_total": 3381.0,
+        "x": 0.03903903904,
+        "y": 0.009906759907
+      },
+      {
+        "label": "Trial 11",
+        "n_total": 77972.0,
+        "x": 0.00515765601,
+        "y": 0.003673421021
+      },
+      {
+        "label": "Trial 12",
+        "n_total": 4839.0,
+        "x": 0.001281503631,
+        "y": 0.002001601281
+      },
+      {
+        "label": "Trial 13",
+        "n_total": 34767.0,
+        "x": 0.001624285874,
+        "y": 0.001596405132
+      }
+    ]
+  },
+  "height": 400,
+  "layer": [
+    {
+      "data": {
+        "name": "data-0"
+      },
+      "encoding": {
+        "x": {
+          "axis": {
+            "labelFontSize": 10,
+            "title": "Event Rate (Group 2)",
+            "titleFontSize": 11
+          },
+          "field": "x",
+          "scale": {
+            "domain": [
+              0.0,
+              0.2691936595
+            ],
+            "zero": true
+          },
+          "type": "quantitative"
+        },
+        "y": {
+          "axis": {
+            "labelFontSize": 10,
+            "title": "Event Rate (Group 1)",
+            "titleFontSize": 11
+          },
+          "field": "y",
+          "scale": {
+            "domain": [
+              0.0,
+              0.2691936595
+            ],
+            "zero": true
+          },
+          "type": "quantitative"
+        }
+      },
+      "mark": {
+        "color": "#ccc",
+        "strokeWidth": 1.5,
+        "type": "line"
+      }
+    },
+    {
+      "data": {
+        "name": "data-1"
+      },
+      "encoding": {
+        "size": {
+          "field": "n_total",
+          "legend": null,
+          "scale": {
+            "range": [
+              30,
+              300
+            ]
+          },
+          "type": "quantitative"
+        },
+        "tooltip": [
+          {
+            "field": "label",
+            "title": "Study",
+            "type": "nominal"
+          },
+          {
+            "field": "x",
+            "format": ".4f",
+            "title": "Rate Group 2",
+            "type": "quantitative"
+          },
+          {
+            "field": "y",
+            "format": ".4f",
+            "title": "Rate Group 1",
+            "type": "quantitative"
+          },
+          {
+            "field": "n_total",
+            "format": ".0f",
+            "title": "Total n",
+            "type": "quantitative"
+          }
+        ],
+        "x": {
+          "field": "x",
+          "scale": {
+            "domain": [
+              0.0,
+              0.2691936595
+            ],
+            "zero": true
+          },
+          "type": "quantitative"
+        },
+        "y": {
+          "field": "y",
+          "scale": {
+            "domain": [
+              0.0,
+              0.2691936595
+            ],
+            "zero": true
+          },
+          "type": "quantitative"
+        }
+      },
+      "mark": {
+        "color": "#1f77b4",
+        "filled": true,
+        "opacity": 0.75,
+        "type": "point"
+      }
+    },
+    {
+      "data": {
+        "name": "data-1"
+      },
+      "encoding": {
+        "text": {
+          "field": "label",
+          "type": "nominal"
+        },
+        "x": {
+          "field": "x",
+          "scale": {
+            "domain": [
+              0.0,
+              0.2691936595
+            ],
+            "zero": true
+          },
+          "type": "quantitative"
+        },
+        "y": {
+          "field": "y",
+          "scale": {
+            "domain": [
+              0.0,
+              0.2691936595
+            ],
+            "zero": true
+          },
+          "type": "quantitative"
+        }
+      },
+      "mark": {
+        "align": "left",
+        "color": "#444",
+        "dx": 6,
+        "dy": -4,
+        "fontSize": 10,
+        "type": "text"
+      }
+    }
+  ],
+  "title": {
+    "anchor": "start",
+    "color": "#666",
+    "fontSize": 10,
+    "text": "L'Abbé plot (RR);  k=13;  point area ∝ total n;  diagonal = null (no group difference)"
+  },
+  "width": 400
+}
