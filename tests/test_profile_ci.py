@@ -141,7 +141,7 @@ class TestValidation:
     @pytest.mark.parametrize(
         ("yi", "vi", "match"),
         [
-            (np.nan, 0.1, "finite effect sizes"),
+            (np.nan, 0.1, "without its NaN studies"),
             (0.1, np.inf, "finite effect sizes"),
             (0.1, 0.0, "positive sampling variances"),
         ],
