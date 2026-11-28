@@ -13,7 +13,8 @@ import pytest
 from scipy.stats import chi2, norm
 from scipy.stats import t as t_dist
 
-from glassdelta import _models
+import glassdelta as gd
+from glassdelta import _models, _render_gt
 from glassdelta._effect_sizes import EffectSizeResult
 from glassdelta._models import _pool, _tau2, _tau2_mixed, meta
 
@@ -538,6 +539,85 @@ class TestMetaResult:
 
         assert (m90.ci_high - m90.ci_low) < (m95.ci_high - m95.ci_low)
 
+    def test_keeps_its_effect_sizes(self) -> None:
+        es = _make_es()
+        m = meta(es)
+
+        assert m.es is es
+        assert m._keep is None
+
+
+# ── Functions that take a fitted result ───────────────────────────────────────
+
+_GROUPS = ["a", "a", "b", "b", "b"]
+_RESULT_FUNCTIONS: dict[str, tuple[Any, dict[str, Any]]] = {
+    "loo": (gd.loo, {}),
+    "subgroup": (gd.subgroup, {"groups": _GROUPS}),
+    "metareg": (gd.metareg, {"moderators": {"x": np.arange(5.0)}}),
+    "cumulative": (gd.cumulative, {}),
+    "trimfill": (gd.trimfill, {}),
+    "baujat": (gd.baujat, {}),
+    "influence": (gd.influence, {}),
+    "gosh": (gd.gosh, {}),
+    "selection_model": (gd.selection_model, {}),
+    "puniform": (gd.puniform, {}),
+    "equiv_test": (gd.equiv_test, {"lower": -1.0, "upper": 1.0}),
+    "profile_ci": (gd.profile_ci, {}),
+}
+
+
+@pytest.mark.parametrize("name", list(_RESULT_FUNCTIONS))
+def test_result_functions_reject_es(name: str) -> None:
+    func, kwargs = _RESULT_FUNCTIONS[name]
+    with pytest.raises(
+        TypeError,
+        match=rf"^{name}\(\) needs a MetaResult from meta\(\); got EffectSizeResult\. "
+        r"A MetaResult keeps the effect sizes it was fitted to, so `es` is no longer passed\.$",
+    ):
+        func(_make_es(), **kwargs)
+    with pytest.raises(TypeError, match=rf"^{name}\(\) needs a MetaResult .*; got list\.$"):
+        func([0.1, 0.2], **kwargs)
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("forest_plot", "a MetaResult"),
+        ("funnel_plot", "a MetaResult"),
+        ("radial_plot", "a MetaResult"),
+        ("grouped_forest_plot", "a SubgroupResult"),
+        ("bubble_plot", "a MetaRegResult"),
+        ("trimfill_plot", "a TrimFillResult"),
+    ],
+)
+def test_plots_reject_es(name: str, expected: str) -> None:
+    pytest.importorskip("altair")
+    article, cls = expected.split()
+    with pytest.raises(
+        TypeError,
+        match=rf"^{name}\(\) needs {expected} from .*; got EffectSizeResult\. "
+        rf"{article.capitalize()} {cls} keeps the effect sizes it was fitted to",
+    ):
+        getattr(_render_gt, name)(_make_es())
+
+
+@pytest.mark.parametrize("name", ["doi", "failsafe"])
+def test_es_or_result_functions_reject_other_types(name: str) -> None:
+    with pytest.raises(
+        TypeError, match=rf"^{name}\(\) needs an EffectSizeResult or a MetaResult; got dict\.$"
+    ):
+        getattr(gd, name)({"yi": [0.1]})
+
+
+@pytest.mark.parametrize("name", ["doi", "failsafe"])
+def test_es_or_result_functions_agree(name: str) -> None:
+    func = getattr(gd, name)
+    es = _make_es()
+    from_result = func(meta(es))
+
+    assert repr(from_result) == repr(func(es))
+    assert from_result.original is not None
+
 
 # ── Error handling ────────────────────────────────────────────────────────────
 
@@ -737,7 +817,7 @@ class TestTau2CI:
         m = meta(_make_es(), method="DL")
         assert m.tau2_ci_low is not None and m.tau2_ci_high is not None
 
-        spec = m.forest(_make_es()).to_json()
+        spec = m.forest().to_json()
         assert f"{m.tau2_ci_low:.4f}" in spec
         assert f"{m.tau2_ci_high:.4f}" in spec
 
@@ -839,7 +919,7 @@ class TestI2CI:
         m = meta(_make_es(), method="DL")
         assert m.i2_ci_low is not None and m.i2_ci_high is not None
 
-        spec = m.forest(_make_es()).to_json()
+        spec = m.forest().to_json()
         assert f"{m.i2_ci_low:.1f}%" in spec
         assert f"{m.i2_ci_high:.1f}%" in spec
 
@@ -847,6 +927,6 @@ class TestI2CI:
         pytest.importorskip("altair")
         m = meta(_make_es(), method="FE")
 
-        spec = m.forest(_make_es()).to_json()
+        spec = m.forest().to_json()
         assert m.i2_ci_low is None
         assert "i2_ci" not in spec.lower()
