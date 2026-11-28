@@ -12,7 +12,6 @@ import numpy as np
 from scipy.stats import norm
 
 if TYPE_CHECKING:
-    from glassdelta._effect_sizes import EffectSizeResult
     from glassdelta._models import (
         BaujatResult,
         CumulativeResult,
@@ -81,11 +80,18 @@ _MEASURE_LABELS: dict[str, tuple[str, str]] = {
 def _check_result(obj: Any, expected: str, func: str, source: str) -> None:
     """Raise a TypeError unless `obj` is the `glassdelta._models` class named `expected`."""
     from glassdelta import _models
+    from glassdelta._effect_sizes import EffectSizeResult
 
     if not isinstance(obj, getattr(_models, expected)):
         article = "an" if expected[0] in "AEIOU" else "a"
+        hint = (
+            f" {article.capitalize()} {expected} keeps the effect sizes it was fitted to, so `es`"
+            " is no longer passed."
+            if isinstance(obj, EffectSizeResult)
+            else ""
+        )
         raise TypeError(
-            f"{func}() needs {article} {expected} from {source}; got {type(obj).__name__}."
+            f"{func}() needs {article} {expected} from {source}; got {type(obj).__name__}.{hint}"
         )
 
 
@@ -244,7 +250,6 @@ def summary_table(
 
 
 def forest_plot(
-    es: EffectSizeResult,
     result: MetaResult,
     *,
     x_label: str | None = None,
@@ -258,10 +263,8 @@ def forest_plot(
 
     Parameters
     ----------
-    es : EffectSizeResult
-        Effect sizes and sampling variances from `effect_size()`.
     result : MetaResult
-        Pooled estimate from `meta()`.
+        Pooled estimate from `meta()`, with the studies it was fitted to.
     x_label : str, optional
         X-axis label. Defaults to the measure-appropriate label.
     back_transform : bool, optional
@@ -302,12 +305,11 @@ def forest_plot(
     })
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es, method="REML")
-    m.forest(es)
+    m.forest()
     ```
     """
-    from glassdelta._models import _omit_missing
-
-    es, _ = _omit_missing(es, "forest_plot", warn=False)
+    _check_result(result, "MetaResult", "forest_plot", "meta()")
+    es = result.es
     try:
         import altair as alt  # pyright: ignore[reportMissingImports]
     except ImportError as exc:  # pragma: no cover
@@ -682,7 +684,6 @@ def forest_plot(
 
 
 def funnel_plot(
-    es: EffectSizeResult,
     result: MetaResult,
     *,
     x_label: str | None = None,
@@ -694,10 +695,8 @@ def funnel_plot(
 
     Parameters
     ----------
-    es : EffectSizeResult
-        Effect sizes and sampling variances from `effect_size()`.
     result : MetaResult
-        Pooled estimate from `meta()`.
+        Pooled estimate from `meta()`, with the studies it was fitted to.
     x_label : str, optional
         X-axis label. Defaults to the measure-appropriate label.
     back_transform : bool, optional
@@ -729,12 +728,11 @@ def funnel_plot(
     })
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es, method="REML")
-    m.funnel(es)
+    m.funnel()
     ```
     """
-    from glassdelta._models import _omit_missing
-
-    es, _ = _omit_missing(es, "funnel_plot", warn=False)
+    _check_result(result, "MetaResult", "funnel_plot", "meta()")
+    es = result.es
     try:
         import altair as alt  # pyright: ignore[reportMissingImports]
     except ImportError as exc:  # pragma: no cover
@@ -983,7 +981,7 @@ def loo_plot(
     })
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es, method="REML")
-    loo_result = gd.loo(es, m)
+    loo_result = gd.loo(m)
     loo_result.plot()
     ```
     """
@@ -1189,7 +1187,7 @@ def loo_forest_plot(
     })
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es, method="REML")
-    lr = gd.loo(es, m)
+    lr = gd.loo(m)
     lr.forest()
     ```
     """
@@ -1441,7 +1439,7 @@ def subgroup_plot(
     })
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es, method="REML")
-    sg = gd.subgroup(es, m, bcg["latitude"])
+    sg = gd.subgroup(m, bcg["latitude"])
     sg.plot()
     ```
     """
@@ -1605,9 +1603,7 @@ def subgroup_plot(
 
 
 def grouped_forest_plot(
-    es: EffectSizeResult,
     sg_result: SubgroupResult,
-    groups: Any,
     *,
     x_label: str | None = None,
     back_transform: bool | None = None,
@@ -1618,12 +1614,8 @@ def grouped_forest_plot(
 
     Parameters
     ----------
-    es : EffectSizeResult
-        Effect sizes and sampling variances from `effect_size()`.
     sg_result : SubgroupResult
-        Output of `subgroup()`.
-    groups : sequence of str, length k
-        Group label for each study — the same array passed to `subgroup()`.
+        Output of `subgroup()`, which keeps the studies and their groups.
     x_label : str, optional
         X-axis label. Inferred from the measure when omitted.
     back_transform : bool, optional
@@ -1663,14 +1655,12 @@ def grouped_forest_plot(
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg",
                         labels="author")
     m = gd.meta(es, method="REML")
-    sg = gd.subgroup(es, m, bcg["latitude"])
-    sg.forest(es, bcg["latitude"])
+    sg = gd.subgroup(m, bcg["latitude"])
+    sg.forest()
     ```
     """
-    from glassdelta._models import _keep_rows, _omit_missing
-
-    es, keep = _omit_missing(es, "grouped_forest_plot", warn=False)
-    groups = _keep_rows(groups, keep)
+    _check_result(sg_result, "SubgroupResult", "grouped_forest_plot", "subgroup()")
+    es = sg_result.original.es
     try:
         import altair as alt  # pyright: ignore[reportMissingImports]
     except ImportError as exc:  # pragma: no cover
@@ -1699,9 +1689,7 @@ def grouped_forest_plot(
         return float(_back_transform(v, measure)) if back_transform else float(v)
 
     k = es.k
-    group_list = [str(g) for g in groups]
-    if len(group_list) != k:
-        raise ValueError(f"Length of `groups` ({len(group_list)}) must equal k ({k}).")
+    group_list = sg_result.groups
 
     all_labels = list(es.labels if es.labels is not None else [f"Study {i + 1}" for i in range(k)])
     conf_z = float(norm.ppf(1.0 - (1.0 - sg_result.conf_level) / 2.0))
@@ -2091,7 +2079,6 @@ def metareg_plot(
 
 def bubble_plot(
     reg_result: MetaRegResult,
-    es: EffectSizeResult,
     *,
     moderator: str | int | None = None,
     x_label: str | None = None,
@@ -2109,9 +2096,7 @@ def bubble_plot(
     Parameters
     ----------
     reg_result : MetaRegResult
-        Output of `metareg()`.
-    es : EffectSizeResult
-        Effect sizes and sampling variances used to fit the regression.
+        Output of `metareg()`, which keeps the studies in `reg_result.original.es`.
     moderator : str or int, optional
         Which moderator to plot on the x-axis. Defaults to the first
         non-intercept column. Pass a string to match by predictor name or
@@ -2119,7 +2104,7 @@ def bubble_plot(
     x_label : str, optional
         X-axis label. Defaults to the moderator name.
     y_label : str, optional
-        Y-axis label. Inferred from `es.measure` when omitted.
+        Y-axis label. Inferred from the measure when omitted.
     back_transform : bool, optional
         Exponentiate y for log-scale measures. Defaults to `True` for
         OR, RR, PLO, IRR, IR and `False` otherwise.
@@ -2140,12 +2125,10 @@ def bubble_plot(
         If `reg_result` doesn't hold the design matrix (it wasn't returned by `metareg()`), has
         no moderators, or `moderator` doesn't name or index one of them.
     """
-    from glassdelta._models import _omit_missing
-
-    es, _ = _omit_missing(es, "bubble_plot", warn=False)
     import altair as alt
 
     _check_result(reg_result, "MetaRegResult", "bubble_plot", "metareg()")
+    es = reg_result.original.es
     if reg_result._X is None or reg_result._beta is None:
         raise ValueError("bubble_plot() needs the design matrix that metareg() stores.")
 
@@ -2481,7 +2464,7 @@ def cumulative_forest_plot(
     })
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es, method="REML")
-    m_cum = gd.cumulative(es, m)
+    m_cum = gd.cumulative(m)
     m_cum.forest()
     ```
     """
@@ -2716,7 +2699,6 @@ def cumulative_forest_plot(
 
 
 def trimfill_plot(
-    es: EffectSizeResult,
     result: TrimFillResult,
     *,
     back_transform: bool | None = None,
@@ -2729,10 +2711,8 @@ def trimfill_plot(
 
     Parameters
     ----------
-    es : EffectSizeResult
-        Original effect sizes (provides standard errors for the y-axis).
     result : TrimFillResult
-        Output of `trimfill()`.
+        Output of `trimfill()`. The observed studies are those of `result.original.es`.
     back_transform : bool, optional
         Exponentiate the x-axis for log-scale measures. Defaults to `True` for OR, RR, PLO, IRR.
     width : int
@@ -2742,9 +2722,8 @@ def trimfill_plot(
     -------
     altair.Chart
     """
-    from glassdelta._models import _omit_missing
-
-    es, _ = _omit_missing(es, "trimfill_plot", warn=False)
+    _check_result(result, "TrimFillResult", "trimfill_plot", "trimfill()")
+    es = result.original.es
     try:
         import pandas as pd  # pyright: ignore[reportMissingImports]
     except ImportError as exc:  # pragma: no cover
@@ -3219,7 +3198,7 @@ def influence_plot(
     })
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es)
-    inf = gd.influence(es, m)
+    inf = gd.influence(m)
     gd.influence_plot(inf, stat="cook_d")
     ```
     """
@@ -3348,7 +3327,6 @@ def influence_plot(
 
 
 def radial_plot(
-    es: EffectSizeResult,
     result: MetaResult,
     *,
     width: int = 500,
@@ -3363,10 +3341,8 @@ def radial_plot(
 
     Parameters
     ----------
-    es : EffectSizeResult
-        Effect sizes and sampling variances from `effect_size()`.
     result : MetaResult
-        Pooled result from `meta()`.
+        Pooled result from `meta()`, with the studies it was fitted to.
     width : int
         Chart width in pixels. Default 500.
     height : int
@@ -3403,12 +3379,11 @@ def radial_plot(
         labels="author",
     )
     m = gd.meta(es)
-    m.radial(es)
+    m.radial()
     ```
     """
-    from glassdelta._models import _omit_missing
-
-    es, _ = _omit_missing(es, "radial_plot", warn=False)
+    _check_result(result, "MetaResult", "radial_plot", "meta()")
+    es = result.es
     try:
         import altair as alt  # pyright: ignore[reportMissingImports]
     except ImportError as exc:  # pragma: no cover
@@ -3752,7 +3727,7 @@ def doi_plot(
     })
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es)
-    d = gd.doi(es, m)
+    d = gd.doi(m)
     d.plot()
     ```
     """
@@ -3904,7 +3879,7 @@ def gosh_plot(
     })
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es, method="DL")
-    gr = gd.gosh(es, m)
+    gr = gd.gosh(m)
     gr.plot()
     ```
     """
@@ -4003,7 +3978,6 @@ def gosh_plot(
 
 def residual_plot(
     reg_result: MetaRegResult,
-    es: EffectSizeResult,
     *,
     width: int = 450,
     height: int = 350,
@@ -4018,9 +3992,8 @@ def residual_plot(
     Parameters
     ----------
     reg_result : MetaRegResult
-        Fitted meta-regression from `metareg()`.
-    es : EffectSizeResult
-        Effect sizes used to fit `reg_result`.
+        Fitted meta-regression from `metareg()`, which keeps the studies in
+        `reg_result.original.es`.
     width : int
         Chart width in pixels. Default 450.
     height : int
@@ -4051,13 +4024,12 @@ def residual_plot(
     vi = rng.uniform(0.02, 0.08, k)
     es = gd.EffectSizeResult(yi=yi, vi=vi, measure="SMD")
     m = gd.meta(es)
-    reg = gd.metareg(es, m, moderators={"year": year})
-    gd.residual_plot(reg, es)
+    reg = gd.metareg(m, moderators={"year": year})
+    gd.residual_plot(reg)
     ```
     """
-    from glassdelta._models import _omit_missing
-
-    es, _ = _omit_missing(es, "residual_plot", warn=False)
+    _check_result(reg_result, "MetaRegResult", "residual_plot", "metareg()")
+    es = reg_result.original.es
     try:
         import altair as alt
         import pandas as pd
@@ -4068,7 +4040,6 @@ def residual_plot(
     vi_arr = es.vi
     labels = es.labels if es.labels is not None else [f"Study {i + 1}" for i in range(es.k)]
 
-    _check_result(reg_result, "MetaRegResult", "residual_plot", "metareg()")
     X = getattr(reg_result, "_X", None)
     beta = getattr(reg_result, "_beta", None)
     tau2 = float(getattr(reg_result, "tau2", 0.0) or 0.0)
@@ -4134,7 +4105,6 @@ def residual_plot(
 
 def qq_plot(
     reg_result: MetaRegResult,
-    es: EffectSizeResult,
     *,
     width: int = 400,
     height: int = 400,
@@ -4148,9 +4118,8 @@ def qq_plot(
     Parameters
     ----------
     reg_result : MetaRegResult
-        Fitted meta-regression from `metareg()`.
-    es : EffectSizeResult
-        Effect sizes used to fit `reg_result`.
+        Fitted meta-regression from `metareg()`, which keeps the studies in
+        `reg_result.original.es`.
     width : int
         Chart width in pixels. Default 400.
     height : int
@@ -4180,13 +4149,12 @@ def qq_plot(
     vi = rng.uniform(0.02, 0.08, k)
     es = gd.EffectSizeResult(yi=yi, vi=vi, measure="SMD")
     m = gd.meta(es)
-    reg = gd.metareg(es, m, moderators={"year": year})
-    gd.qq_plot(reg, es)
+    reg = gd.metareg(m, moderators={"year": year})
+    gd.qq_plot(reg)
     ```
     """
-    from glassdelta._models import _omit_missing
-
-    es, _ = _omit_missing(es, "qq_plot", warn=False)
+    _check_result(reg_result, "MetaRegResult", "qq_plot", "metareg()")
+    es = reg_result.original.es
     try:
         import altair as alt
         import pandas as pd
@@ -4197,7 +4165,6 @@ def qq_plot(
     vi_arr = es.vi
     labels = es.labels if es.labels is not None else [f"Study {i + 1}" for i in range(es.k)]
 
-    _check_result(reg_result, "MetaRegResult", "qq_plot", "metareg()")
     X = getattr(reg_result, "_X", None)
     beta = getattr(reg_result, "_beta", None)
     tau2 = float(getattr(reg_result, "tau2", 0.0) or 0.0)
