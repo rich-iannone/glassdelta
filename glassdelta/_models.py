@@ -90,14 +90,14 @@ def _pool(yi: NDArray[_F64], wi: NDArray[_F64]) -> tuple[float, float, float]:
 
 
 def _omit_missing(
-    es: EffectSizeResult, fn: str, *, warn: bool
+    es: EffectSizeResult, fn: str, *, stacklevel: int = 3
 ) -> tuple[EffectSizeResult, NDArray[np.bool_] | None]:
     """Drop the studies with a NaN yᵢ or vᵢ, as metafor's default `na.action = "na.omit"` does.
 
     Returns the complete studies and the mask of those kept, or `es` itself and `None` when no
     study is missing. The kept studies keep their labels (by default "Study i" for the i-th study
-    of `es`). Warns if `warn` (functions given a fitted result omit silently, since `meta()`
-    warned). Raises for infinite values, non-positive variances, or when no study is left.
+    of `es`). Warns which studies were omitted. Raises for infinite values, non-positive
+    variances, or when no study is left.
     """
     yi, vi = es.yi, es.vi
     keep = ~(np.isnan(yi) | np.isnan(vi))
@@ -112,14 +112,13 @@ def _omit_missing(
     if not keep.any():
         raise ValueError(f"{fn}() needs at least one study with a yi and vi; all are NaN.")
     labels = es.labels if es.labels is not None else [f"Study {i + 1}" for i in range(es.k)]
-    if warn:
-        dropped = np.flatnonzero(~keep)
-        n = len(dropped)
-        warnings.warn(
-            f"{n} {'study' if n == 1 else 'studies'} with a NaN yi or vi omitted from {fn}(): "
-            f"{', '.join(labels[i] for i in dropped)}.",
-            stacklevel=3,
-        )
+    dropped = np.flatnonzero(~keep)
+    n = len(dropped)
+    warnings.warn(
+        f"{n} {'study' if n == 1 else 'studies'} with a NaN yi or vi omitted from {fn}(): "
+        f"{', '.join(labels[i] for i in dropped)}.",
+        stacklevel=stacklevel,
+    )
     complete = EffectSizeResult(
         yi=yi[keep],
         vi=vi[keep],
@@ -143,22 +142,32 @@ def _keep_rows(values: Any, keep: NDArray[np.bool_] | None) -> Any:
     return [v for v, kept in zip(values, keep, strict=True) if kept]
 
 
-def _check_es_matches(
-    es: EffectSizeResult, result: MetaResult, fn: str
-) -> tuple[EffectSizeResult, NDArray[np.bool_] | None]:
-    """Raise if `es` can't be the data that `result` was fitted to.
-
-    Returns the complete studies of `es` and the mask of those kept (see `_omit_missing()`),
-    which are what `result` was fitted to.
-    """
-    complete, keep = _omit_missing(es, fn, warn=False)
-    if complete.k != result.k or es.measure != result.measure:
-        omitted = "" if keep is None else " without its NaN studies"
-        raise ValueError(
-            f"{fn}() needs the `es` that `result` was fitted to: `es` has k={complete.k}"
-            f"{omitted} ({es.measure}), `result` has k={result.k} ({result.measure})."
+def _check_meta_result(result: Any, fn: str) -> MetaResult:
+    """`result`, after raising a TypeError unless it is a `MetaResult`."""
+    if not isinstance(result, MetaResult):
+        hint = (
+            " A MetaResult keeps the effect sizes it was fitted to, so `es` is no longer passed."
+            if isinstance(result, EffectSizeResult)
+            else ""
         )
-    return complete, keep
+        raise TypeError(
+            f"{fn}() needs a MetaResult from meta(); got {type(result).__name__}.{hint}"
+        )
+    return result
+
+
+def _es_or_result(
+    x: EffectSizeResult | MetaResult, fn: str
+) -> tuple[EffectSizeResult, MetaResult | None]:
+    """The complete studies of `x` and, if `x` is a `MetaResult`, `x` itself.
+
+    For an `EffectSizeResult`, studies with a NaN yᵢ or vᵢ are omitted with a warning.
+    """
+    if isinstance(x, MetaResult):
+        return x.es, x
+    if isinstance(x, EffectSizeResult):
+        return _omit_missing(x, fn, stacklevel=4)[0], None
+    raise TypeError(f"{fn}() needs an EffectSizeResult or a MetaResult; got {type(x).__name__}.")
 
 
 # ── τ² estimators ─────────────────────────────────────────────────────────────
@@ -508,11 +517,15 @@ class MetaResult:
         Lower bound of the I² confidence interval derived from the τ² CI. `None` for FE models.
     i2_ci_high : float or None
         Upper bound of the I² confidence interval derived from the τ² CI. `None` for FE models.
+    es : EffectSizeResult
+        The studies the model was fitted to: the `es` given to `meta()`, without any study with a
+        missing yᵢ or vᵢ. The methods and the functions that take this result use them.
     """
 
     def __init__(
         self,
         *,
+        es: EffectSizeResult,
         estimate: float,
         se: float,
         ci_low: float,
@@ -536,7 +549,12 @@ class MetaResult:
         tau2_ci_high: float | None = None,
         i2_ci_low: float | None = None,
         i2_ci_high: float | None = None,
+        _keep: NDArray[np.bool_] | None = None,
     ) -> None:
+        self.es = es
+        # Which of the studies given to meta() were kept (None: all of them), so that per-study
+        # arguments with an entry for every one of those studies can be subset.
+        self._keep = _keep
         self.estimate = estimate
         self.se = se
         self.ci_low = ci_low
@@ -577,7 +595,6 @@ class MetaResult:
 
     def forest(
         self,
-        es: EffectSizeResult,
         *,
         x_label: str | None = None,
         back_transform: bool | None = None,
@@ -590,10 +607,8 @@ class MetaResult:
 
         Parameters
         ----------
-        es : EffectSizeResult
-            Effect sizes and sampling variances used to fit this result.
         x_label : str, optional
-            X-axis label. Inferred from `es.measure` when omitted.
+            X-axis label. Inferred from the measure when omitted.
         back_transform : bool, optional
             Exponentiate the axis for log-scale measures (`OR`, `RR`, `PLO`, `IRR`).
             Defaults to `True` for those measures and `False` otherwise.
@@ -614,7 +629,6 @@ class MetaResult:
         from glassdelta._render_gt import forest_plot
 
         return forest_plot(
-            es,
             self,
             x_label=x_label,
             back_transform=back_transform,
@@ -626,7 +640,6 @@ class MetaResult:
 
     def funnel(
         self,
-        es: EffectSizeResult,
         *,
         x_label: str | None = None,
         back_transform: bool | None = None,
@@ -637,10 +650,8 @@ class MetaResult:
 
         Parameters
         ----------
-        es : EffectSizeResult
-            Effect sizes and sampling variances used to fit this result.
         x_label : str, optional
-            X-axis label. Inferred from `es.measure` when omitted.
+            X-axis label. Inferred from the measure when omitted.
         back_transform : bool, optional
             Exponentiate the x-axis for log-scale measures (`OR`, `RR`, `PLO`, `IRR`).
             Defaults to `False` (log scale is standard for funnel plots).
@@ -657,7 +668,6 @@ class MetaResult:
         from glassdelta._render_gt import funnel_plot
 
         return funnel_plot(
-            es,
             self,
             x_label=x_label,
             back_transform=back_transform,
@@ -667,7 +677,6 @@ class MetaResult:
 
     def loo(
         self,
-        es: EffectSizeResult,
         *,
         width: int = 600,
     ) -> Any:
@@ -675,8 +684,6 @@ class MetaResult:
 
         Parameters
         ----------
-        es : EffectSizeResult
-            Effect sizes and sampling variances used to fit this result.
         width : int
             Plot width in pixels when calling `.plot()` on the returned object.
             Default 600.
@@ -685,23 +692,13 @@ class MetaResult:
         -------
         LooResult
         """
-        return loo(
-            es,
-            self,
-            _width_hint=width,
-        )
+        return loo(self, _width_hint=width)
 
-    def subgroup(
-        self,
-        es: EffectSizeResult,
-        groups: Any,
-    ) -> Any:
+    def subgroup(self, groups: Any) -> Any:
         """Run subgroup analysis using this result's settings.
 
         Parameters
         ----------
-        es : EffectSizeResult
-            Effect sizes and sampling variances used to fit this result.
         groups : sequence of str, length k
             Group label for each study. Studies with the same label are pooled
             together as a subgroup.
@@ -710,19 +707,13 @@ class MetaResult:
         -------
         SubgroupResult
         """
-        return subgroup(es, self, groups)
+        return subgroup(self, groups)
 
-    def metareg(
-        self,
-        es: EffectSizeResult,
-        moderators: Any,
-    ) -> Any:
+    def metareg(self, moderators: Any) -> Any:
         """Fit a meta-regression using this result's settings.
 
         Parameters
         ----------
-        es : EffectSizeResult
-            Effect sizes and sampling variances used to fit this result.
         moderators : dict[str, array-like] or DataFrame
             Moderator variables. Dict keys (or DataFrame column names) become
             predictor names. Numeric arrays are included as-is; string arrays
@@ -732,11 +723,10 @@ class MetaResult:
         -------
         MetaRegResult
         """
-        return metareg(es, self, moderators)
+        return metareg(self, moderators)
 
     def cumulative(
         self,
-        es: EffectSizeResult,
         *,
         order: Any = None,
     ) -> Any:
@@ -744,8 +734,6 @@ class MetaResult:
 
         Parameters
         ----------
-        es : EffectSizeResult
-            Effect sizes and sampling variances used to fit this result.
         order : array-like of int, optional
             Indices that define the accumulation order. Defaults to the original study order
             (0, 1, ..., k-1).
@@ -754,11 +742,10 @@ class MetaResult:
         -------
         CumulativeResult
         """
-        return cumulative(es, self, order=order)
+        return cumulative(self, order=order)
 
     def egger_test(
         self,
-        es: EffectSizeResult,
         *,
         model: str = "rma",
         predictor: str = "sei",
@@ -771,25 +758,24 @@ class MetaResult:
 
         Parameters
         ----------
-        es : EffectSizeResult
-            Effect sizes and sampling variances used to fit this result.
         model : str
             `"rma"` (default) or `"lm"` (the classic test, which ignores the settings).
         predictor : str
             `"sei"` (default), `"vi"`, `"ni"`, `"ninv"`, `"sqrtni"`, or `"sqrtninv"`.
         ni : array-like, optional
-            Sample sizes for the sample-size predictors. Defaults to `es.ni`.
+            Sample sizes for the sample-size predictors, one per study (or one for every study
+            given to `meta()`). Defaults to the `ni` of the effect sizes this result was fitted to.
 
         Returns
         -------
         EggerResult
         """
-        es, keep = _check_es_matches(es, self, "egger_test")
+        keep = self._keep
         if ni is not None and keep is not None:
             ni_arr = np.asarray(ni, dtype=np.float64)
             ni = ni_arr[keep] if ni_arr.shape == keep.shape else ni_arr
         return egger_test(
-            es,
+            self.es,
             model=model,
             predictor=predictor,
             ni=ni,
@@ -800,7 +786,6 @@ class MetaResult:
 
     def trimfill(
         self,
-        es: EffectSizeResult,
         *,
         side: str | None = None,
         estimator: str = "L0",
@@ -810,8 +795,6 @@ class MetaResult:
 
         Parameters
         ----------
-        es : EffectSizeResult
-            Effect sizes and sampling variances used to fit this result.
         side : str, optional
             Side on which studies are assumed missing: `"left"` or `"right"`. By default it is
             chosen from the sign of the Egger-type slope, as in metafor. See `trimfill()`.
@@ -824,39 +807,28 @@ class MetaResult:
         -------
         TrimFillResult
         """
-        return trimfill(es, self, side=side, estimator=estimator, maxiter=maxiter)
+        return trimfill(self, side=side, estimator=estimator, maxiter=maxiter)
 
-    def baujat(self, es: EffectSizeResult) -> Any:
+    def baujat(self) -> Any:
         """Compute Baujat statistics for a diagnostic scatter plot.
-
-        Parameters
-        ----------
-        es : EffectSizeResult
-            Effect sizes and sampling variances used to fit this result.
 
         Returns
         -------
         BaujatResult
         """
-        return baujat(es, self)
+        return baujat(self)
 
-    def influence(self, es: EffectSizeResult) -> Any:
+    def influence(self) -> Any:
         """Compute per-study influence diagnostics.
-
-        Parameters
-        ----------
-        es : EffectSizeResult
-            Effect sizes and sampling variances used to fit this result.
 
         Returns
         -------
         InfluenceResult
         """
-        return influence(es, self)
+        return influence(self)
 
     def radial(
         self,
-        es: EffectSizeResult,
         *,
         width: int = 500,
         height: int = 400,
@@ -868,8 +840,6 @@ class MetaResult:
 
         Parameters
         ----------
-        es : EffectSizeResult
-            Effect sizes and sampling variances used to fit this result.
         width : int
             Chart width in pixels. Default 500.
         height : int
@@ -881,7 +851,7 @@ class MetaResult:
         """
         from glassdelta._render_gt import radial_plot
 
-        return radial_plot(es, self, width=width, height=height)
+        return radial_plot(self, width=width, height=height)
 
     def labbe(
         self,
@@ -938,26 +908,20 @@ class MetaResult:
             height=height,
         )
 
-    def doi(self, es: EffectSizeResult) -> Any:
+    def doi(self) -> Any:
         """Compute the Doi plot and the LFK index for publication-bias assessment.
 
-        See `doi()`. The LFK index depends only on `es`; this result's estimate is marked on the
-        plot.
-
-        Parameters
-        ----------
-        es : EffectSizeResult
-            Effect sizes and sampling variances used to fit this result.
+        See `doi()`. The LFK index depends only on the effect sizes; this result's estimate is
+        marked on the plot.
 
         Returns
         -------
         DoiResult
         """
-        return doi(es, self)
+        return doi(self)
 
     def gosh(
         self,
-        es: EffectSizeResult,
         *,
         max_subsets: int = 10_000,
         seed: int = 23,
@@ -966,8 +930,6 @@ class MetaResult:
 
         Parameters
         ----------
-        es : EffectSizeResult
-            Effect sizes and sampling variances used to fit this result.
         max_subsets : int
             Maximum number of subsets to evaluate. All 2^k − 1 subsets are used when there are no
             more than this; otherwise this many are drawn at random, each study being included
@@ -979,11 +941,10 @@ class MetaResult:
         -------
         GoshResult
         """
-        return gosh(es, self, max_subsets=max_subsets, seed=seed)
+        return gosh(self, max_subsets=max_subsets, seed=seed)
 
     def failsafe(
         self,
-        es: EffectSizeResult,
         *,
         alpha: float = 0.05,
         d_target: float | None = None,
@@ -994,8 +955,6 @@ class MetaResult:
 
         Parameters
         ----------
-        es : EffectSizeResult
-            Effect sizes and sampling variances used to fit this result.
         alpha : float
             Significance level: one-sided for Rosenthal's N, two-sided for Rosenberg's N.
             Default 0.05.
@@ -1009,15 +968,14 @@ class MetaResult:
         Returns
         -------
         FailsafeResult
-            See `failsafe()`. The statistics are computed from `es` alone.
+            See `failsafe()`. The statistics are computed from the effect sizes alone.
         """
         return failsafe(
-            es, self, alpha=alpha, d_target=d_target, d_missing=d_missing, weighted=weighted
+            self, alpha=alpha, d_target=d_target, d_missing=d_missing, weighted=weighted
         )
 
     def selection_model(
         self,
-        es: EffectSizeResult,
         *,
         cuts: float | tuple[float, ...] = _DEFAULT_CUTS,
         alternative: str = "greater",
@@ -1027,8 +985,6 @@ class MetaResult:
 
         Parameters
         ----------
-        es : EffectSizeResult
-            Effect sizes and sampling variances used to fit this result.
         cuts : float or tuple of float
             Upper bounds of the p-value intervals. Default `(0.025, 1.0)`.
         alternative : str
@@ -1040,11 +996,10 @@ class MetaResult:
         -------
         SelectionResult
         """
-        return selection_model(es, self, cuts=cuts, alternative=alternative, conf_level=conf_level)
+        return selection_model(self, cuts=cuts, alternative=alternative, conf_level=conf_level)
 
     def puniform(
         self,
-        es: EffectSizeResult,
         *,
         side: str | None = None,
         method: str = "P",
@@ -1055,8 +1010,6 @@ class MetaResult:
 
         Parameters
         ----------
-        es : EffectSizeResult
-            Effect sizes and sampling variances used to fit this result.
         side : str or None
             `"right"` or `"left"`: the side on which significant studies are taken to be
             selected. Default `None` takes the sign of this result's estimate.
@@ -1071,7 +1024,7 @@ class MetaResult:
         -------
         PuniformResult
         """
-        return puniform(es, self, side=side, method=method, alpha=alpha, conf_level=conf_level)
+        return puniform(self, side=side, method=method, alpha=alpha, conf_level=conf_level)
 
     def to_gt(
         self,
@@ -1121,7 +1074,6 @@ class MetaResult:
 
     def equiv_test(
         self,
-        es: EffectSizeResult,
         *,
         lower: float,
         upper: float,
@@ -1131,8 +1083,6 @@ class MetaResult:
 
         Parameters
         ----------
-        es : EffectSizeResult
-            Effect sizes used to fit this result. They are only checked against it.
         lower : float
             Lower equivalence bound. Must be less than `upper`.
         upper : float
@@ -1145,11 +1095,10 @@ class MetaResult:
         -------
         EquivResult
         """
-        return equiv_test(es, self, lower=lower, upper=upper, alpha=alpha)
+        return equiv_test(self, lower=lower, upper=upper, alpha=alpha)
 
     def profile_ci(
         self,
-        es: EffectSizeResult,
         *,
         conf_level: float | None = None,
     ) -> Any:
@@ -1160,8 +1109,6 @@ class MetaResult:
 
         Parameters
         ----------
-        es : EffectSizeResult
-            Effect sizes and sampling variances used to fit this result.
         conf_level : float, optional
             Confidence level. Defaults to `result.conf_level`.
 
@@ -1169,7 +1116,7 @@ class MetaResult:
         -------
         ProfileCIResult
         """
-        return profile_ci(es, self, conf_level=conf_level)
+        return profile_ci(self, conf_level=conf_level)
 
     def __repr__(self) -> str:
         hk = ", HK" if self.hartung_knapp else ""
@@ -1252,10 +1199,12 @@ def meta(
     study's estimate and standard error, with I² = 0 and H² = 1, and no CI for τ² or I².
 
     Studies with a missing (NaN) yᵢ or vᵢ are omitted with a warning, as metafor's default
-    `na.action = "na.omit"` does, and `k` counts the studies that remain. The functions that take
-    a fitted result as well as `es` (`loo()`, `subgroup()`, `metareg()`, the plots, and so on)
-    omit the same studies silently, together with the matching entries of their per-study
-    arguments. Infinite values and zero or negative variances raise a `ValueError`.
+    `na.action = "na.omit"` does, and `k` counts the studies that remain. The result keeps the
+    remaining studies as `es`, and the functions that take it (`loo()`, `subgroup()`,
+    `metareg()`, the plots, and so on) work with those. Their per-study arguments, such as the
+    groups of `subgroup()`, may have an entry for each remaining study or for every study given
+    to `meta()`, in which case the entries of the omitted studies are dropped. Infinite values
+    and zero or negative variances raise a `ValueError`.
 
     Examples
     --------
@@ -1286,7 +1235,7 @@ def meta(
     if pi_type not in ("default", "simple", "riley", "t"):
         raise ValueError(f"`pi_type` must be 'default', 'simple', 'riley' or 't'; got {pi_type!r}.")
 
-    es, _ = _omit_missing(es, "meta", warn=True)
+    es, keep = _omit_missing(es, "meta")
     yi = es.yi
     vi = es.vi
     k = es.k
@@ -1370,6 +1319,8 @@ def meta(
         i2_ci_high = min(100.0, 100.0 * tau2_ci_high / (tau2_ci_high + vt))
 
     return MetaResult(
+        es=es,
+        _keep=keep,
         estimate=float(mu),
         se=se,
         ci_low=float(ci_low),
@@ -1572,7 +1523,7 @@ def egger_test(
     gd.egger_test(es, model="lm")
     ```
     """
-    es, keep = _omit_missing(es, "egger_test", warn=True)
+    es, keep = _omit_missing(es, "egger_test")
     k = es.k
     if k < 3:
         raise ValueError(f"egger_test requires k ≥ 3 studies; got k={k}.")
@@ -1735,7 +1686,7 @@ def begg_test(es: EffectSizeResult) -> BeggResult:
     gd.begg_test(es)
     ```
     """
-    es, _ = _omit_missing(es, "begg_test", warn=True)
+    es, _ = _omit_missing(es, "begg_test")
     yi = es.yi.copy()
     vi = es.vi.copy()
     k = len(yi)
@@ -1927,7 +1878,6 @@ class LooResult:
 
 
 def loo(
-    es: EffectSizeResult,
     result: MetaResult,
     *,
     _width_hint: int = 600,
@@ -1941,11 +1891,9 @@ def loo(
 
     Parameters
     ----------
-    es : EffectSizeResult
-        Effect sizes and sampling variances from `effect_size()`.
     result : MetaResult
-        Original pooled result from `meta()`. Provides the method, conf_level, hartung_knapp
-        and pi_type settings, and is stored as the reference on `LooResult`.
+        Original pooled result from `meta()`. Provides the studies and the method, conf_level,
+        hartung_knapp and pi_type settings, and is stored as the reference on `LooResult`.
 
     Returns
     -------
@@ -1967,11 +1915,11 @@ def loo(
     })
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es, method="REML")
-    loo = gd.loo(es, m)
+    loo = gd.loo(m)
     loo
     ```
     """
-    es, _ = _omit_missing(es, "loo", warn=False)
+    es = _check_meta_result(result, "loo").es
     k = es.k
     if k < 2:
         raise ValueError(f"loo requires k ≥ 2 studies; got k={k}.")
@@ -2065,6 +2013,8 @@ class SubgroupResult:
         p-value of Q_between under χ²(q_between_df).
     original : MetaResult
         The pooled result for the full dataset (all k studies).
+    groups : list of str
+        Group label of each study of `original.es`.
     k : int
         Total number of studies.
     method : str
@@ -2086,6 +2036,7 @@ class SubgroupResult:
         q_between_df: int,
         q_between_pvalue: float,
         original: MetaResult,
+        groups: list[str],
         k: int,
         method: str,
         conf_level: float,
@@ -2098,6 +2049,7 @@ class SubgroupResult:
         self.q_between_df = q_between_df
         self.q_between_pvalue = q_between_pvalue
         self.original = original
+        self.groups = groups
         self.k = k
         self.method = method
         self.conf_level = conf_level
@@ -2106,8 +2058,6 @@ class SubgroupResult:
 
     def forest(
         self,
-        es: Any,
-        groups: Any,
         *,
         x_label: str | None = None,
         back_transform: bool | None = None,
@@ -2118,10 +2068,6 @@ class SubgroupResult:
 
         Parameters
         ----------
-        es : EffectSizeResult
-            Effect sizes from `effect_size()`.
-        groups : sequence of str, length k
-            Group label for each study — the same array passed to `subgroup()`.
         x_label : str, optional
             X-axis label. Inferred from the measure when omitted.
         back_transform : bool, optional
@@ -2139,9 +2085,7 @@ class SubgroupResult:
         from glassdelta._render_gt import grouped_forest_plot
 
         return grouped_forest_plot(
-            es,
             self,
-            groups,
             x_label=x_label,
             back_transform=back_transform,
             add_overall=add_overall,
@@ -2201,7 +2145,6 @@ class SubgroupResult:
 
 
 def subgroup(
-    es: EffectSizeResult,
     result: MetaResult,
     groups: Any,
 ) -> SubgroupResult:
@@ -2218,13 +2161,12 @@ def subgroup(
 
     Parameters
     ----------
-    es : EffectSizeResult
-        Effect sizes and sampling variances from `effect_size()`, the ones `result` was fitted to.
     result : MetaResult
-        Original pooled result from `meta()`. Provides the method, conf_level, hartung_knapp and
-        pi_type settings.
+        Original pooled result from `meta()`. Provides the studies and the method, conf_level,
+        hartung_knapp and pi_type settings.
     groups : sequence of str, length k
-        Group label for each study. Studies sharing a label are pooled together.
+        Group label for each study. Studies sharing a label are pooled together. It may also
+        have an entry for every study given to `meta()`, including any it omitted.
 
     Returns
     -------
@@ -2248,11 +2190,11 @@ def subgroup(
     })
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es, method="REML")
-    gd.subgroup(es, m, bcg["latitude"])
+    gd.subgroup(m, bcg["latitude"])
     ```
     """
-    es, keep = _check_es_matches(es, result, "subgroup")
-    groups = _keep_rows(groups, keep)
+    es = _check_meta_result(result, "subgroup").es
+    groups = _keep_rows(groups, result._keep)
     yi = es.yi
     vi = es.vi
     k = es.k
@@ -2314,6 +2256,7 @@ def subgroup(
         q_between_df=q_between_df,
         q_between_pvalue=q_between_pvalue,
         original=result,
+        groups=group_list,
         k=k,
         method=result.method,
         conf_level=result.conf_level,
@@ -2434,6 +2377,8 @@ class MetaRegResult:
         Whether the Knapp-Hartung adjustment was applied.
     predictor_names : list[str]
         All predictor names, including `"intercept"`.
+    original : MetaResult
+        The pooled result the regression was fitted from; `original.es` holds the studies.
     """
 
     def __init__(
@@ -2462,6 +2407,7 @@ class MetaRegResult:
         conf_level: float,
         hartung_knapp: bool,
         predictor_names: list[str],
+        original: MetaResult,
         _X: NDArray[_F64] | None = None,
         _beta: NDArray[_F64] | None = None,
     ) -> None:
@@ -2488,6 +2434,7 @@ class MetaRegResult:
         self.conf_level = conf_level
         self.hartung_knapp = hartung_knapp
         self.predictor_names = predictor_names
+        self.original = original
         self._X = _X
         self._beta = _beta
 
@@ -2522,7 +2469,6 @@ class MetaRegResult:
 
     def bubble(
         self,
-        es: EffectSizeResult,
         *,
         moderator: str | int | None = None,
         x_label: str | None = None,
@@ -2535,8 +2481,6 @@ class MetaRegResult:
 
         Parameters
         ----------
-        es : EffectSizeResult
-            Effect sizes used to fit this regression.
         moderator : str or int, optional
             Which moderator column to use for the x-axis. Defaults to the
             first non-intercept column. Pass a string to match by name or
@@ -2544,7 +2488,7 @@ class MetaRegResult:
         x_label : str, optional
             X-axis label. Defaults to the moderator name.
         y_label : str, optional
-            Y-axis label. Inferred from `es.measure` when omitted.
+            Y-axis label. Inferred from the measure when omitted.
         back_transform : bool, optional
             Exponentiate y for log-scale measures. Defaults to `True` for
             OR, RR, PLO, IRR, IR.
@@ -2561,7 +2505,6 @@ class MetaRegResult:
 
         return bubble_plot(
             self,
-            es,
             moderator=moderator,
             x_label=x_label,
             y_label=y_label,
@@ -2572,7 +2515,6 @@ class MetaRegResult:
 
     def residual_plot(
         self,
-        es: EffectSizeResult,
         *,
         width: int = 450,
         height: int = 350,
@@ -2581,8 +2523,6 @@ class MetaRegResult:
 
         Parameters
         ----------
-        es : EffectSizeResult
-            Effect sizes used to fit this regression.
         width : int
             Chart width. Default 450.
         height : int
@@ -2594,11 +2534,10 @@ class MetaRegResult:
         """
         from glassdelta._render_gt import residual_plot
 
-        return residual_plot(self, es, width=width, height=height)
+        return residual_plot(self, width=width, height=height)
 
     def qq_plot(
         self,
-        es: EffectSizeResult,
         *,
         width: int = 400,
         height: int = 400,
@@ -2607,8 +2546,6 @@ class MetaRegResult:
 
         Parameters
         ----------
-        es : EffectSizeResult
-            Effect sizes used to fit this regression.
         width : int
             Chart width. Default 400.
         height : int
@@ -2620,7 +2557,7 @@ class MetaRegResult:
         """
         from glassdelta._render_gt import qq_plot
 
-        return qq_plot(self, es, width=width, height=height)
+        return qq_plot(self, width=width, height=height)
 
     def __repr__(self) -> str:
         level_pct = int(self.conf_level * 100)
@@ -2647,7 +2584,6 @@ class MetaRegResult:
 
 
 def metareg(
-    es: EffectSizeResult,
     result: MetaResult,
     moderators: Any,
 ) -> MetaRegResult:
@@ -2663,15 +2599,15 @@ def metareg(
 
     Parameters
     ----------
-    es : EffectSizeResult
-        Effect sizes and sampling variances from `effect_size()`, the ones `result` was fitted to.
     result : MetaResult
-        Original pooled result. Provides the method, conf_level and hartung_knapp settings, and
-        the τ² of the intercept-only model for R².
+        Original pooled result from `meta()`. Provides the studies, the method, conf_level and
+        hartung_knapp settings, and the τ² of the intercept-only model for R².
     moderators : dict[str, array-like] or DataFrame
         Moderator variables. Dict keys or DataFrame column names become predictor names. Numeric
         arrays are used as-is; string/categorical arrays are dummy-coded with the first category as
         reference. An empty dict gives the model without moderators (metafor's `mods = ~ 1`).
+        Each moderator has a value per study, or one for every study given to `meta()`, including
+        any it omitted.
 
     Returns
     -------
@@ -2694,15 +2630,15 @@ def metareg(
     })
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es, method="REML")
-    gd.metareg(es, m, {"ablat": bcg["ablat"]})
+    gd.metareg(m, {"ablat": bcg["ablat"]})
     ```
     """
-    es, keep = _check_es_matches(es, result, "metareg")
+    es = _check_meta_result(result, "metareg").es
     yi = es.yi
     vi = es.vi
     k = es.k
 
-    X, names = _build_design_matrix(moderators, k, keep)
+    X, names = _build_design_matrix(moderators, k, result._keep)
     p = X.shape[1]
 
     if k <= p:
@@ -2808,6 +2744,7 @@ def metareg(
         conf_level=result.conf_level,
         hartung_knapp=hk,
         predictor_names=names,
+        original=result,
         _X=X,
         _beta=beta,
     )
@@ -2986,7 +2923,6 @@ class CumulativeResult:
 
 
 def cumulative(
-    es: EffectSizeResult,
     result: MetaResult,
     *,
     order: Any = None,
@@ -3000,14 +2936,14 @@ def cumulative(
 
     Parameters
     ----------
-    es : EffectSizeResult
-        Effect sizes and sampling variances from `effect_size()`.
     result : MetaResult
-        Original pooled result; provides the method, conf_level, hartung_knapp and pi_type
-        settings.
+        Original pooled result from `meta()`; provides the studies and the method, conf_level,
+        hartung_knapp and pi_type settings.
     order : array-like of int, optional
         Indices defining the accumulation order. Must be a permutation of range(k). Defaults to the
-        original study order (0, 1, …, k - 1).
+        original study order (0, 1, …, k - 1). If `meta()` omitted studies, it may instead be a
+        permutation of the indices of all the studies given to `meta()`; the omitted ones are
+        skipped.
 
     Returns
     -------
@@ -3029,20 +2965,23 @@ def cumulative(
     })
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es, method="REML")
-    gd.cumulative(es, m)
+    gd.cumulative(m)
     ```
     """
+    es = _check_meta_result(result, "cumulative").es
+    keep = result._keep
+    k = es.k
     if order is None:
-        order_list: list[int] = list(range(es.k))
+        order_list: list[int] = list(range(k))
     else:
         order_list = [int(i) for i in order]
-        if sorted(order_list) != list(range(es.k)):
-            raise ValueError(f"`order` must be a permutation of range({es.k}).")
-    es, keep = _omit_missing(es, "cumulative", warn=False)
-    if keep is not None:  # renumber the complete studies, in the same order
-        position = np.cumsum(keep) - 1
-        order_list = [int(position[i]) for i in order_list if keep[i]]
-    k = es.k
+        if keep is not None and sorted(order_list) == list(range(keep.size)):
+            # An order of all the studies given to meta(): renumber the complete ones.
+            position = np.cumsum(keep) - 1
+            order_list = [int(position[i]) for i in order_list if keep[i]]
+        elif sorted(order_list) != list(range(k)):
+            also = "" if keep is None else f", or of range({keep.size}) for all studies"
+            raise ValueError(f"`order` must be a permutation of range({k}){also}.")
     yi = es.yi
     vi = es.vi
 
@@ -3221,7 +3160,6 @@ class TrimFillResult:
 
     def plot(
         self,
-        es: EffectSizeResult,
         *,
         back_transform: bool | None = None,
         width: int = 500,
@@ -3230,8 +3168,6 @@ class TrimFillResult:
 
         Parameters
         ----------
-        es : EffectSizeResult
-            Original effect sizes (used for standard errors on the y-axis).
         back_transform : bool, optional
             Exponentiate the x-axis for log-scale measures. Defaults to `True` for OR, RR, PLO, IRR.
         width : int
@@ -3243,7 +3179,7 @@ class TrimFillResult:
         """
         from glassdelta._render_gt import trimfill_plot
 
-        return trimfill_plot(es, self, back_transform=back_transform, width=width)
+        return trimfill_plot(self, back_transform=back_transform, width=width)
 
     def __repr__(self) -> str:
         level_pct = int(self.conf_level * 100)
@@ -3276,7 +3212,6 @@ def _tf_side(yi: NDArray[_F64], vi: NDArray[_F64], method: str) -> str:
 
 
 def trimfill(
-    es: EffectSizeResult,
     result: MetaResult,
     *,
     side: str | None = None,
@@ -3296,11 +3231,9 @@ def trimfill(
 
     Parameters
     ----------
-    es : EffectSizeResult
-        Effect sizes and sampling variances from `effect_size()`.
     result : MetaResult
-        Original pooled result; provides the method, conf_level, hartung_knapp and pi_type
-        settings.
+        Original pooled result from `meta()`; provides the studies and the method, conf_level,
+        hartung_knapp and pi_type settings.
     side : str, optional
         Side of the funnel on which studies are assumed missing due to publication bias. `"left"`
         assumes that small studies with low effects are unpublished; `"right"` assumes the same
@@ -3335,10 +3268,10 @@ def trimfill(
     })
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es, method="REML")
-    gd.trimfill(es, m)
+    gd.trimfill(m)
     ```
     """
-    es, _ = _check_es_matches(es, result, "trimfill")
+    es = _check_meta_result(result, "trimfill").es
     yi_orig = es.yi.copy()
     vi_orig = es.vi.copy()
     k = es.k
@@ -3512,10 +3445,7 @@ class BaujatResult:
         return "\n".join(lines)
 
 
-def baujat(
-    es: EffectSizeResult,
-    result: MetaResult,
-) -> BaujatResult:
+def baujat(result: MetaResult) -> BaujatResult:
     """Compute Baujat statistics for a diagnostic scatter plot.
 
     For each study, computes the two coordinates of metafor's `baujat()`:
@@ -3530,11 +3460,9 @@ def baujat(
 
     Parameters
     ----------
-    es : EffectSizeResult
-        Effect sizes and sampling variances from `effect_size()`. Must be the data `result` was
-        fitted to.
     result : MetaResult
-        Original pooled result; provides method, conf_level, and hartung_knapp settings.
+        Original pooled result from `meta()`; provides the studies and the method, conf_level,
+        and hartung_knapp settings.
 
     Returns
     -------
@@ -3554,17 +3482,17 @@ def baujat(
     })
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es, method="REML")
-    gd.baujat(es, m)
+    gd.baujat(m)
     ```
     """
-    es, _ = _check_es_matches(es, result, "baujat")
+    es = _check_meta_result(result, "baujat").es
     k = es.k
     if k < 3:
         raise ValueError("baujat requires k >= 3 studies.")
 
     heterogeneity = (es.yi - result.estimate) ** 2 / (es.vi + result.tau2)
 
-    loo_res = loo(es, result)
+    loo_res = loo(result)
     # A Hartung-Knapp SE of 0 (a leave-one-out fit with no residual variation) gives inf or NaN.
     with np.errstate(divide="ignore", invalid="ignore"):
         influence = (loo_res.estimates - result.estimate) ** 2 / loo_res.ses**2
@@ -3709,7 +3637,6 @@ def _influence_cutoffs(k: int) -> tuple[float, float, float]:
 
 
 def influence(
-    es: EffectSizeResult,
     result: MetaResult,
 ) -> InfluenceResult:
     """Compute per-study influence diagnostics.
@@ -3723,11 +3650,9 @@ def influence(
 
     Parameters
     ----------
-    es : EffectSizeResult
-        Effect sizes and sampling variances from `effect_size()`. Must be the data `result` was
-        fitted to.
     result : MetaResult
-        Original pooled result; provides method, conf_level, and hartung_knapp settings.
+        Original pooled result from `meta()`; provides the studies and the method, conf_level,
+        and hartung_knapp settings.
 
     Returns
     -------
@@ -3747,10 +3672,10 @@ def influence(
     })
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es, method="REML")
-    gd.influence(es, m)
+    gd.influence(m)
     ```
     """
-    es, _ = _check_es_matches(es, result, "influence")
+    es = _check_meta_result(result, "influence").es
     k = es.k
     if k < 3:
         raise ValueError("influence requires k >= 3 studies.")
@@ -3762,7 +3687,7 @@ def influence(
     wi = 1.0 / (vi + result.tau2)
     hat = wi / wi.sum()
 
-    loo_res = loo(es, result)
+    loo_res = loo(result)
     mu_del = loo_res.estimates
     var_del = loo_res.ses**2
     tau2_del = loo_res.tau2s
@@ -3937,10 +3862,7 @@ class DoiResult:
         )
 
 
-def doi(
-    es: EffectSizeResult,
-    result: MetaResult | None = None,
-) -> DoiResult:
+def doi(x: EffectSizeResult | MetaResult) -> DoiResult:
     """Compute the Doi plot and the LFK index for publication-bias assessment.
 
     The Doi plot (Furuya-Kanamori, Barendregt & Doi, 2018) places each study at its effect size
@@ -3951,11 +3873,9 @@ def doi(
 
     Parameters
     ----------
-    es : EffectSizeResult
-        Effect sizes and sampling variances from `effect_size()`.
-    result : MetaResult, optional
-        Pooled result from `meta()`. The LFK index doesn't use it; when given, it must be fitted
-        to `es`, and the plot marks its estimate.
+    x : EffectSizeResult or MetaResult
+        Effect sizes from `effect_size()`, or a pooled result from `meta()`. The LFK index only
+        uses the effect sizes; given a pooled result, the plot also marks its estimate.
 
     Returns
     -------
@@ -3965,7 +3885,7 @@ def doi(
     ------
     ValueError
         If there are fewer than two studies, the inputs are not finite, a sampling variance is
-        not positive, all effect sizes are equal, or `result` wasn't fitted to `es`.
+        not positive, or all effect sizes are equal.
 
     Notes
     -----
@@ -4006,10 +3926,7 @@ def doi(
     gd.doi(es)
     ```
     """
-    if result is None:
-        es, _ = _omit_missing(es, "doi", warn=True)
-    else:
-        es, _ = _check_es_matches(es, result, "doi")
+    es, result = _es_or_result(x, "doi")
     yi = np.asarray(es.yi, dtype=float)
     vi = np.asarray(es.vi, dtype=float)
     k = len(yi)
@@ -4174,7 +4091,6 @@ class GoshResult:
 
 
 def gosh(
-    es: EffectSizeResult,
     result: MetaResult,
     *,
     max_subsets: int = 10_000,
@@ -4190,10 +4106,8 @@ def gosh(
 
     Parameters
     ----------
-    es : EffectSizeResult
-        Effect sizes and sampling variances from `effect_size()`.
     result : MetaResult
-        Pooled result from `meta()`; provides the pooling method (a GOSH
+        Pooled result from `meta()`; provides the studies and the pooling method (a GOSH
         analysis has no test or CI, so `conf_level` and `hartung_knapp` play
         no part).
     max_subsets : int
@@ -4235,11 +4149,11 @@ def gosh(
     })
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es, method="DL")
-    gr = gd.gosh(es, m)
+    gr = gd.gosh(m)
     gr
     ```
     """
-    es, _ = _omit_missing(es, "gosh", warn=False)
+    es = _check_meta_result(result, "gosh").es
     k = es.k
     yi = es.yi
     vi = es.vi
@@ -4390,8 +4304,7 @@ class FailsafeResult:
 
 
 def failsafe(
-    es: EffectSizeResult,
-    result: MetaResult | None = None,
+    x: EffectSizeResult | MetaResult,
     *,
     alpha: float = 0.05,
     d_target: float | None = None,
@@ -4406,11 +4319,10 @@ def failsafe(
 
     Parameters
     ----------
-    es : EffectSizeResult
-        Effect sizes and sampling variances from `effect_size()`.
-    result : MetaResult, optional
-        Pooled result from `meta()`. It is only stored on the result: all three statistics are
-        computed from `es`, as in metafor.
+    x : EffectSizeResult or MetaResult
+        Effect sizes from `effect_size()`, or a pooled result from `meta()`. All three statistics
+        are computed from the effect sizes alone, as in metafor; a pooled result is only stored
+        on the returned object.
     alpha : float
         Significance level. Default 0.05. Rosenthal's N uses it one-sided, and Rosenberg's N
         two-sided, as in metafor.
@@ -4473,7 +4385,7 @@ def failsafe(
         raise ValueError("`d_target` must be finite.")
     if not np.isfinite(d_missing):
         raise ValueError("`d_missing` must be finite.")
-    es, _ = _omit_missing(es, "failsafe", warn=result is None)
+    es, result = _es_or_result(x, "failsafe")
     yi = np.asarray(es.yi, dtype=float)
     vi = np.asarray(es.vi, dtype=float)
     k = len(yi)
@@ -4825,7 +4737,7 @@ def meta3(
         raise ValueError(
             f"`cluster` needs one label per effect size ({es.k}); got {len(cluster_arr)}."
         )
-    es, keep = _omit_missing(es, "meta3", warn=True)
+    es, keep = _omit_missing(es, "meta3")
     cluster_arr = _keep_rows(cluster_arr, keep)
     yi = np.asarray(es.yi, dtype=np.float64)
     vi = np.asarray(es.vi, dtype=np.float64)
@@ -5183,7 +5095,6 @@ class SelectionResult:
 
 
 def selection_model(
-    es: EffectSizeResult,
     result: MetaResult,
     *,
     cuts: float | tuple[float, ...] = _DEFAULT_CUTS,
@@ -5200,12 +5111,10 @@ def selection_model(
 
     Parameters
     ----------
-    es : EffectSizeResult
-        Effect sizes and sampling variances from `effect_size()`.
     result : MetaResult
-        Unadjusted pooled result from `meta()`. Fixed-effects input (`"FE"`/`"CE"`) fixes τ² at
-        0; otherwise τ² is estimated. The model without selection is refitted by ML for the
-        likelihood-ratio test, as metafor does.
+        Unadjusted pooled result from `meta()`, which provides the studies. Fixed-effects input
+        (`"FE"`/`"CE"`) fixes τ² at 0; otherwise τ² is estimated. The model without selection is
+        refitted by ML for the likelihood-ratio test, as metafor does.
     cuts : float or tuple of float
         Upper bounds of the p-value intervals, in (0, 1]; 1 is appended if missing. The default
         `(0.025, 1.0)` is the three-parameter selection model, which separates studies that are
@@ -5259,9 +5168,10 @@ def selection_model(
     })
     es = gd.effect_size(bcg, measure="RR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es)
-    gd.selection_model(es, m, alternative="less")
+    gd.selection_model(m, alternative="less")
     ```
     """
+    es = _check_meta_result(result, "selection_model").es
     if alternative not in _SEL_ALTERNATIVES:
         valid = ", ".join(f'"{a}"' for a in _SEL_ALTERNATIVES)
         raise ValueError(f"Unknown alternative {alternative!r}. Valid: {valid}.")
@@ -5274,7 +5184,6 @@ def selection_model(
     if n_int < 2:
         raise ValueError("`cuts` needs at least one cutpoint below 1.")
 
-    es, _ = _omit_missing(es, "selection_model", warn=False)
     yi = np.asarray(es.yi, dtype=float)
     vi = np.asarray(es.vi, dtype=float)
     k = es.k
@@ -6158,7 +6067,6 @@ class PuniformResult:
 
 
 def puniform(
-    es: EffectSizeResult,
     result: MetaResult,
     *,
     side: str | None = None,
@@ -6177,11 +6085,9 @@ def puniform(
 
     Parameters
     ----------
-    es : EffectSizeResult
-        Effect sizes and sampling variances from `effect_size()`.
     result : MetaResult
-        Unadjusted pooled result from `meta()`, kept for comparison, and used to choose `side`
-        when it is not given.
+        Unadjusted pooled result from `meta()`. It provides the studies, is kept for
+        comparison, and is used to choose `side` when it is not given.
     side : str or None
         `"right"` if significant positive effects are taken to be selected, `"left"` for
         negative ones. The R package has no default; here the default `None` takes the sign of
@@ -6242,9 +6148,10 @@ def puniform(
     })
     es = gd.effect_size(bcg, measure="RR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es)
-    gd.puniform(es, m)
+    gd.puniform(m)
     ```
     """
+    es = _check_meta_result(result, "puniform").es
     if side is None:
         side = "right" if result.estimate >= 0.0 else "left"
     if side not in _PU_SIDES:
@@ -6257,7 +6164,6 @@ def puniform(
     if not 0.0 < conf_level < 1.0:
         raise ValueError("`conf_level` must be in (0, 1).")
 
-    es, _ = _omit_missing(es, "puniform", warn=False)
     vi = np.asarray(es.vi, dtype=float)
     # Work on the right-hand side, as puniform does: flip left-sided effects.
     sgn = -1.0 if side == "left" else 1.0
@@ -6674,7 +6580,7 @@ def rve(
         if not np.all(np.isfinite(X_mat)):
             raise ValueError("`X` must be finite.")
 
-    es, keep = _omit_missing(es, "rve", warn=True)
+    es, keep = _omit_missing(es, "rve")
     cluster_arr = _keep_rows(cluster_arr, keep)
     X_mat = _keep_rows(X_mat, keep)
     yi = np.asarray(es.yi, dtype=float)
@@ -7261,7 +7167,6 @@ class EquivResult:
 
 
 def equiv_test(
-    es: EffectSizeResult,
     result: MetaResult,
     *,
     lower: float,
@@ -7277,11 +7182,8 @@ def equiv_test(
 
     Parameters
     ----------
-    es : EffectSizeResult
-        Effect sizes used to fit `result`. They are only checked against `result` (same number
-        of studies and measure); the tests use the pooled estimate and its SE.
     result : MetaResult
-        Pooled result from `meta()`.
+        Pooled result from `meta()`. The tests use its pooled estimate and SE.
     lower : float
         Lower equivalence bound. Must be less than `upper`.
     upper : float
@@ -7297,8 +7199,7 @@ def equiv_test(
     Raises
     ------
     ValueError
-        If `lower` or `upper` is not finite, `lower >= upper`, `alpha` is not in (0, 0.5), or
-        `es` does not match `result`.
+        If `lower` or `upper` is not finite, `lower >= upper`, or `alpha` is not in (0, 0.5).
 
     Notes
     -----
@@ -7329,16 +7230,16 @@ def equiv_test(
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es)
     # Test equivalence on log scale with ±log(2) bounds
-    gd.equiv_test(es, m, lower=-np.log(2), upper=np.log(2))
+    gd.equiv_test(m, lower=-np.log(2), upper=np.log(2))
     ```
     """
+    _check_meta_result(result, "equiv_test")
     if not (np.isfinite(lower) and np.isfinite(upper)):
         raise ValueError("`lower` and `upper` must be finite.")
     if not lower < upper:
         raise ValueError(f"`lower` must be less than `upper`; got lower={lower}, upper={upper}.")
     if not 0.0 < alpha < 0.5:
         raise ValueError("`alpha` must be in (0, 0.5).")
-    _check_es_matches(es, result, "equiv_test")
 
     mu = float(result.estimate)
     se = float(result.se)
@@ -7502,7 +7403,6 @@ class ProfileCIResult:
 
 
 def profile_ci(
-    es: EffectSizeResult,
     result: MetaResult,
     *,
     conf_level: float | None = None,
@@ -7521,11 +7421,10 @@ def profile_ci(
 
     Parameters
     ----------
-    es : EffectSizeResult
-        Effect sizes and sampling variances that `result` was fitted to.
     result : MetaResult
-        Pooled result from `meta()`. It sets the model (random or fixed effects) and the
-        default confidence level; the Hartung-Knapp adjustment does not apply.
+        Pooled result from `meta()`. It provides the studies, and sets the model (random or
+        fixed effects) and the default confidence level; the Hartung-Knapp adjustment does not
+        apply.
     conf_level : float, optional
         Confidence level, in (0, 1). Defaults to `result.conf_level`.
 
@@ -7536,8 +7435,7 @@ def profile_ci(
     Raises
     ------
     ValueError
-        If `conf_level` is not in (0, 1), the effect sizes or sampling variances are not
-        finite, a sampling variance is not positive, or `es` does not match `result`.
+        If `conf_level` is not in (0, 1).
     RuntimeError
         If a confidence limit can't be bracketed.
 
@@ -7567,14 +7465,14 @@ def profile_ci(
     })
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es, method="ML")
-    gd.profile_ci(es, m)
+    gd.profile_ci(m)
     ```
     """
+    es = _check_meta_result(result, "profile_ci").es
     if conf_level is None:
         conf_level = result.conf_level
     if not 0.0 < conf_level < 1.0:
         raise ValueError("`conf_level` must be in (0, 1).")
-    es, _ = _check_es_matches(es, result, "profile_ci")
     yi = np.asarray(es.yi, dtype=float)
     vi = np.asarray(es.vi, dtype=float)
 
