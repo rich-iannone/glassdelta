@@ -129,13 +129,17 @@ class TestValidation:
         with pytest.raises(ValueError, match="all effect sizes are equal"):
             doi(_es(yi=np.full(6, 0.3), vi=VI))
 
-    @pytest.mark.parametrize(
-        ("yi", "vi"),
-        [([0.1, np.nan, 0.3], [0.01, 0.02, 0.03]), ([0.1, 0.2, 0.3], [0.01, np.inf, 0.03])],
-    )
-    def test_non_finite(self, yi, vi) -> None:
+    def test_non_finite(self) -> None:
         with pytest.raises(ValueError, match="finite"):
-            doi(_es(yi=yi, vi=vi))
+            doi(_es(yi=[0.1, 0.2, 0.3], vi=[0.01, np.inf, 0.03]))
+
+    def test_nan_study_omitted(self) -> None:
+        with pytest.warns(UserWarning, match="1 study with a NaN yi or vi omitted from doi"):
+            res = doi(_es(yi=[0.1, np.nan, 0.3, 0.5], vi=[0.01, 0.02, 0.03, 0.04]))
+        expected = doi(_es(yi=[0.1, 0.3, 0.5], vi=[0.01, 0.03, 0.04]))
+        assert res.k == 3
+        assert res.lfk == expected.lfk
+        assert sorted(res.labels) == ["Study 1", "Study 3", "Study 4"]
 
     def test_non_positive_variance(self) -> None:
         with pytest.raises(ValueError, match="positive"):
