@@ -59,7 +59,8 @@ removing that study, along with τ² and I².
 
 `loo_result.plot()` renders a stripped forest-plot layout: each row shows the
 CI for the sub-model that excluded that study. The orange dashed line is the
-full-data pooled estimate.
+full-data pooled estimate. It is a thin wrapper around `gd.loo_plot(loo_result)`;
+`loo_result.forest()` draws the full forest-plot layout (see the LOO forest plot guide).
 
 ```{python}
 loo_result.plot()
