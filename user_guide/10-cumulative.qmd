@@ -62,7 +62,8 @@ per-step p-values (`pvals`), H² (`h2s`), and Q (`qs`).
 ## The cumulative plot
 
 `c.plot()` renders each accumulation step as a row. The orange dashed line is
-the final full-data estimate.
+the final full-data estimate. It is a thin wrapper around `gd.cumulative_plot(c)`;
+`c.forest()` draws the forest-plot layout (see the cumulative forest plot guide).
 
 ```{python}
 c.plot()
