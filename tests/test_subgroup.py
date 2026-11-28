@@ -31,7 +31,7 @@ def _result(es: EffectSizeResult | None = None, method: str = "REML"):
 
 def _sg(method: str = "REML", measure: str = "SMD") -> SubgroupResult:
     es = _es(measure)
-    return subgroup(es, _result(es, method), GROUPS)
+    return subgroup(_result(es, method), GROUPS)
 
 
 # ── subgroup() ────────────────────────────────────────────────────────────────
@@ -40,7 +40,7 @@ def _sg(method: str = "REML", measure: str = "SMD") -> SubgroupResult:
 class TestSubgroup:
     def test_pi_type_propagated(self) -> None:
         es = _es()
-        sg = subgroup(es, meta(es, pi_type="riley"), GROUPS)
+        sg = subgroup(meta(es, pi_type="riley"), GROUPS)
         for name, res in sg.results.items():
             idx = [i for i, g in enumerate(GROUPS) if g == name]
             ref = meta(EffectSizeResult(yi=YI[idx], vi=VI[idx], measure="SMD"), pi_type="riley")
@@ -59,7 +59,7 @@ class TestSubgroup:
         m = _result(es)
         # First-appearance order: B appears at index 3 before A wraps up
         groups = ["B", "A", "B", "A", "B", "A"]
-        sg = subgroup(es, m, groups)
+        sg = subgroup(m, groups)
         assert sg.group_names == ["B", "A"]
 
     def test_results_dict_keys(self) -> None:
@@ -116,7 +116,7 @@ class TestSubgroup:
     @pytest.mark.parametrize("method", ["REML", "DL", "FE"])
     def test_q_between_tests_the_subgroup_estimates(self, method: str, hk: bool) -> None:
         es = _es()
-        sg = subgroup(es, meta(es, method=method, hartung_knapp=hk), GROUPS)
+        sg = subgroup(meta(es, method=method, hartung_knapp=hk), GROUPS)
         est = np.array([sg.results[g].estimate for g in sg.group_names])
         w = 1.0 / np.array([sg.results[g].se for g in sg.group_names]) ** 2
         mu = float(np.sum(w * est) / w.sum())
@@ -126,14 +126,9 @@ class TestSubgroup:
         # Group A lies exactly on its pooled estimate, so its Hartung-Knapp SE is 0.
         yi = np.array([0.3, 0.3, 0.3, 0.2, 0.4, 0.6])
         es = EffectSizeResult(yi=yi, vi=VI.copy(), measure="SMD")
-        sg = subgroup(es, meta(es, method="FE", hartung_knapp=True), GROUPS)
+        sg = subgroup(meta(es, method="FE", hartung_knapp=True), GROUPS)
         assert sg.results["A"].se == 0.0
         assert np.isnan(sg.q_between) and np.isnan(sg.q_between_pvalue)
-
-    def test_es_must_match_result(self) -> None:
-        m = meta(EffectSizeResult(yi=YI[:4], vi=VI[:4], measure="SMD"))
-        with pytest.raises(ValueError, match="fitted to"):
-            subgroup(_es(), m, GROUPS)
 
     def test_homogeneous_groups_low_q_between(self) -> None:
         # Identical effects per group → Q_between near 0
@@ -141,7 +136,7 @@ class TestSubgroup:
         vi = np.array([0.01, 0.02, 0.015, 0.01, 0.02, 0.015])
         es = EffectSizeResult(yi=yi, vi=vi, measure="SMD")
         m = meta(es)
-        sg = subgroup(es, m, GROUPS)
+        sg = subgroup(m, GROUPS)
         assert sg.q_between >= 0.0
 
     def test_method_propagated(self) -> None:
@@ -154,7 +149,7 @@ class TestSubgroup:
     def test_conf_level_propagated(self) -> None:
         es = _es()
         m = meta(es, conf_level=0.90)
-        sg = subgroup(es, m, GROUPS)
+        sg = subgroup(m, GROUPS)
         assert sg.conf_level == 0.90
         for r in sg.results.values():
             assert r.conf_level == 0.90
@@ -162,7 +157,7 @@ class TestSubgroup:
     def test_hartung_knapp_propagated(self) -> None:
         es = _es()
         m = meta(es, hartung_knapp=True)
-        sg = subgroup(es, m, GROUPS)
+        sg = subgroup(m, GROUPS)
         assert sg.hartung_knapp is True
 
     def test_measure_stored(self) -> None:
@@ -170,39 +165,38 @@ class TestSubgroup:
 
     def test_original_stored(self) -> None:
         m = _result()
-        es = _es()
-        sg = subgroup(es, m, GROUPS)
+        sg = subgroup(m, GROUPS)
         assert sg.original is m
 
     def test_wrong_groups_length_raises(self) -> None:
         es = _es()
         m = _result(es)
         with pytest.raises(ValueError, match="Length"):
-            subgroup(es, m, ["A", "B"])  # too short
+            subgroup(m, ["A", "B"])  # too short
 
     def test_single_group_raises(self) -> None:
         es = _es()
         m = _result(es)
         with pytest.raises(ValueError, match="2 distinct groups"):
-            subgroup(es, m, ["A"] * K)
+            subgroup(m, ["A"] * K)
 
     def test_group_with_one_study_raises(self) -> None:
         es = _es()
         m = _result(es)
         groups = ["A", "B", "B", "B", "B", "B"]
         with pytest.raises(ValueError, match="fewer than 2"):
-            subgroup(es, m, groups)
+            subgroup(m, groups)
 
     def test_groups_as_list(self) -> None:
         es = _es()
         m = _result(es)
-        sg = subgroup(es, m, GROUPS)
+        sg = subgroup(m, GROUPS)
         assert sg.group_names == ["A", "B"]
 
     def test_groups_as_numpy_array(self) -> None:
         es = _es()
         m = _result(es)
-        sg = subgroup(es, m, np.array(GROUPS))
+        sg = subgroup(m, np.array(GROUPS))
         assert sg.group_names == ["A", "B"]
 
     def test_accessible_from_top_level(self) -> None:
@@ -210,13 +204,13 @@ class TestSubgroup:
 
         es = _es()
         m = _result(es)
-        sg = gd.subgroup(es, m, GROUPS)
+        sg = gd.subgroup(m, GROUPS)
         assert isinstance(sg, gd.SubgroupResult)
 
     def test_method_on_meta_result(self) -> None:
         es = _es()
         m = _result(es)
-        sg = m.subgroup(es, GROUPS)
+        sg = m.subgroup(GROUPS)
         assert isinstance(sg, SubgroupResult)
 
     def test_repr_contains_key_info(self) -> None:
@@ -232,7 +226,7 @@ class TestSubgroup:
         groups = ["X", "X", "X", "Y", "Y", "Y", "Z", "Z", "Z"]
         es = EffectSizeResult(yi=yi, vi=vi, measure="SMD")
         m = meta(es)
-        sg = subgroup(es, m, groups)
+        sg = subgroup(m, groups)
         assert len(sg.group_names) == 3
         assert sg.q_between_df == 2
 
@@ -300,7 +294,7 @@ class TestSubgroupPlot:
         pytest.importorskip("altair")
         es = _es()
         m = meta(es, hartung_knapp=True)
-        sg = subgroup(es, m, GROUPS)
+        sg = subgroup(m, GROUPS)
         spec_str = str(subgroup_plot(sg).to_dict())
         assert "HK-adjusted" in spec_str
 
@@ -317,51 +311,44 @@ class TestSubgroupPlot:
 class TestGroupedForestPlot:
     def test_returns_hconcat_chart(self) -> None:
         altair = pytest.importorskip("altair")
-        es = _es()
         sg = _sg()
-        chart = grouped_forest_plot(es, sg, GROUPS)
+        chart = grouped_forest_plot(sg)
         assert isinstance(chart, altair.HConcatChart)
 
     def test_method_on_subgroup_result(self) -> None:
         pytest.importorskip("altair")
-        es = _es()
         sg = _sg()
-        chart = sg.forest(es, GROUPS)
+        chart = sg.forest()
         assert chart is not None
 
     def test_spec_has_hconcat(self) -> None:
         pytest.importorskip("altair")
-        es = _es()
         sg = _sg()
-        spec = grouped_forest_plot(es, sg, GROUPS).to_dict()
+        spec = grouped_forest_plot(sg).to_dict()
         assert "hconcat" in spec
 
     def test_subtotal_rows_appear(self) -> None:
         pytest.importorskip("altair")
-        es = _es()
         sg = _sg()
-        spec_str = str(grouped_forest_plot(es, sg, GROUPS).to_dict())
+        spec_str = str(grouped_forest_plot(sg).to_dict())
         assert "Subtotal" in spec_str
 
     def test_overall_row_appears_by_default(self) -> None:
         pytest.importorskip("altair")
-        es = _es()
         sg = _sg()
-        spec_str = str(grouped_forest_plot(es, sg, GROUPS).to_dict())
+        spec_str = str(grouped_forest_plot(sg).to_dict())
         assert "Overall" in spec_str
 
     def test_overall_row_suppressed(self) -> None:
         pytest.importorskip("altair")
-        es = _es()
         sg = _sg()
-        spec_str = str(grouped_forest_plot(es, sg, GROUPS, add_overall=False).to_dict())
+        spec_str = str(grouped_forest_plot(sg, add_overall=False).to_dict())
         assert "Overall" not in spec_str
 
     def test_group_names_appear(self) -> None:
         pytest.importorskip("altair")
-        es = _es()
         sg = _sg()
-        spec_str = str(grouped_forest_plot(es, sg, GROUPS).to_dict())
+        spec_str = str(grouped_forest_plot(sg).to_dict())
         assert "A" in spec_str
         assert "B" in spec_str
 
@@ -370,61 +357,50 @@ class TestGroupedForestPlot:
         labels = ["S1", "S2", "S3", "S4", "S5", "S6"]
         es = EffectSizeResult(yi=YI.copy(), vi=VI.copy(), measure="SMD", labels=labels)
         m = meta(es)
-        sg = subgroup(es, m, GROUPS)
-        spec_str = str(grouped_forest_plot(es, sg, GROUPS).to_dict())
+        sg = subgroup(m, GROUPS)
+        spec_str = str(grouped_forest_plot(sg).to_dict())
         for label in labels:
             assert label in spec_str
 
     def test_footer_contains_q_between(self) -> None:
         pytest.importorskip("altair")
-        es = _es()
         sg = _sg()
-        spec_str = str(grouped_forest_plot(es, sg, GROUPS).to_dict())
+        spec_str = str(grouped_forest_plot(sg).to_dict())
         assert "Q_between" in spec_str
 
     def test_footer_contains_weight_note(self) -> None:
         pytest.importorskip("altair")
-        es = _es()
         sg = _sg()
-        spec_str = str(grouped_forest_plot(es, sg, GROUPS).to_dict())
+        spec_str = str(grouped_forest_plot(sg).to_dict())
         assert "weight within subgroup" in spec_str
 
     def test_back_transform_or(self) -> None:
         pytest.importorskip("altair")
         es_or = EffectSizeResult(yi=YI.copy(), vi=VI.copy(), measure="OR")
         m = meta(es_or)
-        sg = subgroup(es_or, m, GROUPS)
-        spec_str = str(grouped_forest_plot(es_or, sg, GROUPS).to_dict())
+        sg = subgroup(m, GROUPS)
+        spec_str = str(grouped_forest_plot(sg).to_dict())
         assert "Odds Ratio" in spec_str
 
     def test_no_back_transform_or(self) -> None:
         pytest.importorskip("altair")
         es_or = EffectSizeResult(yi=YI.copy(), vi=VI.copy(), measure="OR")
         m = meta(es_or)
-        sg = subgroup(es_or, m, GROUPS)
-        spec_str = str(grouped_forest_plot(es_or, sg, GROUPS, back_transform=False).to_dict())
+        sg = subgroup(m, GROUPS)
+        spec_str = str(grouped_forest_plot(sg, back_transform=False).to_dict())
         assert "Log Odds Ratio" in spec_str
 
     def test_custom_x_label(self) -> None:
         pytest.importorskip("altair")
-        es = _es()
         sg = _sg()
-        spec_str = str(grouped_forest_plot(es, sg, GROUPS, x_label="Custom").to_dict())
+        spec_str = str(grouped_forest_plot(sg, x_label="Custom").to_dict())
         assert "Custom" in spec_str
 
     def test_custom_width(self) -> None:
         pytest.importorskip("altair")
-        es = _es()
         sg = _sg()
-        chart = grouped_forest_plot(es, sg, GROUPS, width=900)
+        chart = grouped_forest_plot(sg, width=900)
         assert chart is not None
-
-    def test_wrong_groups_length_raises(self) -> None:
-        pytest.importorskip("altair")
-        es = _es()
-        sg = _sg()
-        with pytest.raises(ValueError, match="must equal k"):
-            grouped_forest_plot(es, sg, GROUPS[:3])
 
     def test_three_groups(self) -> None:
         pytest.importorskip("altair")
@@ -433,8 +409,8 @@ class TestGroupedForestPlot:
         groups = ["A", "A", "A", "B", "B", "B", "C", "C", "C"]
         es = EffectSizeResult(yi=yi, vi=vi, measure="SMD")
         m = meta(es)
-        sg = subgroup(es, m, groups)
-        spec_str = str(grouped_forest_plot(es, sg, groups).to_dict())
+        sg = subgroup(m, groups)
+        spec_str = str(grouped_forest_plot(sg).to_dict())
         assert "Subtotal" in spec_str
         assert "Overall" in spec_str
 
@@ -443,6 +419,6 @@ class TestGroupedForestPlot:
         pytest.importorskip("altair")
         es = _es()
         m = meta(es, method=method)
-        sg = subgroup(es, m, GROUPS)
-        chart = grouped_forest_plot(es, sg, GROUPS)
+        sg = subgroup(m, GROUPS)
+        chart = grouped_forest_plot(sg)
         assert chart is not None
