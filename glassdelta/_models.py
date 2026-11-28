@@ -89,6 +89,78 @@ def _pool(yi: NDArray[_F64], wi: NDArray[_F64]) -> tuple[float, float, float]:
     return mu, v, q
 
 
+def _omit_missing(
+    es: EffectSizeResult, fn: str, *, warn: bool
+) -> tuple[EffectSizeResult, NDArray[np.bool_] | None]:
+    """Drop the studies with a NaN yᵢ or vᵢ, as metafor's default `na.action = "na.omit"` does.
+
+    Returns the complete studies and the mask of those kept, or `es` itself and `None` when no
+    study is missing. The kept studies keep their labels (by default "Study i" for the i-th study
+    of `es`). Warns if `warn` (functions given a fitted result omit silently, since `meta()`
+    warned). Raises for infinite values, non-positive variances, or when no study is left.
+    """
+    yi, vi = es.yi, es.vi
+    keep = ~(np.isnan(yi) | np.isnan(vi))
+    if np.isinf(yi[keep]).any() or np.isinf(vi[keep]).any():
+        raise ValueError(
+            f"{fn}() needs finite effect sizes and sampling variances; use NaN for a missing value."
+        )
+    if np.any(vi[keep] <= 0):
+        raise ValueError(f"{fn}() needs positive sampling variances.")
+    if keep.all():
+        return es, None
+    if not keep.any():
+        raise ValueError(f"{fn}() needs at least one study with a yi and vi; all are NaN.")
+    labels = es.labels if es.labels is not None else [f"Study {i + 1}" for i in range(es.k)]
+    if warn:
+        dropped = np.flatnonzero(~keep)
+        n = len(dropped)
+        warnings.warn(
+            f"{n} {'study' if n == 1 else 'studies'} with a NaN yi or vi omitted from {fn}(): "
+            f"{', '.join(labels[i] for i in dropped)}.",
+            stacklevel=3,
+        )
+    complete = EffectSizeResult(
+        yi=yi[keep],
+        vi=vi[keep],
+        measure=es.measure,
+        labels=[labels[i] for i in np.flatnonzero(keep)],
+        ni=None if es.ni is None else es.ni[keep],
+    )
+    return complete, keep
+
+
+def _keep_rows(values: Any, keep: NDArray[np.bool_] | None) -> Any:
+    """`values` without the studies that `_omit_missing()` dropped, if it has one per study.
+
+    Leaves `values` as it is when nothing was dropped or its length doesn't match, for the
+    caller's own length check.
+    """
+    if keep is None or len(values) != keep.size:
+        return values
+    if isinstance(values, np.ndarray):
+        return values[keep]
+    return [v for v, kept in zip(values, keep, strict=True) if kept]
+
+
+def _check_es_matches(
+    es: EffectSizeResult, result: MetaResult, fn: str
+) -> tuple[EffectSizeResult, NDArray[np.bool_] | None]:
+    """Raise if `es` can't be the data that `result` was fitted to.
+
+    Returns the complete studies of `es` and the mask of those kept (see `_omit_missing()`),
+    which are what `result` was fitted to.
+    """
+    complete, keep = _omit_missing(es, fn, warn=False)
+    if complete.k != result.k or es.measure != result.measure:
+        omitted = "" if keep is None else " without its NaN studies"
+        raise ValueError(
+            f"{fn}() needs the `es` that `result` was fitted to: `es` has k={complete.k}"
+            f"{omitted} ({es.measure}), `result` has k={result.k} ({result.measure})."
+        )
+    return complete, keep
+
+
 # ── τ² estimators ─────────────────────────────────────────────────────────────
 #
 # Each estimator is implemented once, for a mixed-effects model with design matrix X, following
@@ -303,6 +375,13 @@ def _tau2_mixed(
             if tau2_hat < 0.99 * upper:
                 break
             upper *= 10.0
+        if not opt.success:  # type: ignore[union-attr]
+            warnings.warn(
+                f"The bounded optimisation of the {method} likelihood did not converge either; "
+                "the τ² estimate may be inaccurate.",
+                RuntimeWarning,
+                stacklevel=3,
+            )
         tau2_hat = _tau2_score_root(yi, vi, X, tau2_hat, reml)
 
     # metafor's `ll0check`. Log-likelihood differences do not depend on the scale of y.
@@ -705,7 +784,10 @@ class MetaResult:
         -------
         EggerResult
         """
-        _check_es_matches(es, self, "egger_test")
+        es, keep = _check_es_matches(es, self, "egger_test")
+        if ni is not None and keep is not None:
+            ni_arr = np.asarray(ni, dtype=np.float64)
+            ni = ni_arr[keep] if ni_arr.shape == keep.shape else ni_arr
         return egger_test(
             es,
             model=model,
@@ -1169,6 +1251,12 @@ def meta(
     As in metafor, a single study can be pooled with any method: τ² is 0, so the result is that
     study's estimate and standard error, with I² = 0 and H² = 1, and no CI for τ² or I².
 
+    Studies with a missing (NaN) yᵢ or vᵢ are omitted with a warning, as metafor's default
+    `na.action = "na.omit"` does, and `k` counts the studies that remain. The functions that take
+    a fitted result as well as `es` (`loo()`, `subgroup()`, `metareg()`, the plots, and so on)
+    omit the same studies silently, together with the matching entries of their per-study
+    arguments. Infinite values and zero or negative variances raise a `ValueError`.
+
     Examples
     --------
     Pool log odds ratios from BCG-trial data using REML random effects:
@@ -1198,6 +1286,7 @@ def meta(
     if pi_type not in ("default", "simple", "riley", "t"):
         raise ValueError(f"`pi_type` must be 'default', 'simple', 'riley' or 't'; got {pi_type!r}.")
 
+    es, _ = _omit_missing(es, "meta", warn=True)
     yi = es.yi
     vi = es.vi
     k = es.k
@@ -1483,6 +1572,7 @@ def egger_test(
     gd.egger_test(es, model="lm")
     ```
     """
+    es, keep = _omit_missing(es, "egger_test", warn=True)
     k = es.k
     if k < 3:
         raise ValueError(f"egger_test requires k ≥ 3 studies; got k={k}.")
@@ -1505,6 +1595,8 @@ def egger_test(
         x = vi
     else:
         n = es.ni if ni is None else np.asarray(ni, dtype=np.float64)
+        if n is not None and keep is not None and n.shape == keep.shape:
+            n = n[keep]  # an `ni` for every study of `es`, including those omitted
         if n is None:
             raise ValueError(
                 f"predictor={predictor!r} needs sample sizes: pass `ni`, or compute `es` with "
@@ -1643,6 +1735,7 @@ def begg_test(es: EffectSizeResult) -> BeggResult:
     gd.begg_test(es)
     ```
     """
+    es, _ = _omit_missing(es, "begg_test", warn=True)
     yi = es.yi.copy()
     vi = es.vi.copy()
     k = len(yi)
@@ -1878,6 +1971,7 @@ def loo(
     loo
     ```
     """
+    es, _ = _omit_missing(es, "loo", warn=False)
     k = es.k
     if k < 2:
         raise ValueError(f"loo requires k ≥ 2 studies; got k={k}.")
@@ -2157,7 +2251,8 @@ def subgroup(
     gd.subgroup(es, m, bcg["latitude"])
     ```
     """
-    _check_es_matches(es, result, "subgroup")
+    es, keep = _check_es_matches(es, result, "subgroup")
+    groups = _keep_rows(groups, keep)
     yi = es.yi
     vi = es.vi
     k = es.k
@@ -2230,8 +2325,14 @@ def subgroup(
 # ── Meta-regression ───────────────────────────────────────────────────────────
 
 
-def _build_design_matrix(moderators: Any, k: int) -> tuple[NDArray[_F64], list[str]]:
-    """Parse moderators into a design matrix X (intercept included) and names."""
+def _build_design_matrix(
+    moderators: Any, k: int, keep: NDArray[np.bool_] | None = None
+) -> tuple[NDArray[_F64], list[str]]:
+    """Parse moderators into a design matrix X (intercept included) and names.
+
+    `keep` drops the moderator values of the studies that `_omit_missing()` dropped, before the
+    string moderators are dummy-coded.
+    """
     # Normalize to dict
     mod_dict: dict[str, Any]
     try:
@@ -2257,7 +2358,7 @@ def _build_design_matrix(moderators: Any, k: int) -> tuple[NDArray[_F64], list[s
     names: list[str] = ["intercept"]
 
     for name, values in mod_dict.items():
-        arr = np.asarray(values)
+        arr = _keep_rows(np.asarray(values), keep)
         if arr.shape[0] != k:
             raise ValueError(f"Moderator {name!r} has length {arr.shape[0]}, expected {k}.")
         if arr.dtype.kind in ("U", "S", "O"):  # string/categorical -> dummies
@@ -2596,12 +2697,12 @@ def metareg(
     gd.metareg(es, m, {"ablat": bcg["ablat"]})
     ```
     """
-    _check_es_matches(es, result, "metareg")
+    es, keep = _check_es_matches(es, result, "metareg")
     yi = es.yi
     vi = es.vi
     k = es.k
 
-    X, names = _build_design_matrix(moderators, k)
+    X, names = _build_design_matrix(moderators, k, keep)
     p = X.shape[1]
 
     if k <= p:
@@ -2931,16 +3032,19 @@ def cumulative(
     gd.cumulative(es, m)
     ```
     """
+    if order is None:
+        order_list: list[int] = list(range(es.k))
+    else:
+        order_list = [int(i) for i in order]
+        if sorted(order_list) != list(range(es.k)):
+            raise ValueError(f"`order` must be a permutation of range({es.k}).")
+    es, keep = _omit_missing(es, "cumulative", warn=False)
+    if keep is not None:  # renumber the complete studies, in the same order
+        position = np.cumsum(keep) - 1
+        order_list = [int(position[i]) for i in order_list if keep[i]]
     k = es.k
     yi = es.yi
     vi = es.vi
-
-    if order is None:
-        order_list: list[int] = list(range(k))
-    else:
-        order_list = [int(i) for i in order]
-        if sorted(order_list) != list(range(k)):
-            raise ValueError(f"`order` must be a permutation of range({k}).")
 
     default_labels = [f"Study {i + 1}" for i in range(k)]
     all_labels = es.labels if es.labels is not None else default_labels
@@ -3234,13 +3338,13 @@ def trimfill(
     gd.trimfill(es, m)
     ```
     """
+    es, _ = _check_es_matches(es, result, "trimfill")
     yi_orig = es.yi.copy()
     vi_orig = es.vi.copy()
     k = es.k
 
     if k < 3:
         raise ValueError("trimfill requires k >= 3 studies.")
-    _check_es_matches(es, result, "trimfill")
     if side is not None and side not in ("left", "right"):
         raise ValueError("`side` must be 'left', 'right' or None.")
     if estimator not in _TF_ESTIMATORS:
@@ -3453,10 +3557,10 @@ def baujat(
     gd.baujat(es, m)
     ```
     """
+    es, _ = _check_es_matches(es, result, "baujat")
     k = es.k
     if k < 3:
         raise ValueError("baujat requires k >= 3 studies.")
-    _check_es_matches(es, result, "baujat")
 
     heterogeneity = (es.yi - result.estimate) ** 2 / (es.vi + result.tau2)
 
@@ -3646,10 +3750,10 @@ def influence(
     gd.influence(es, m)
     ```
     """
+    es, _ = _check_es_matches(es, result, "influence")
     k = es.k
     if k < 3:
         raise ValueError("influence requires k >= 3 studies.")
-    _check_es_matches(es, result, "influence")
 
     yi = es.yi
     vi = es.vi
@@ -3902,19 +4006,17 @@ def doi(
     gd.doi(es)
     ```
     """
+    if result is None:
+        es, _ = _omit_missing(es, "doi", warn=True)
+    else:
+        es, _ = _check_es_matches(es, result, "doi")
     yi = np.asarray(es.yi, dtype=float)
     vi = np.asarray(es.vi, dtype=float)
     k = len(yi)
     if k < 2:
         raise ValueError("doi() needs at least two studies.")
-    if not (np.all(np.isfinite(yi)) and np.all(np.isfinite(vi))):
-        raise ValueError("doi() needs finite effect sizes and sampling variances.")
-    if np.any(vi <= 0.0):
-        raise ValueError("doi() needs positive sampling variances.")
     if np.all(yi == yi[0]):
         raise ValueError("The LFK index is undefined when all effect sizes are equal.")
-    if result is not None:
-        _check_es_matches(es, result, "doi")
     labels_raw = es.labels if es.labels is not None else [f"Study {i + 1}" for i in range(k)]
 
     order = np.argsort(yi, kind="stable")
@@ -4137,6 +4239,7 @@ def gosh(
     gr
     ```
     """
+    es, _ = _omit_missing(es, "gosh", warn=False)
     k = es.k
     yi = es.yi
     vi = es.vi
@@ -4370,15 +4473,12 @@ def failsafe(
         raise ValueError("`d_target` must be finite.")
     if not np.isfinite(d_missing):
         raise ValueError("`d_missing` must be finite.")
+    es, _ = _omit_missing(es, "failsafe", warn=result is None)
     yi = np.asarray(es.yi, dtype=float)
     vi = np.asarray(es.vi, dtype=float)
     k = len(yi)
     if k < 2:
         raise ValueError("failsafe() needs at least two studies.")
-    if not (np.all(np.isfinite(yi)) and np.all(np.isfinite(vi))):
-        raise ValueError("failsafe() needs finite effect sizes and sampling variances.")
-    if np.any(vi <= 0.0):
-        raise ValueError("failsafe() needs positive sampling variances.")
 
     # Rosenthal: Stouffer's combined z, one-sided.
     sum_z = float(np.sum(yi / np.sqrt(vi)))
@@ -4720,14 +4820,16 @@ def meta3(
     method = method.upper()
     if method not in ("REML", "ML"):
         raise ValueError(f"method must be 'REML' or 'ML'; got {method!r}.")
+    cluster_arr = np.asarray(cluster)
+    if len(cluster_arr) != es.k:
+        raise ValueError(
+            f"`cluster` needs one label per effect size ({es.k}); got {len(cluster_arr)}."
+        )
+    es, keep = _omit_missing(es, "meta3", warn=True)
+    cluster_arr = _keep_rows(cluster_arr, keep)
     yi = np.asarray(es.yi, dtype=np.float64)
     vi = np.asarray(es.vi, dtype=np.float64)
     k = es.k
-    cluster_arr = np.asarray(cluster)
-    if len(cluster_arr) != k:
-        raise ValueError(
-            f"`cluster` needs one label per effect size ({k}); got {len(cluster_arr)}."
-        )
     if k < 2:
         raise ValueError(f"meta3() needs at least 2 effect sizes; got {k}.")
 
@@ -5172,11 +5274,10 @@ def selection_model(
     if n_int < 2:
         raise ValueError("`cuts` needs at least one cutpoint below 1.")
 
+    es, _ = _omit_missing(es, "selection_model", warn=False)
     yi = np.asarray(es.yi, dtype=float)
     vi = np.asarray(es.vi, dtype=float)
     k = es.k
-    if np.any(vi <= 0.0):
-        raise ValueError("selection_model() needs positive sampling variances.")
     fe = result.method.upper() in _METHODS_FE
     n_par = 1 + (0 if fe else 1) + (n_int - 1)
     if k < n_par:
@@ -6156,9 +6257,8 @@ def puniform(
     if not 0.0 < conf_level < 1.0:
         raise ValueError("`conf_level` must be in (0, 1).")
 
+    es, _ = _omit_missing(es, "puniform", warn=False)
     vi = np.asarray(es.vi, dtype=float)
-    if np.any(vi <= 0.0):
-        raise ValueError("puniform() needs positive sampling variances.")
     # Work on the right-hand side, as puniform does: flip left-sided effects.
     sgn = -1.0 if side == "left" else 1.0
     yi = sgn * np.asarray(es.yi, dtype=float)
@@ -6559,17 +6659,10 @@ def rve(
     if not 0.0 < conf_level < 1.0:
         raise ValueError("`conf_level` must be in (0, 1).")
 
-    yi = np.asarray(es.yi, dtype=float)
-    vi = np.asarray(es.vi, dtype=float)
     k = es.k
-    if not (np.all(np.isfinite(yi)) and np.all(np.isfinite(vi))):
-        raise ValueError("rve() needs finite effect sizes and sampling variances.")
-    if np.any(vi <= 0.0):
-        raise ValueError("rve() needs positive sampling variances.")
     cluster_arr = np.asarray(cluster)
     if cluster_arr.shape != (k,):
         raise ValueError(f"`cluster` must have one label per effect size ({k}).")
-
     if X is None:
         X_mat = np.ones((k, 1))
     else:
@@ -6580,6 +6673,13 @@ def rve(
             raise ValueError(f"`X` must have one row per effect size ({k}).")
         if not np.all(np.isfinite(X_mat)):
             raise ValueError("`X` must be finite.")
+
+    es, keep = _omit_missing(es, "rve", warn=True)
+    cluster_arr = _keep_rows(cluster_arr, keep)
+    X_mat = _keep_rows(X_mat, keep)
+    yi = np.asarray(es.yi, dtype=float)
+    vi = np.asarray(es.vi, dtype=float)
+    k = es.k
     p = X_mat.shape[1]
     if np.linalg.matrix_rank(X_mat) < p:
         raise ValueError("`X` is not of full column rank.")
@@ -6851,7 +6951,8 @@ def meta_mh(
     ----------
     data : DataFrame-like
         Study-level data with one row per study. Accepts pandas, polars, PyArrow, or any
-        Narwhals-compatible frame.
+        Narwhals-compatible frame. Studies with a missing (NaN) count are omitted with a
+        warning, as in metafor.
     ai : str
         Column name for events in the treatment group.
     bi : str
@@ -6903,6 +7004,23 @@ def meta_mh(
 
     frame = nw.from_native(data, eager_only=True)
     a, b, c, d = (np.asarray(frame[col].to_numpy(), dtype=np.float64) for col in (ai, bi, ci, di))
+    missing = np.isnan(a) | np.isnan(b) | np.isnan(c) | np.isnan(d)
+    if missing.any():  # metafor omits these studies, with a warning
+        if labels is None:
+            names = [f"Study {i + 1}" for i in range(len(a))]
+        else:
+            names = [str(v) for v in (frame[labels] if isinstance(labels, str) else labels)]
+        dropped = np.flatnonzero(missing)
+        n_dropped = len(dropped)
+        warnings.warn(
+            f"{n_dropped} {'study' if n_dropped == 1 else 'studies'} with NaN counts omitted "
+            f"from meta_mh(): {', '.join(names[i] for i in dropped)}.",
+            stacklevel=2,
+        )
+        frame = frame[np.flatnonzero(~missing).tolist()]
+        a, b, c, d = a[~missing], b[~missing], c[~missing], d[~missing]
+        if len(a) == 0:
+            raise ValueError("meta_mh() needs at least one study without NaN counts.")
     k = len(a)
     n1 = a + b
     n2 = c + d
@@ -7005,8 +7123,9 @@ def meta_mh(
         estimate, ci_lo, ci_hi = float(np.exp(beta)), float(np.exp(lo)), float(np.exp(hi))
 
     # Heterogeneity, from the per-study estimates (escalc's, with `drop00` and Inf/NaN as NA).
-    with np.errstate(divide="ignore", invalid="ignore"):
-        es = effect_size(data, measure=measure, cc=cc, ai=ai, bi=bi, ci=ci, di=di)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # undefined estimates are left out of Q below
+        es = effect_size(frame, measure=measure, cc=cc, ai=ai, bi=bi, ci=ci, di=di)
     keep = np.isfinite(es.yi) & np.isfinite(es.vi)
     if drop00:
         keep &= ~(((a == 0) & (c == 0)) | ((b == 0) & (d == 0)))
@@ -7046,15 +7165,6 @@ def meta_mh(
 
 
 # ── Equivalence testing (TOST) ────────────────────────────────────────────────
-
-
-def _check_es_matches(es: EffectSizeResult, result: MetaResult, fn: str) -> None:
-    """Raise if `es` can't be the data that `result` was fitted to."""
-    if es.k != result.k or es.measure != result.measure:
-        raise ValueError(
-            f"{fn}() needs the `es` that `result` was fitted to: `es` has k={es.k} "
-            f"({es.measure}), `result` has k={result.k} ({result.measure})."
-        )
 
 
 class EquivResult:
@@ -7464,13 +7574,9 @@ def profile_ci(
         conf_level = result.conf_level
     if not 0.0 < conf_level < 1.0:
         raise ValueError("`conf_level` must be in (0, 1).")
-    _check_es_matches(es, result, "profile_ci")
+    es, _ = _check_es_matches(es, result, "profile_ci")
     yi = np.asarray(es.yi, dtype=float)
     vi = np.asarray(es.vi, dtype=float)
-    if not (np.all(np.isfinite(yi)) and np.all(np.isfinite(vi))):
-        raise ValueError("profile_ci() needs finite effect sizes and sampling variances.")
-    if np.any(vi <= 0.0):
-        raise ValueError("profile_ci() needs positive sampling variances.")
 
     is_fe = result.method in _METHODS_FE
     tau2 = 0.0 if is_fe else _tau2(yi, vi, "ML")
