@@ -33,7 +33,7 @@ def _result(method: str = "REML"):
 
 class TestDoi:
     def test_returns_doi_result(self) -> None:
-        d = doi(_es(), _result())
+        d = doi(_result())
         assert isinstance(d, DoiResult)
         assert d.k == len(YI)
 
@@ -81,8 +81,8 @@ class TestDoi:
     def test_result_is_optional(self) -> None:
         m = _result()
         assert doi(_es()).original is None
-        assert doi(_es(), m).original is m
-        assert doi(_es(), m).lfk == doi(_es()).lfk
+        assert doi(m).original is m
+        assert doi(m).lfk == doi(_es()).lfk
 
     @pytest.mark.parametrize(
         ("lfk", "label"),
@@ -109,14 +109,14 @@ class TestDoi:
 
     def test_method_on_meta_result(self) -> None:
         m = _result()
-        d = m.doi(_es())
+        d = m.doi()
         assert isinstance(d, DoiResult)
         assert d.original is m
 
     def test_accessible_from_top_level(self) -> None:
         import glassdelta as gd
 
-        d = gd.doi(_es(), _result())
+        d = gd.doi(_result())
         assert isinstance(d, gd.DoiResult)
 
 
@@ -145,10 +145,6 @@ class TestValidation:
         with pytest.raises(ValueError, match="positive"):
             doi(_es(yi=[0.1, 0.2, 0.3], vi=[0.01, 0.0, 0.03]))
 
-    def test_es_must_match_result(self) -> None:
-        with pytest.raises(ValueError, match="fitted to"):
-            doi(_es(yi=YI[:4], vi=VI[:4]), _result())
-
 
 # ── TestDoiPlot ───────────────────────────────────────────────────────────────
 
@@ -158,13 +154,13 @@ class TestDoiPlot:
         alt = pytest.importorskip("altair")
         from glassdelta._render_gt import doi_plot
 
-        d = doi(_es(), _result())
+        d = doi(_result())
         chart = doi_plot(d)
         assert isinstance(chart, alt.LayerChart)
 
     def test_plot_method(self) -> None:
         pytest.importorskip("altair")
-        d = doi(_es(), _result())
+        d = doi(_result())
         chart = d.plot()
         assert chart is not None
 
@@ -181,7 +177,7 @@ class TestDoiPlot:
         pytest.importorskip("altair")
         from glassdelta._render_gt import doi_plot
 
-        spec = doi_plot(doi(_es(), _result())).to_dict()
+        spec = doi_plot(doi(_result())).to_dict()
         assert spec["layer"][0]["mark"]["type"] == "rule"
         assert "pooled estimate (REML)" in str(spec)
         assert "pooled estimate" not in str(doi_plot(doi(_es())).to_dict())
@@ -190,7 +186,7 @@ class TestDoiPlot:
         pytest.importorskip("altair")
         from glassdelta._render_gt import doi_plot
 
-        d = doi(_es(), _result())
+        d = doi(_result())
         spec_str = str(doi_plot(d).to_dict())
         assert f"LFK index = {d.lfk:.2f}" in spec_str
         assert d.lfk_interpretation in spec_str
@@ -200,7 +196,7 @@ class TestDoiPlot:
         from glassdelta._render_gt import doi_plot
 
         es = _es("OR")
-        d = doi(es, meta(es))
+        d = doi(meta(es))
         spec_str = str(doi_plot(d).to_dict())
         assert "Odds Ratio" in spec_str
 
@@ -209,7 +205,7 @@ class TestDoiPlot:
         from glassdelta._render_gt import doi_plot
 
         es = _es("OR")
-        d = doi(es, meta(es))
+        d = doi(meta(es))
         spec_str = str(doi_plot(d, back_transform=False).to_dict())
         assert "Log Odds Ratio" in spec_str
 
@@ -217,7 +213,7 @@ class TestDoiPlot:
         pytest.importorskip("altair")
         from glassdelta._render_gt import doi_plot
 
-        d = doi(_es(), _result())
+        d = doi(_result())
         spec = doi_plot(d, width=600, height=350).to_dict()
         assert spec["width"] == 600
         assert spec["height"] == 350
@@ -226,6 +222,6 @@ class TestDoiPlot:
         pytest.importorskip("altair")
         import glassdelta as gd
 
-        d = gd.doi(_es(), _result())
+        d = gd.doi(_result())
         chart = gd.doi_plot(d)
         assert chart is not None
