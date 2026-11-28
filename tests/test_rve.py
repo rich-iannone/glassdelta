@@ -331,6 +331,19 @@ class TestValidation:
 
     def test_nonfinite_effect(self) -> None:
         yi = _YI.copy()
-        yi[0] = np.nan
+        yi[0] = np.inf
         with pytest.raises(ValueError, match="finite"):
             rve(EffectSizeResult(yi=yi, vi=_VI.copy(), measure="SMD"), _CLUSTER)
+
+    def test_nan_effect_omitted(self) -> None:
+        # The study is dropped together with its cluster label and row of `X`, as robu() does.
+        yi = _YI.copy()
+        yi[0] = np.nan
+        x = np.column_stack([np.ones(_K), np.arange(_K, dtype=float)])
+        with pytest.warns(UserWarning, match="1 study with a NaN yi or vi omitted from rve"):
+            res = rve(EffectSizeResult(yi=yi, vi=_VI.copy(), measure="SMD"), _CLUSTER, X=x)
+        expected = rve(
+            EffectSizeResult(yi=_YI[1:], vi=_VI[1:], measure="SMD"), _CLUSTER[1:], X=x[1:]
+        )
+        np.testing.assert_array_equal(res.coefficients, expected.coefficients)
+        np.testing.assert_array_equal(res.se, expected.se)
