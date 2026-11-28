@@ -37,7 +37,7 @@ class TestGosh:
     def test_i2_as_in_meta(self, method: str) -> None:
         # Each subset's I² is the one meta() reports for it: τ²-based for random effects.
         es = _es()
-        gr = gosh(es, _result(es, method))
+        gr = gosh(_result(es, method))
         for mask in (3, 7, 21, 63):
             idx = [i for i in range(len(YI)) if mask & (1 << i)]
             sub = meta(EffectSizeResult(yi=YI[idx], vi=VI[idx], measure="SMD"), method=method)
@@ -46,53 +46,53 @@ class TestGosh:
 
     def test_returns_gosh_result(self) -> None:
         es = _es()
-        gr = gosh(es, _result(es))
+        gr = gosh(_result(es))
         assert isinstance(gr, GoshResult)
 
     def test_exhaustive_for_small_k(self) -> None:
         es = _es(k=5)
-        gr = gosh(es, _result(es), max_subsets=100)
+        gr = gosh(_result(es), max_subsets=100)
         assert not gr.sampled
         assert gr.n_subsets == (1 << 5) - 1
 
     def test_sampled_for_large_k(self) -> None:
         es = _es(k=10)
-        gr = gosh(es, _result(es), max_subsets=10)
+        gr = gosh(_result(es), max_subsets=10)
         assert gr.sampled
         assert gr.n_subsets == 10
 
     def test_n_subsets_exhaustive(self) -> None:
         es = _es(k=4)
-        gr = gosh(es, _result(es), max_subsets=100)
+        gr = gosh(_result(es), max_subsets=100)
         assert gr.n_subsets == gr.n_possible
 
     def test_n_subsets_sampled(self) -> None:
         es = _es(k=10)
-        gr = gosh(es, _result(es), max_subsets=50)
+        gr = gosh(_result(es), max_subsets=50)
         assert gr.n_subsets == 50
 
     def test_estimates_finite(self) -> None:
         es = _es()
-        gr = gosh(es, _result(es))
+        gr = gosh(_result(es))
         assert np.all(np.isfinite(gr.estimates))
 
     def test_i2s_in_range(self) -> None:
         es = _es()
-        gr = gosh(es, _result(es))
+        gr = gosh(_result(es))
         assert np.all(gr.i2s >= 0.0)
         assert np.all(gr.i2s <= 100.0)
 
     def test_method_on_meta_result(self) -> None:
         es = _es()
         m = _result(es)
-        gr = m.gosh(es)
+        gr = m.gosh()
         assert isinstance(gr, GoshResult)
 
     def test_seed_reproducible(self) -> None:
         es = _es(k=10)
         m = _result(es)
-        gr1 = gosh(es, m, max_subsets=50, seed=7)
-        gr2 = gosh(es, m, max_subsets=50, seed=7)
+        gr1 = gosh(m, max_subsets=50, seed=7)
+        gr2 = gosh(m, max_subsets=50, seed=7)
         np.testing.assert_array_equal(gr1.estimates, gr2.estimates)
 
     def test_sampling_includes_each_study_with_p_half(self) -> None:
@@ -100,7 +100,7 @@ class TestGosh:
         # that size, so each study is in a subset with probability 1/2 (conditional on ≥ 1).
         k, n = 16, 20_000  # 2^16 - 1 = 65 535 subsets, so gosh() samples
         es = _es(k=k)
-        gr = gosh(es, _result(es), max_subsets=n, seed=1)
+        gr = gosh(_result(es), max_subsets=n, seed=1)
         assert gr.sampled and gr.n_subsets == n
         sizes = gr.subset_sizes.astype(int)
         observed = np.bincount(sizes, minlength=k + 1)[1:]
@@ -115,7 +115,7 @@ class TestGosh:
         # Each sampled subset's estimate is that of meta() on the studies of that size drawn.
         es = _es(k=10)
         es = EffectSizeResult(yi=es.yi + np.arange(10) * 0.07, vi=es.vi, measure="SMD")
-        gr = gosh(es, _result(es), max_subsets=30, seed=3)
+        gr = gosh(_result(es), max_subsets=30, seed=3)
         assert gr.sampled
         rng = np.random.default_rng(3)
         sizes = np.arange(1, 11)
@@ -130,22 +130,22 @@ class TestGosh:
     def test_one_study_raises(self) -> None:
         es = EffectSizeResult(yi=YI[:1].copy(), vi=VI[:1].copy(), measure="SMD")
         with pytest.raises(ValueError, match="at least 2 studies"):
-            gosh(es, meta(es, method="FE"))
+            gosh(meta(es, method="FE"))
 
     def test_max_subsets_below_two_raises(self) -> None:
         es = _es()
         with pytest.raises(ValueError, match="max_subsets"):
-            gosh(es, _result(es), max_subsets=1)
+            gosh(_result(es), max_subsets=1)
 
     def test_subset_sizes_in_range(self) -> None:
         es = _es(k=5)
-        gr = gosh(es, _result(es))
+        gr = gosh(_result(es))
         assert np.all(gr.subset_sizes >= 1)
         assert np.all(gr.subset_sizes <= 5)
 
     def test_repr_contains_info(self) -> None:
         es = _es()
-        gr = gosh(es, _result(es))
+        gr = gosh(_result(es))
         r = repr(gr)
         assert "GoshResult" in r
         assert "DL" in r
@@ -153,7 +153,7 @@ class TestGosh:
     def test_fe_method_uses_fixed_effect_path(self) -> None:
         es = _es()
         m = meta(es, method="FE")
-        gr = gosh(es, m, max_subsets=20)
+        gr = gosh(m, max_subsets=20)
         assert isinstance(gr, GoshResult)
         assert np.all(np.isfinite(gr.estimates))
 
@@ -161,7 +161,7 @@ class TestGosh:
         import glassdelta as gd
 
         es = _es()
-        gr = gd.gosh(es, _result(es))
+        gr = gd.gosh(_result(es))
         assert isinstance(gr, gd.GoshResult)
 
 
@@ -174,14 +174,14 @@ class TestGoshPlot:
         from glassdelta._render_gt import gosh_plot
 
         es = _es()
-        gr = gosh(es, _result(es))
+        gr = gosh(_result(es))
         chart = gosh_plot(gr)
         assert isinstance(chart, alt.LayerChart)
 
     def test_plot_method(self) -> None:
         pytest.importorskip("altair")
         es = _es()
-        gr = gosh(es, _result(es))
+        gr = gosh(_result(es))
         chart = gr.plot()
         assert chart is not None
 
@@ -190,7 +190,7 @@ class TestGoshPlot:
         from glassdelta._render_gt import gosh_plot
 
         es = _es()
-        gr = gosh(es, _result(es))
+        gr = gosh(_result(es))
         spec = gosh_plot(gr).to_dict()
         assert "layer" in spec
 
@@ -199,7 +199,7 @@ class TestGoshPlot:
         from glassdelta._render_gt import gosh_plot
 
         es = _es()
-        gr = gosh(es, _result(es))
+        gr = gosh(_result(es))
         spec_str = str(gosh_plot(gr).to_dict())
         assert f"k={gr.k}" in spec_str
 
@@ -208,7 +208,7 @@ class TestGoshPlot:
         from glassdelta._render_gt import gosh_plot
 
         es = _es()
-        gr = gosh(es, _result(es))
+        gr = gosh(_result(es))
         spec_str = str(gosh_plot(gr).to_dict())
         assert gr.method in spec_str
 
@@ -217,7 +217,7 @@ class TestGoshPlot:
         from glassdelta._render_gt import gosh_plot
 
         es = EffectSizeResult(yi=YI.copy(), vi=VI.copy(), measure="OR")
-        gr = gosh(es, meta(es, method="DL"))
+        gr = gosh(meta(es, method="DL"))
         spec_str = str(gosh_plot(gr).to_dict())
         assert "Odds Ratio" in spec_str
 
@@ -227,7 +227,7 @@ class TestGoshPlot:
         from glassdelta._render_gt import gosh_plot
 
         es = _es(k=13)
-        gr = gosh(es, meta(es, method="FE"))
+        gr = gosh(meta(es, method="FE"))
         assert gr.n_subsets == 8191
         spec = gosh_plot(gr).to_dict()
         points = [layer for layer in spec["layer"] if "values" in layer.get("data", {})]
@@ -238,7 +238,7 @@ class TestGoshPlot:
         from glassdelta._render_gt import gosh_plot
 
         es = _es()
-        gr = gosh(es, _result(es))
+        gr = gosh(_result(es))
         spec = gosh_plot(gr, width=600, height=350).to_dict()
         assert spec["width"] == 600
         assert spec["height"] == 350
@@ -248,6 +248,6 @@ class TestGoshPlot:
         import glassdelta as gd
 
         es = _es()
-        gr = gd.gosh(es, _result(es))
+        gr = gd.gosh(_result(es))
         chart = gd.gosh_plot(gr)
         assert chart is not None
