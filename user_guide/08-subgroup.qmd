@@ -62,7 +62,8 @@ subgroup has its own τ². The last line gives the test of subgroup differences.
 
 `sg.plot()` shows one row per group. Each row displays the group's pooled
 estimate (diamond) and CI. The orange dashed line is the overall full-data
-estimate.
+estimate. It is a thin wrapper around `gd.subgroup_plot(sg)`; `sg.forest()` draws
+every study in its subgroup block (see the grouped forest plot guide).
 
 ```{python}
 sg.plot()
