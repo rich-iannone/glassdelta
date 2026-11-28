@@ -61,38 +61,38 @@ def sel_meta(sel_es):
 class TestResult:
     @pytest.mark.parametrize("method", METHODS)
     def test_estimate_inside_ci(self, sel_es, sel_meta, method):
-        pu = puniform(sel_es, sel_meta, method=method)
+        pu = puniform(sel_meta, method=method)
         assert isinstance(pu, PuniformResult)
         assert pu.method == method
         assert pu.ci_low < pu.estimate < pu.ci_high
 
     @pytest.mark.parametrize("method", METHODS)
     def test_p_values_in_unit_interval(self, sel_es, sel_meta, method):
-        pu = puniform(sel_es, sel_meta, method=method)
+        pu = puniform(sel_meta, method=method)
         assert 0.0 <= pu.p_effect <= 1.0
         assert 0.0 <= pu.p_bias <= 1.0
 
     def test_counts(self, sel_es, sel_meta):
-        pu = puniform(sel_es, sel_meta)
+        pu = puniform(sel_meta)
         z = _SEL_YI / _SEL_SEI
         assert pu.k == 13
         assert pu.k_sig == int(np.sum(z > norm.isf(0.025)))
 
     def test_larger_alpha_takes_more_studies(self, sel_es, sel_meta):
-        k05 = puniform(sel_es, sel_meta, alpha=0.05).k_sig
-        k20 = puniform(sel_es, sel_meta, alpha=0.20).k_sig
+        k05 = puniform(sel_meta, alpha=0.05).k_sig
+        k20 = puniform(sel_meta, alpha=0.20).k_sig
         assert k20 > k05
 
     @pytest.mark.parametrize("method", METHODS)
     def test_wider_ci_at_higher_conf_level(self, sel_es, sel_meta, method):
-        p95 = puniform(sel_es, sel_meta, method=method)
-        p99 = puniform(sel_es, sel_meta, method=method, conf_level=0.99)
+        p95 = puniform(sel_meta, method=method)
+        p99 = puniform(sel_meta, method=method, conf_level=0.99)
         assert p99.estimate == pytest.approx(p95.estimate, abs=1e-12)
         assert p99.ci_low < p95.ci_low and p99.ci_high > p95.ci_high
         assert p99.fe_ci_low < p95.fe_ci_low and p99.fe_ci_high > p95.fe_ci_high
 
     def test_fixed_effect_fields(self, sel_es, sel_meta):
-        pu = puniform(sel_es, sel_meta)
+        pu = puniform(sel_meta)
         fe = meta(sel_es, method="FE")
         assert pu.fe_estimate == pytest.approx(fe.estimate, abs=1e-12)
         assert pu.fe_se == pytest.approx(fe.se, abs=1e-12)
@@ -101,23 +101,23 @@ class TestResult:
         assert pu.fe_ci_high == pytest.approx(pu.fe_estimate + z * pu.fe_se, abs=1e-12)
 
     def test_stores_inputs(self, sel_es, sel_meta):
-        pu = puniform(sel_es, sel_meta, alpha=0.10, conf_level=0.90)
+        pu = puniform(sel_meta, alpha=0.10, conf_level=0.90)
         assert (pu.alpha, pu.conf_level, pu.side) == (0.10, 0.90, "right")
         assert pu.original is sel_meta
 
     def test_repr(self, sel_es, sel_meta):
-        text = repr(puniform(sel_es, sel_meta, method="LNP"))
+        text = repr(puniform(sel_meta, method="LNP"))
         for part in ("'LNP'", "'right'", "unadjusted", "adjusted", "effect test", "bias test"):
             assert part in text
 
     def test_method_on_meta_result(self, bcg_es, bcg_meta):
-        direct = puniform(bcg_es, bcg_meta, side="left", method="ML", alpha=0.10)
-        via = bcg_meta.puniform(bcg_es, side="left", method="ML", alpha=0.10)
+        direct = puniform(bcg_meta, side="left", method="ML", alpha=0.10)
+        via = bcg_meta.puniform(side="left", method="ML", alpha=0.10)
         assert via.estimate == direct.estimate
         assert via.method == "ML"
 
     def test_accessible_from_top_level(self, bcg_es, bcg_meta):
-        assert isinstance(gd.puniform(bcg_es, bcg_meta), gd.PuniformResult)
+        assert isinstance(gd.puniform(bcg_meta), gd.PuniformResult)
 
 
 # ── Side ──────────────────────────────────────────────────────────────────────
@@ -125,20 +125,20 @@ class TestResult:
 
 class TestSide:
     def test_inferred_from_negative_estimate(self, bcg_es, bcg_meta):
-        pu = puniform(bcg_es, bcg_meta)
+        pu = puniform(bcg_meta)
         assert pu.side == "left"
         assert pu.estimate < 0.0
-        explicit = puniform(bcg_es, bcg_meta, side="left")
+        explicit = puniform(bcg_meta, side="left")
         assert pu.estimate == explicit.estimate
 
     def test_inferred_from_positive_estimate(self, sel_es, sel_meta):
-        assert puniform(sel_es, sel_meta).side == "right"
+        assert puniform(sel_meta).side == "right"
 
     @pytest.mark.parametrize("method", METHODS)
     def test_left_mirrors_right(self, sel_es, sel_meta, method):
-        right = puniform(sel_es, sel_meta, side="right", method=method)
+        right = puniform(sel_meta, side="right", method=method)
         flipped = _es(-_SEL_YI, _SEL_SEI**2)
-        left = puniform(flipped, meta(flipped), side="left", method=method)
+        left = puniform(meta(flipped), side="left", method=method)
         assert left.k_sig == right.k_sig
         assert left.estimate == pytest.approx(-right.estimate, abs=1e-12)
         assert left.ci_low == pytest.approx(-right.ci_high, abs=1e-12)
@@ -152,8 +152,8 @@ class TestSide:
         # Two significant positive studies and one significant negative one.
         es = _es([1.0, 1.2, -1.5, 0.1], [0.04, 0.04, 0.04, 0.04])
         m = meta(es)
-        assert puniform(es, m, side="right").k_sig == 2
-        assert puniform(es, m, side="left").k_sig == 1
+        assert puniform(m, side="right").k_sig == 2
+        assert puniform(m, side="left").k_sig == 1
 
 
 # ── Tests of effect and of bias ───────────────────────────────────────────────
@@ -165,13 +165,13 @@ class TestTests:
         # The fixed-effect estimate is 0, so both tests evaluate the statistic at 0, and their
         # one-sided p-values point in opposite directions.
         es = _es([2.0, -2.0], [0.25, 0.25])
-        pu = puniform(es, meta(es), side="right", method=method)
+        pu = puniform(meta(es), side="right", method=method)
         assert pu.fe_estimate == pytest.approx(0.0, abs=1e-15)
         assert pu.bias_stat == pytest.approx(pu.effect_stat, abs=1e-12)
         assert pu.p_bias == pytest.approx(1.0 - pu.p_effect, abs=1e-12)
 
     def test_ml_tests_are_likelihood_ratios(self, sel_es, sel_meta):
-        pu = puniform(sel_es, sel_meta, method="ML")
+        pu = puniform(sel_meta, method="ML")
         assert pu.effect_stat >= 0.0 and pu.bias_stat >= 0.0
         from scipy.stats import chi2
 
@@ -179,7 +179,7 @@ class TestTests:
         assert pu.p_bias == pytest.approx(chi2.sf(pu.bias_stat, 1), abs=1e-15)
 
     def test_ml_ci_has_lr_at_critical_value(self, sel_es, sel_meta):
-        pu = puniform(sel_es, sel_meta, method="ML")
+        pu = puniform(sel_meta, method="ML")
         z, zcv = _SEL_YI / _SEL_SEI, norm.isf(0.025)
         zi, si = z[z > zcv], _SEL_SEI[z > zcv]
         ll_max = models._pu_loglik(pu.estimate, zi, si, zcv)
@@ -188,7 +188,7 @@ class TestTests:
             assert lr == pytest.approx(3.841458820694124, abs=1e-8)
 
     def test_p_estimate_makes_mean_q_one_half(self, sel_es, sel_meta):
-        pu = puniform(sel_es, sel_meta, method="P")
+        pu = puniform(sel_meta, method="P")
         z, zcv = _SEL_YI / _SEL_SEI, norm.isf(0.025)
         zi, si = z[z > zcv], _SEL_SEI[z > zcv]
         stat = models._pu_stat(pu.estimate, zi, si, zcv, "P")
@@ -204,7 +204,7 @@ class TestEdgeCases:
         es = _es([0.8, 0.1, -0.2], [0.09, 0.09, 0.09])
         with warnings.catch_warnings():
             warnings.simplefilter("error")
-            pu = puniform(es, meta(es), side="right", method=method)
+            pu = puniform(meta(es), side="right", method=method)
         assert pu.k_sig == 1
         assert pu.ci_low < pu.estimate < pu.ci_high
 
@@ -216,7 +216,7 @@ class TestEdgeCases:
         vi = np.full(3, 0.01)
         with warnings.catch_warnings():
             warnings.simplefilter("error")
-            pu = puniform(_es(yi, vi), meta(_es(yi, vi)), method=method)
+            pu = puniform(meta(_es(yi, vi)), method=method)
         assert np.isfinite([pu.estimate, pu.ci_low, pu.ci_high, pu.p_effect, pu.p_bias]).all()
         assert pu.estimate == pytest.approx(np.mean(yi), abs=0.2)
 
@@ -226,7 +226,7 @@ class TestEdgeCases:
         zcv = norm.isf(0.025)
         yi = (zcv + np.array([0.01, 0.02, 0.03])) * 0.1
         es = _es(yi, np.full(3, 0.01))
-        pu = puniform(es, meta(es))
+        pu = puniform(meta(es))
         assert np.isfinite(pu.estimate)
         assert pu.estimate < 0.0
 
@@ -261,7 +261,7 @@ class TestWarnings:
     def test_warns_when_estimate_not_found(self, sel_es, sel_meta, monkeypatch):
         monkeypatch.setattr(models, "_pu_expand_root", lambda *a, **k: float("nan"))
         with pytest.warns(RuntimeWarning, match="estimate"):
-            pu = puniform(sel_es, sel_meta)
+            pu = puniform(sel_meta)
         assert np.isnan(pu.estimate)
 
     def test_warns_when_ci_bound_not_found(self, sel_es, sel_meta, monkeypatch):
@@ -269,7 +269,7 @@ class TestWarnings:
         real = models._irwin_hall_ppf
         monkeypatch.setattr(models, "_irwin_hall_ppf", lambda p, k: -1.0 if p < 0.5 else real(p, k))
         with pytest.warns(RuntimeWarning, match="confidence bound"):
-            pu = puniform(sel_es, sel_meta)
+            pu = puniform(sel_meta)
         assert np.isnan(pu.ci_low)
         assert np.isfinite(pu.estimate) and np.isfinite(pu.ci_high)
 
@@ -277,7 +277,7 @@ class TestWarnings:
     def test_no_warnings_on_regular_data(self, bcg_es, bcg_meta, method):
         with warnings.catch_warnings():
             warnings.simplefilter("error")
-            puniform(bcg_es, bcg_meta, method=method)
+            puniform(bcg_meta, method=method)
 
 
 # ── Validation ────────────────────────────────────────────────────────────────
@@ -287,33 +287,28 @@ class TestValidation:
     def test_no_significant_study(self):
         es = _es([0.1, 0.2, 0.15], [0.1, 0.1, 0.1])
         with pytest.raises(ValueError, match="No study is significant on the right side"):
-            puniform(es, meta(es))
+            puniform(meta(es))
 
     def test_no_significant_study_on_chosen_side(self, bcg_es, bcg_meta):
         with pytest.raises(ValueError, match="right side"):
-            puniform(bcg_es, bcg_meta, side="right")
+            puniform(bcg_meta, side="right")
 
     @pytest.mark.parametrize("side", ["both", "Right", ""])
     def test_bad_side(self, sel_es, sel_meta, side):
         with pytest.raises(ValueError, match="Unknown side"):
-            puniform(sel_es, sel_meta, side=side)
+            puniform(sel_meta, side=side)
 
     @pytest.mark.parametrize("method", ["KS", "AD", "p", "REML"])
     def test_bad_method(self, sel_es, sel_meta, method):
         with pytest.raises(ValueError, match="Unknown method"):
-            puniform(sel_es, sel_meta, method=method)
+            puniform(sel_meta, method=method)
 
     @pytest.mark.parametrize("alpha", [0.0, 1.0, -0.1, 1.5])
     def test_bad_alpha(self, sel_es, sel_meta, alpha):
         with pytest.raises(ValueError, match="alpha"):
-            puniform(sel_es, sel_meta, alpha=alpha)
+            puniform(sel_meta, alpha=alpha)
 
     @pytest.mark.parametrize("conf_level", [0.0, 1.0, 95.0])
     def test_bad_conf_level(self, sel_es, sel_meta, conf_level):
         with pytest.raises(ValueError, match="conf_level"):
-            puniform(sel_es, sel_meta, conf_level=conf_level)
-
-    def test_nonpositive_variance(self, sel_meta):
-        es = _es([0.5, 0.6, 0.7], [0.01, 0.0, 0.02])
-        with pytest.raises(ValueError, match="positive sampling variances"):
-            puniform(es, sel_meta)
+            puniform(sel_meta, conf_level=conf_level)
