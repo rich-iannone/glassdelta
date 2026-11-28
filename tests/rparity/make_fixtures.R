@@ -637,6 +637,45 @@ for (d in names(lfk_data)) {
 }
 write_fixture("meta")
 
+# ── Missing values: na.action = "na.omit" ────────────────────────────────────
+#
+# metafor drops the studies with a missing yi or vi (with a warning) before fitting. BCG log risk
+# ratios with yi of study 3 and vi of study 7 set to NA, and BCG counts with a missing tpos in
+# study 3 for rma.mh().
+
+add("meta", metafor_version = as.character(packageVersion("metafor")))
+
+bcg_na <- bcg_rr
+bcg_na$yi[3] <- NA
+bcg_na$vi[7] <- NA
+for (meth in c("FE", "DL", "REML", "PM")) {
+  for (test in c("z", "knha")) {
+    fit <- suppressWarnings(rma(yi, vi, data = bcg_na, method = meth, test = test,
+                                control = tight_for(bcg_rr)))
+    add(paste("na_pool", meth, test, sep = "|"), k = fit$k, est = c(fit$beta), se = fit$se,
+        ci_lb = fit$ci.lb, ci_ub = fit$ci.ub, pval = fit$pval, tau2 = fit$tau2, I2 = fit$I2,
+        QE = fit$QE)
+  }
+}
+fit <- suppressWarnings(rma(yi, vi, data = bcg_na, control = tight_for(bcg_rr)))
+eg <- regtest(fit)
+add("na_regtest", stat = eg$zval, pval = eg$pval)
+rk <- suppressWarnings(ranktest(yi, vi, data = bcg_na))
+add("na_ranktest", tau = c(rk$tau), pval = rk$pval)
+fs <- suppressWarnings(fsn(yi, vi, data = bcg_na))
+add("na_fsn", fsnum = fs$fsnum, pval = fs$pval)
+tf <- trimfill(fit)
+add("na_trimfill", k0 = tf$k0, est = c(tf$beta), tau2 = tf$tau2)
+
+bcg_mh_na <- dat.bcg
+bcg_mh_na$tpos[3] <- NA
+for (meas in c("OR", "RR", "RD")) {
+  mh <- suppressWarnings(rma.mh(ai = tpos, bi = tneg, ci = cpos, di = cneg, data = bcg_mh_na,
+                                measure = meas))
+  add(paste("na_mh", meas, sep = "|"), k = mh$k, est = c(mh$beta), se = mh$se, QE = mh$QE)
+}
+write_fixture("na")
+
 # ── GOSH: gosh() ─────────────────────────────────────────────────────────────
 #
 # Every subset of a few small datasets. Subsets are keyed by their bitmask (study i ↦ bit i − 1),
@@ -1095,8 +1134,9 @@ add_es <- function(measure, dataset, inputs, metafor_measure = measure) {
   es <- suppressWarnings(do.call(escalc, args))  # e.g. "unusually large SMD values"
   out <- data.frame(case = paste(measure, dataset, sep = "|"), study = seq_len(nrow(inputs)))
   for (col in names(inputs)) out[[col]] <- sprintf("%.17g", inputs[[col]])
-  out$yi <- sprintf("%.17g", c(es$yi))
-  out$vi <- sprintf("%.17g", c(es$vi))
+  # escalc() gives NA where the effect or variance is undefined; write it as NaN.
+  out$yi <- sprintf("%.17g", ifelse(is.na(es$yi), NaN, c(es$yi)))
+  out$vi <- sprintf("%.17g", ifelse(is.na(es$vi), NaN, c(es$vi)))
   # The sample sizes escalc() attaches as attr(yi, "ni"), which regtest() uses for its
   # sample-size predictors.
   out$ni_attr <- sprintf("%.17g", attr(es$yi, "ni"))
@@ -1125,8 +1165,14 @@ for (d in names(means)) {
 mn <- with(dat.normand1999, data.frame(mi = m1i, sdi = sd1i, ni = n1i))
 add_es("MN", "normand", mn)
 
-cors <- with(dat.molloy2014, data.frame(ri, ni))
-for (meas in c("COR", "ZCOR")) add_es(meas, "molloy", cors)
+cors <- list(
+  molloy = with(dat.molloy2014, data.frame(ri, ni)),
+  # ni <= 3, where metafor sets vi to NA, and r = 1, where ZCOR is infinite (recoded to NA).
+  small  = data.frame(ri = c(0.3, 0.5, 1, 0.2, 0.4), ni = c(20, 3, 30, 2, 15))
+)
+for (d in names(cors)) {
+  for (meas in c("COR", "ZCOR")) add_es(meas, d, cors[[d]])
+}
 
 props <- list(
   pritz = with(dat.pritz1997, data.frame(xi, ni)),
