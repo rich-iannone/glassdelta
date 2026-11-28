@@ -71,6 +71,7 @@ MH = _load("mh")
 META3 = _load("meta3")
 MVMETA = _load("mvmeta")
 POWER = _load("power")
+NA = _load("na")
 DATA = _load_data()
 
 
@@ -319,7 +320,12 @@ def test_effect_size(case: str) -> None:
     df = ES[case].copy()
     if measure == "MN":  # glassdelta takes the standard error; metafor takes the SD and n
         df["sei"] = df["sdi"] / np.sqrt(df["ni"])
-    es = gd.effect_size(df, measure=measure, **_ES_ARGS[measure])
+    if case.endswith("|small"):  # n <= 3 and r = 1, where metafor gives NA
+        with pytest.warns(UserWarning) as record:
+            es = gd.effect_size(df, measure=measure, **_ES_ARGS[measure])
+        assert any("ni <= 3" in str(w.message) for w in record)
+    else:
+        es = gd.effect_size(df, measure=measure, **_ES_ARGS[measure])
     np.testing.assert_allclose(es.yi, df["yi"], rtol=TOL_EXACT, atol=TOL_EXACT)
     np.testing.assert_allclose(es.vi, df["vi"], rtol=TOL_EXACT, atol=TOL_EXACT)
     if measure == "MN":  # computed from standard errors, so no sample sizes
@@ -616,6 +622,76 @@ def test_meta(case: str) -> None:
         p = m if pi_type == "default" else gd.meta(es, pi_type=pi_type, **kw)
         _check(case, f"pi_lb_{pi_type}", p.pred_low, TOL_ITER, META)
         _check(case, f"pi_ub_{pi_type}", p.pred_high, TOL_ITER, META)
+
+
+# ── Missing values ────────────────────────────────────────────────────────────
+
+_OMITTED = "2 studies with a NaN yi or vi omitted"
+
+
+def _bcg_na() -> EffectSizeResult:
+    """BCG log risk ratios with yi of study 3 and vi of study 7 missing."""
+    es = _dataset("bcg_rr")
+    yi, vi = es.yi.copy(), es.vi.copy()
+    yi[2] = np.nan
+    vi[6] = np.nan
+    return EffectSizeResult(yi=yi, vi=vi, measure="RR", ni=es.ni)
+
+
+@pytest.mark.parametrize("case", _cases("na_pool", NA))
+def test_meta_na(case: str) -> None:
+    _, method, test = case.split("|")
+    with pytest.warns(UserWarning, match=_OMITTED):
+        m = gd.meta(_bcg_na(), method=method, hartung_knapp=test == "knha")
+    assert m.k == int(NA[case]["k"])
+    for key, value in [
+        ("est", m.estimate),
+        ("se", m.se),
+        ("ci_lb", m.ci_low),
+        ("ci_ub", m.ci_high),
+        ("pval", m.pval),
+        ("tau2", m.tau2),
+        ("I2", m.i2),
+        ("QE", m.q),
+    ]:
+        _check(case, key, value, TOL_ITER, NA)
+
+
+def test_pubbias_na() -> None:
+    es = _bcg_na()
+    with pytest.warns(UserWarning, match=_OMITTED):
+        m = gd.meta(es)
+    with pytest.warns(UserWarning, match=_OMITTED):
+        eg = gd.egger_test(es)
+    for e in (eg, m.egger_test(es)):  # the method omits silently
+        _check("na_regtest", "stat", e.stat, TOL_ITER, NA)
+        _check("na_regtest", "pval", e.pval, TOL_ITER, NA)
+    with pytest.warns(UserWarning, match=_OMITTED):
+        bg = gd.begg_test(es)
+    _check("na_ranktest", "tau", bg.tau, TOL_EXACT, NA)
+    _check("na_ranktest", "pval", bg.pvalue, TOL_EXACT, NA)
+    with pytest.warns(UserWarning, match=_OMITTED):
+        fs = gd.failsafe(es)
+    assert fs.n_rosenthal == int(NA["na_fsn"]["fsnum"])
+    _check("na_fsn", "pval", fs.p_rosenthal, TOL_EXACT, NA)
+    tf = gd.trimfill(es, m)
+    assert tf.k0 == int(NA["na_trimfill"]["k0"])
+    # metafor refits the filled data at its default threshold, so this is looser than TOL_ITER.
+    _check("na_trimfill", "est", tf.adjusted.estimate, 1e-6, NA)
+    _check("na_trimfill", "tau2", tf.adjusted.tau2, 1e-6, NA)
+
+
+@pytest.mark.parametrize("case", _cases("na_mh", NA))
+def test_meta_mh_na(case: str) -> None:
+    measure = case.split("|")[1]
+    tab = _BCG.astype(float)
+    tab.loc[2, "tpos"] = np.nan
+    with pytest.warns(UserWarning, match="1 study with NaN counts omitted from meta_mh"):
+        res = gd.meta_mh(tab, ai="tpos", bi="tneg", ci="cpos", di="cneg", measure=measure)
+    assert res.k == int(NA[case]["k"])
+    _check(case, "est", res.log_estimate, TOL_EXACT, NA)
+    _check(case, "se", res.se_log, TOL_EXACT, NA)
+    _check(case, "QE", res.q, TOL_EXACT, NA)
 
 
 # ── GOSH ──────────────────────────────────────────────────────────────────────
@@ -1028,7 +1104,7 @@ def test_fixture_is_complete() -> None:
     assert len(_cases("tau2_mods", TAU2)) == (5 + 2) * 6
     assert len(_cases("tau2_ci", TAU2)) == 6 + 3
     assert {case.split("|")[0] for case in ES} == set(_ES_ARGS)
-    assert len(ES) == 33
+    assert len(ES) == 35
     assert SEL["meta"]["metafor_version"]
     assert len(_cases("selmodel", SEL)) == 8 * 2
     assert PU["meta"]["puniform_version"]
@@ -1048,6 +1124,9 @@ def test_fixture_is_complete() -> None:
     assert len(_cases("lfk", LFK)) == 8 + 2
     assert META["meta"]["metafor_version"]
     assert len(_cases("pool", META)) == 10 * 4 * 2 * 2
+    assert NA["meta"]["metafor_version"]
+    assert len(_cases("na_pool", NA)) == 4 * 2
+    assert len(_cases("na_mh", NA)) == 3
     assert GOSH["meta"]["metafor_version"]
     assert len(_cases("gosh", GOSH)) == 4 * 3
     assert METAREG["meta"]["metafor_version"]
