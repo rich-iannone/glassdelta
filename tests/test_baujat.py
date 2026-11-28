@@ -29,7 +29,7 @@ def _result(es: EffectSizeResult | None = None, method: str = "REML") -> gd.Meta
 
 def _baujat(method: str = "REML", measure: str = "SMD") -> BaujatResult:
     es = _es(measure)
-    return baujat(es, _result(es, method))
+    return baujat(_result(es, method))
 
 
 # ── baujat() ──────────────────────────────────────────────────────────────────
@@ -63,14 +63,14 @@ class TestBaujat:
     def test_fe_heterogeneity_sums_to_q(self) -> None:
         es = _es()
         m = _result(es, method="FE")
-        r = baujat(es, m)
+        r = baujat(m)
         assert float(r.heterogeneity.sum()) == pytest.approx(m.q, rel=1e-12)
 
     @pytest.mark.parametrize("method", ["FE", "REML", "DL"])
     def test_heterogeneity_is_squared_pearson_residual(self, method: str) -> None:
         es = _es()
         m = _result(es, method=method)
-        r = baujat(es, m)
+        r = baujat(m)
         expected = (YI - m.estimate) ** 2 / (VI + m.tau2)
         np.testing.assert_allclose(r.heterogeneity, expected, rtol=1e-12)
 
@@ -78,16 +78,10 @@ class TestBaujat:
     def test_influence_is_standardized_squared_loo_shift(self, hk: bool) -> None:
         es = _es()
         m = meta(es, method="REML", hartung_knapp=hk)
-        r = baujat(es, m)
-        loo = gd.loo(es, m)
+        r = baujat(m)
+        loo = gd.loo(m)
         expected = (loo.estimates - m.estimate) ** 2 / loo.ses**2
         np.testing.assert_allclose(r.influence, expected, rtol=1e-12)
-
-    def test_es_must_match_result(self) -> None:
-        es = _es()
-        other = EffectSizeResult(yi=YI[:5].copy(), vi=VI[:5].copy(), measure="SMD")
-        with pytest.raises(ValueError, match="fitted to"):
-            baujat(es, meta(other))
 
     def test_labels_length_equals_k(self) -> None:
         r = _baujat()
@@ -101,25 +95,25 @@ class TestBaujat:
         es = _es()
         custom = [f"Trial {i}" for i in range(K)]
         es.labels = custom
-        r = baujat(es, _result(es))
+        r = baujat(_result(es))
         assert r.labels == custom
 
     def test_original_is_meta_result_passed_in(self) -> None:
         es = _es()
         m = _result(es)
-        r = baujat(es, m)
+        r = baujat(m)
         assert r.original is m
 
     def test_method_propagated(self) -> None:
         es = _es()
         m = meta(es, method="DL")
-        r = baujat(es, m)
+        r = baujat(m)
         assert r.method == "DL"
 
     def test_conf_level_propagated(self) -> None:
         es = _es()
         m = meta(es, conf_level=0.90)
-        r = baujat(es, m)
+        r = baujat(m)
         assert r.conf_level == pytest.approx(0.90)
 
     def test_outlier_has_largest_heterogeneity(self) -> None:
@@ -128,7 +122,7 @@ class TestBaujat:
         # Replace last study with a clear outlier far from the FE estimate
         yi[-1] = 5.0
         es_out = EffectSizeResult(yi=yi, vi=vi, measure="SMD")
-        r = baujat(es_out, _result(es_out))
+        r = baujat(_result(es_out))
         # The outlier study (index 5) should have the largest squared residual
         assert int(np.argmax(r.heterogeneity)) == K - 1
 
@@ -139,17 +133,17 @@ class TestBaujat:
             measure="SMD",
         )
         with pytest.raises(ValueError):
-            baujat(es2, meta(es2))
+            baujat(meta(es2))
 
     def test_accessible_from_top_level(self) -> None:
         es = _es()
-        r = gd.baujat(es, _result(es))
+        r = gd.baujat(_result(es))
         assert isinstance(r, gd.BaujatResult)
 
     def test_method_on_meta_result(self) -> None:
         es = _es()
         m = _result(es)
-        r = m.baujat(es)
+        r = m.baujat()
         assert isinstance(r, BaujatResult)
         assert r.k == K
 
@@ -161,7 +155,7 @@ class TestBaujat:
     def test_fe_method_works(self) -> None:
         es = _es()
         m = meta(es, method="FE")
-        r = baujat(es, m)
+        r = baujat(m)
         assert isinstance(r, BaujatResult)
         assert r.k == K
 
