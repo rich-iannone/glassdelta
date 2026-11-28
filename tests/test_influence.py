@@ -30,7 +30,7 @@ def _result(es: EffectSizeResult | None = None, method: str = "REML"):
 
 def _influence(method: str = "REML") -> InfluenceResult:
     es = _es()
-    return influence(es, _result(es, method))
+    return influence(_result(es, method))
 
 
 # ── influence() ───────────────────────────────────────────────────────────────
@@ -90,13 +90,13 @@ class TestInfluence:
     def test_custom_labels_used(self) -> None:
         lbls = ["A", "B", "C", "D", "E", "F"]
         es = EffectSizeResult(yi=YI.copy(), vi=VI.copy(), measure="SMD", labels=lbls)
-        r = influence(es, meta(es))
+        r = influence(meta(es))
         assert r.labels == lbls
 
     def test_original_stored(self) -> None:
         es = _es()
         m = _result(es)
-        r = influence(es, m)
+        r = influence(m)
         assert r.original is m
 
     def test_method_propagated(self) -> None:
@@ -106,7 +106,7 @@ class TestInfluence:
     def test_conf_level_propagated(self) -> None:
         es = _es()
         m = meta(es, conf_level=0.90)
-        r = influence(es, m)
+        r = influence(m)
         assert r.conf_level == pytest.approx(0.90)
 
     def test_k_less_than_3_raises(self) -> None:
@@ -116,19 +116,19 @@ class TestInfluence:
             measure="SMD",
         )
         with pytest.raises(ValueError, match="k >= 3"):
-            influence(es2, meta(es2))
+            influence(meta(es2))
 
     def test_accessible_from_top_level(self) -> None:
         import glassdelta as gd
 
         es = _es()
-        r = gd.influence(es, _result(es))
+        r = gd.influence(_result(es))
         assert isinstance(r, gd.InfluenceResult)
 
     def test_meta_result_influence_method(self) -> None:
         es = _es()
         m = _result(es)
-        r = m.influence(es)
+        r = m.influence()
         assert isinstance(r, InfluenceResult)
         assert r.k == K
 
@@ -140,7 +140,7 @@ class TestInfluence:
     def test_fe_method_tau2_del_all_zero(self) -> None:
         es = _es()
         m = _result(es, method="FE")
-        r = influence(es, m)
+        r = influence(m)
         assert np.allclose(r.tau2_del, 0.0)
 
     @pytest.mark.parametrize("method", ["FE", "DL", "REML"])
@@ -148,8 +148,8 @@ class TestInfluence:
     def test_formulas(self, method: str, hk: bool) -> None:
         es = _es()
         m = meta(es, method=method, hartung_knapp=hk)
-        r = influence(es, m)
-        loo = gd.loo(es, m)
+        r = influence(m)
+        loo = gd.loo(m)
         mu_del, var_del, tau2_del = loo.estimates, loo.ses**2, loo.tau2s
         w = 1.0 / (VI + m.tau2)
         hat = w / w.sum()
@@ -198,7 +198,7 @@ class TestInfluence:
         yi = YI.copy()
         yi[-1] = 2.6
         es = EffectSizeResult(yi=yi, vi=VI.copy(), measure="SMD")
-        r = influence(es, meta(es))
+        r = influence(meta(es))
         assert r.is_influential[-1]
         assert not r.is_influential[:-1].any()
 
@@ -206,14 +206,9 @@ class TestInfluence:
         # Identical effects: every Hartung-Knapp scale is 0, and the shifts are 0 up to rounding,
         # so the scaled diagnostics are NaN or inf (metafor stops with an error).
         es = EffectSizeResult(yi=np.full(K, 0.3), vi=VI.copy(), measure="SMD")
-        r = influence(es, meta(es, method="FE", hartung_knapp=True))
+        r = influence(meta(es, method="FE", hartung_knapp=True))
         for values in (r.cook_d, r.dffits, r.dfbetas, r.rstudent):
             assert not np.isfinite(values).any()
-
-    def test_es_must_match_result(self) -> None:
-        other = EffectSizeResult(yi=YI[:5].copy(), vi=VI[:5].copy(), measure="SMD")
-        with pytest.raises(ValueError, match="fitted to"):
-            influence(_es(), meta(other))
 
 
 # ── InfluenceResult repr ──────────────────────────────────────────────────────
@@ -233,7 +228,7 @@ class TestInfluenceRepr:
         yi = YI.copy()
         yi[-1] = 2.6
         es = EffectSizeResult(yi=yi, vi=VI.copy(), measure="SMD")
-        text = repr(influence(es, meta(es)))
+        text = repr(influence(meta(es)))
         assert "Influential:" in text
         assert "['Study 6']" in text
         assert "hat > 0.500" in text
