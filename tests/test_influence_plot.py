@@ -21,7 +21,7 @@ _BCG = pd.DataFrame(
 def inf():
     es = gd.effect_size(_BCG, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = meta(es)
-    return influence(es, m)
+    return influence(m)
 
 
 class TestInfluencePlot:
