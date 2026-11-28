@@ -675,24 +675,14 @@ class MetaResult:
             width=width,
         )
 
-    def loo(
-        self,
-        *,
-        width: int = 600,
-    ) -> Any:
-        """Run leave-one-out sensitivity analysis using this result's settings.
-
-        Parameters
-        ----------
-        width : int
-            Plot width in pixels when calling `.plot()` on the returned object.
-            Default 600.
+    def loo(self) -> Any:
+        """Run leave-one-out sensitivity analysis using this result's settings. See `loo()`.
 
         Returns
         -------
         LooResult
         """
-        return loo(self, _width_hint=width)
+        return loo(self)
 
     def subgroup(self, groups: Any) -> Any:
         """Run subgroup analysis using this result's settings.
@@ -783,6 +773,18 @@ class MetaResult:
             hartung_knapp=self.hartung_knapp,
             conf_level=self.conf_level,
         )
+
+    def begg_test(self) -> Any:
+        """Begg & Mazumdar's rank correlation test on the studies of this result.
+
+        The test uses the fixed-effects estimate whatever the result's settings, as metafor's
+        `ranktest()` does on a fitted model. See `begg_test()`.
+
+        Returns
+        -------
+        BeggResult
+        """
+        return begg_test(self.es)
 
     def trimfill(
         self,
@@ -1777,7 +1779,6 @@ class LooResult:
         conf_level: float,
         hartung_knapp: bool,
         measure: str,
-        _width_hint: int = 600,
     ) -> None:
         self.labels = labels
         self.estimates = estimates
@@ -1795,16 +1796,18 @@ class LooResult:
         self.conf_level = conf_level
         self.hartung_knapp = hartung_knapp
         self.measure = measure
-        self._width_hint = _width_hint
 
     def plot(
         self,
         *,
         x_label: str | None = None,
         back_transform: bool | None = None,
-        width: int | None = None,
+        width: int = 600,
     ) -> Any:
-        """Render a leave-one-out sensitivity plot.
+        """Render a leave-one-out sensitivity plot. See `loo_plot()`.
+
+        The compact summary chart: one row per omitted study, with the leave-one-out estimate and
+        CI. For the forest-plot layout with a header row and a Δ column, use `forest()`.
 
         Parameters
         ----------
@@ -1813,8 +1816,8 @@ class LooResult:
         back_transform : bool, optional
             Exponentiate the x-axis for log-scale measures (`OR`, `RR`, `PLO`, `IRR`).
             Defaults to `True` for those measures, `False` otherwise.
-        width : int, optional
-            Chart width in pixels. Defaults to the value set when `loo()` was called.
+        width : int
+            Chart width in pixels. Default 600.
 
         Returns
         -------
@@ -1826,7 +1829,7 @@ class LooResult:
             self,
             x_label=x_label,
             back_transform=back_transform,
-            width=width if width is not None else self._width_hint,
+            width=width,
         )
 
     def forest(
@@ -1834,11 +1837,11 @@ class LooResult:
         *,
         x_label: str | None = None,
         back_transform: bool | None = None,
-        width: int | None = None,
+        width: int = 700,
     ) -> Any:
-        """Render a leave-one-out sensitivity analysis as a forest plot.
+        """Render a leave-one-out sensitivity analysis as a forest plot. See `loo_forest_plot()`.
 
-        Like `plot()` but adds a header row and a Δ column showing the signed
+        The forest-plot layout of `plot()`: it adds a header row and a Δ column showing the signed
         change in each LOO estimate relative to the full-data pooled estimate.
 
         Parameters
@@ -1848,8 +1851,8 @@ class LooResult:
         back_transform : bool, optional
             Exponentiate the x-axis for log-scale measures (`OR`, `RR`,
             `PLO`, `IRR`). Defaults to `True` for those measures.
-        width : int, optional
-            Total chart width in pixels. Defaults to 700.
+        width : int
+            Total chart width in pixels. Default 700.
 
         Returns
         -------
@@ -1861,7 +1864,7 @@ class LooResult:
             self,
             x_label=x_label,
             back_transform=back_transform,
-            width=width if width is not None else 700,
+            width=width,
         )
 
     def __repr__(self) -> str:
@@ -1877,11 +1880,7 @@ class LooResult:
         return header + "\n".join(rows)
 
 
-def loo(
-    result: MetaResult,
-    *,
-    _width_hint: int = 600,
-) -> LooResult:
+def loo(result: MetaResult) -> LooResult:
     """Run leave-one-out sensitivity analysis.
 
     Re-fits the meta-analytic model k times, excluding one study at a time, using the same
@@ -1983,7 +1982,6 @@ def loo(
         conf_level=result.conf_level,
         hartung_knapp=result.hartung_knapp,
         measure=es.measure,
-        _width_hint=_width_hint,
     )
 
 
@@ -2064,7 +2062,10 @@ class SubgroupResult:
         add_overall: bool = True,
         width: int = 700,
     ) -> Any:
-        """Render a grouped forest plot with one study block per subgroup.
+        """Render a grouped forest plot, one block per subgroup. See `grouped_forest_plot()`.
+
+        The forest-plot layout: every study, in its subgroup block with a subtotal diamond. For the
+        group diamonds alone, use `plot()`.
 
         Parameters
         ----------
@@ -2099,7 +2100,10 @@ class SubgroupResult:
         back_transform: bool | None = None,
         width: int = 600,
     ) -> Any:
-        """Render a subgroup comparison plot.
+        """Render a subgroup comparison plot. See `subgroup_plot()`.
+
+        The compact summary chart: one diamond per subgroup. For every study in its subgroup block,
+        use `forest()`.
 
         Parameters
         ----------
@@ -2843,11 +2847,10 @@ class CumulativeResult:
         back_transform: bool | None = None,
         width: int = 650,
     ) -> Any:
-        """Render a cumulative meta-analysis plot.
+        """Render a cumulative meta-analysis plot. See `cumulative_plot()`.
 
-        The 3-panel view shows the pooled estimate trend, τ², and I² as studies
-        are added. For a forest-plot-style view with per-step CI bars, use
-        `forest()` instead.
+        The compact summary chart: its 3 panels show the pooled estimate trend, τ², and I² as
+        studies are added. For the forest-plot layout with per-step CI bars, use `forest()`.
 
         Parameters
         ----------
@@ -2878,7 +2881,7 @@ class CumulativeResult:
         back_transform: bool | None = None,
         width: int = 700,
     ) -> Any:
-        """Render a forest-style cumulative meta-analysis plot.
+        """Render a forest-style cumulative meta-analysis plot. See `cumulative_forest_plot()`.
 
         Each row shows the pooled estimate after adding the study named in that
         row, with CI bars and diamonds in a 4-panel layout (label | forest |
@@ -3595,21 +3598,35 @@ class InfluenceResult:
         self.conf_level = conf_level
         self.original = original
 
-    def plot(self, *, width: int = 650) -> Any:
-        """Render a multi-panel influence diagnostic plot.
+    def plot(
+        self,
+        *,
+        stat: str | None = None,
+        width: int = 650,
+        height: int = 40,
+        threshold: float | None = None,
+    ) -> Any:
+        """Render the influence diagnostics. See `influence_plot()`.
 
         Parameters
         ----------
+        stat : str, optional
+            Statistic to plot on its own, such as `'cook_d'` or `'dffits'`. When `None`
+            (default), a four-panel overview (hat, Cook's D, DFFITS, |rstudent|) is shown.
         width : int
             Total chart width in pixels. Default 650.
+        height : int
+            Per-study row height in pixels when `stat` is given. Default 40.
+        threshold : float, optional
+            Reference line when `stat` is given. Defaults to metafor's cutoff for the statistic.
 
         Returns
         -------
-        altair.HConcatChart
+        altair.HConcatChart or altair.LayerChart
         """
         from glassdelta._render_gt import influence_plot
 
-        return influence_plot(self, width=width)
+        return influence_plot(self, stat=stat, width=width, height=height, threshold=threshold)
 
     def __repr__(self) -> str:
         k = self.k
