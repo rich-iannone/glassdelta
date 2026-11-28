@@ -267,9 +267,10 @@ class TestCalcPLO:
 
     def test_cc_none_disables_correction(self) -> None:
         df = pd.DataFrame({"x": [0, 5], "n": [50, 50]})
-        es = effect_size(df, measure="PLO", xi="x", ni="n", cc=None)
+        with pytest.warns(UserWarning, match="infinite yi or vi, set to NaN"):
+            es = effect_size(df, measure="PLO", xi="x", ni="n", cc=None)
 
-        assert es.yi[0] == -np.inf
+        assert np.isnan(es.yi[0])  # log(0) = -Inf, recoded to NaN as escalc() does
         assert es.yi[1] == pytest.approx(np.log(5 / 45), rel=1e-10)
 
     def test_no_mutation(self) -> None:
@@ -710,9 +711,10 @@ class TestCalcIR:
 
     def test_cc_none_disables_correction(self) -> None:
         df = pd.DataFrame({"x": [0.0], "t": [100.0]})
-        es = effect_size(df, measure="IR", x1i="x", t1i="t", cc=None)
+        with pytest.warns(UserWarning, match="infinite yi or vi, set to NaN"):
+            es = effect_size(df, measure="IR", x1i="x", t1i="t", cc=None)
 
-        assert es.yi[0] == -np.inf
+        assert np.isnan(es.yi[0])  # log(0) = -Inf, recoded to NaN as escalc() does
 
 
 # ── _calc_zcor ────────────────────────────────────────────────────────────────
@@ -982,11 +984,12 @@ class TestContinuityCorrection:
         np.testing.assert_allclose(es_cc.yi, es_no.yi)
         np.testing.assert_allclose(es_cc.vi, es_no.vi)
 
-    def test_or_zero_cell_raises_without_cc(self) -> None:
+    def test_or_zero_cell_nan_without_cc(self) -> None:
         df = self._zero_cell_df()
-        es = effect_size(df, measure="OR", cc=None, ai="ai", bi="bi", ci="ci", di="di")
+        with pytest.warns(UserWarning, match="infinite yi or vi, set to NaN"):
+            es = effect_size(df, measure="OR", cc=None, ai="ai", bi="bi", ci="ci", di="di")
 
-        assert not np.isfinite(es.yi[0])
+        assert np.isnan(es.yi[0])
 
     def test_or_zero_cell_corrected(self) -> None:
         df = self._zero_cell_df()
@@ -1017,9 +1020,10 @@ class TestContinuityCorrection:
 
     def test_cc_none_disables_correction(self) -> None:
         df = self._zero_cell_df()
-        es = effect_size(df, measure="OR", cc=None, ai="ai", bi="bi", ci="ci", di="di")
+        with pytest.warns(UserWarning, match="infinite yi or vi, set to NaN"):
+            es = effect_size(df, measure="OR", cc=None, ai="ai", bi="bi", ci="ci", di="di")
 
-        assert not np.isfinite(es.yi[0])
+        assert np.isnan(es.yi[0])
 
     def test_nonzero_studies_unchanged_with_cc(self) -> None:
         df = self._no_zero_df()
