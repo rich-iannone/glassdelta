@@ -46,10 +46,10 @@ m = gd.meta(es, method="REML")
 
 ## Drawing the plot
 
-Call `m.radial(es)`:
+Call `m.radial()`:
 
 ```{python}
-m.radial(es)
+m.radial()
 ```
 
 ## Reading the plot
@@ -77,9 +77,9 @@ it easier to spot heterogeneous studies by their distance from the band.
 
 ## Standalone function
 
-`m.radial(es)` is a thin wrapper around the standalone function
-`gd.radial_plot(es, m)`, which accepts the same keyword arguments:
+`m.radial()` is a thin wrapper around the standalone function
+`gd.radial_plot(m)`, which accepts the same keyword arguments:
 
 ```{python}
-gd.radial_plot(es, m, width=550, height=420)
+gd.radial_plot(m, width=550, height=420)
 ```

@@ -57,7 +57,7 @@ the pooled result's method (here REML). `metareg()` follows metafor's
 `rma(mods = )` and matches it numerically.
 
 ```{python}
-mr = gd.metareg(es, m, {"ablat": bcg["ablat"]})
+mr = gd.metareg(m, {"ablat": bcg["ablat"]})
 mr
 ```
 
@@ -114,7 +114,7 @@ Pass a string-valued array as a moderator; GlassDelta dummy-codes it
 automatically, dropping the first category as the reference.
 
 ```{python}
-mr_cat = gd.metareg(es, m, {"alloc": bcg["alloc"]})
+mr_cat = gd.metareg(m, {"alloc": bcg["alloc"]})
 mr_cat
 ```
 
@@ -127,7 +127,7 @@ Pass multiple keys in the dict to fit a multivariate meta-regression. Both
 numeric and categorical moderators may appear together.
 
 ```{python}
-mr_multi = gd.metareg(es, m, {"ablat": bcg["ablat"], "alloc": bcg["alloc"]})
+mr_multi = gd.metareg(m, {"ablat": bcg["ablat"], "alloc": bcg["alloc"]})
 mr_multi
 ```
 
@@ -138,7 +138,7 @@ from the `MetaResult`. To use different settings, fit a new `meta()` first.
 
 ```{python}
 m_fe = gd.meta(es, method="FE")
-mr_fe = gd.metareg(es, m_fe, {"ablat": bcg["ablat"]})
+mr_fe = gd.metareg(m_fe, {"ablat": bcg["ablat"]})
 print(f"FE meta-regression  τ² = {mr_fe.tau2:.4f}  (τ² fixed at 0),  R² = {mr_fe.r2:.1%}")
 ```
 
@@ -155,7 +155,7 @@ becomes an F-test on (p − 1, k − p) degrees of freedom:
 
 ```{python}
 m_hk = gd.meta(es, method="REML", hartung_knapp=True)
-gd.metareg(es, m_hk, {"ablat": bcg["ablat"]})
+gd.metareg(m_hk, {"ablat": bcg["ablat"]})
 ```
 
 `df` holds the k − p degrees of freedom, and is `None` without the adjustment.
@@ -165,7 +165,7 @@ gd.metareg(es, m_hk, {"ablat": bcg["ablat"]})
 `metareg()` is also available as a method on `MetaResult`:
 
 ```{python}
-mr2 = m.metareg(es, {"ablat": bcg["ablat"]})
+mr2 = m.metareg({"ablat": bcg["ablat"]})
 print(f"Same intercept: {mr2.coef['intercept']:.4f}")
 ```
 

@@ -82,5 +82,5 @@ print(f"95% CI (ratio):     [{np.exp(m.ci_low):.4f}, {np.exp(m.ci_high):.4f}]")
 `forest_plot()` handles the back-transformation automatically when `back_transform=True`:
 
 ```{python}
-m.forest(es, back_transform=True)
+m.forest(back_transform=True)
 ```

@@ -30,8 +30,8 @@ bcg = pd.DataFrame({
 })
 es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
 m = gd.meta(es, method="REML")
-tf = gd.trimfill(es, m)
-tf.plot(es)
+tf = gd.trimfill(m)
+tf.plot()
 ```
 
 ## Reading the plot

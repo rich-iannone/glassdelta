@@ -85,7 +85,7 @@ which maps to I² = 0%.
 The I² CI appears in the forest plot footer alongside the τ² CI:
 
 ```{python}
-m.forest(es)
+m.forest()
 ```
 
 ## Fixed-effects models

@@ -46,26 +46,26 @@ bcg = pd.DataFrame({
 })
 es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
 m = gd.meta(es, method="ML")
-gd.profile_ci(es, m)
+gd.profile_ci(m)
 ```
 
 With the default REML fit, the interval is the same, and the REML estimate is shown for reference:
 
 ```{python}
 m_reml = gd.meta(es)
-gd.profile_ci(es, m_reml)
+gd.profile_ci(m_reml)
 ```
 
 The method is also available directly on `MetaResult`:
 
 ```{python}
-m.profile_ci(es)
+m.profile_ci()
 ```
 
 A custom confidence level can be passed:
 
 ```{python}
-gd.profile_ci(es, m, conf_level=0.90)
+gd.profile_ci(m, conf_level=0.90)
 ```
 
 metafor has no profile-likelihood CI for μ. glassdelta's results are checked against an independent R implementation, whose maximum reproduces metafor's `rma(method="ML")` estimate and `logLik()`.
@@ -84,7 +84,7 @@ es_small = gd.EffectSizeResult(
     measure="OR",
 )
 m_small = gd.meta(es_small, method="ML")
-gd.profile_ci(es_small, m_small)
+gd.profile_ci(m_small)
 ```
 
 ## Comparing profile and Wald intervals
@@ -92,7 +92,7 @@ gd.profile_ci(es_small, m_small)
 `ProfileCIResult` stores both intervals for direct comparison. The Wald CI is that of the ML fit, μ̂ ± z·SE, so both intervals come from the same model. The Hartung-Knapp adjustment doesn't apply here:
 
 ```{python}
-pci = gd.profile_ci(es, m)
+pci = gd.profile_ci(m)
 print(f"Profile CI : [{pci.ci_low:.4f}, {pci.ci_high:.4f}]")
 print(f"Wald CI    : [{pci.wald_ci_low:.4f}, {pci.wald_ci_high:.4f}]")
 print(f"Symmetric  : {pci.symmetric}")

@@ -47,7 +47,7 @@ Pool and plot:
 
 ```{python}
 m_rd = gd.meta(es_rd, method="REML")
-m_rd.forest(es_rd, back_transform=False)
+m_rd.forest(back_transform=False)
 ```
 
 ## Raw proportion (`PRAW`)
@@ -75,7 +75,7 @@ prev = pd.DataFrame({
 
 es_praw = gd.effect_size(prev, measure="PRAW", xi="x", ni="n", labels="study")
 m_praw = gd.meta(es_praw, method="REML")
-m_praw.forest(es_praw)
+m_praw.forest()
 ```
 
 ### PRAW vs PLO
@@ -116,7 +116,7 @@ The pooled log-IR back-transforms to an incidence rate. Use
 rate scale:
 
 ```{python}
-m_ir.forest(es_ir)
+m_ir.forest()
 ```
 
 ## Measure quick reference

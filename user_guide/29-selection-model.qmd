@@ -79,7 +79,7 @@ bcg = pd.DataFrame({
 
 es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
 m = gd.meta(es)
-sel = gd.selection_model(es, m, alternative="less")
+sel = gd.selection_model(m, alternative="less")
 sel
 ```
 
@@ -90,7 +90,7 @@ estimated, and `selection_model()` warns (as metafor does).
 The method is also available directly on the `MetaResult` object:
 
 ```{python}
-m.selection_model(es, alternative="less")
+m.selection_model(alternative="less")
 ```
 
 If the `MetaResult` is a fixed-effects fit (`method="FE"`), τ² is fixed at 0.
@@ -102,7 +102,7 @@ weights.
 Supply more cutpoints via `cuts`; 1 is appended if it is missing:
 
 ```{python}
-gd.selection_model(es, m, cuts=(0.025, 0.10, 0.50), alternative="less")
+gd.selection_model(m, cuts=(0.025, 0.10, 0.50), alternative="less")
 ```
 
 With only 13 studies, three of the four intervals hold just one or two studies,

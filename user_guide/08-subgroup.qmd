@@ -51,7 +51,7 @@ Pass `subgroup()` the effect sizes, the pooled result, and a sequence of group
 labels (one per study, in the same order).
 
 ```{python}
-sg = gd.subgroup(es, m, bcg["latitude"])
+sg = gd.subgroup(m, bcg["latitude"])
 sg
 ```
 
@@ -129,7 +129,7 @@ subgroup analysis with different settings, fit a new result first.
 
 ```{python}
 m_hk = gd.meta(es, method="REML", hartung_knapp=True)
-sg_hk = m_hk.subgroup(es, bcg["latitude"])
+sg_hk = m_hk.subgroup(bcg["latitude"])
 sg_hk.plot()
 ```
 
@@ -147,7 +147,7 @@ Series) as long as its length equals k.
 
 ```{python}
 # Using a plain list is fine
-sg_list = gd.subgroup(es, m, bcg["latitude"].tolist())
+sg_list = gd.subgroup(m, bcg["latitude"].tolist())
 print(sg_list.group_names)
 ```
 

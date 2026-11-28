@@ -47,13 +47,13 @@ m = gd.meta(es, method="REML")
 
 ## Basic funnel plot
 
-Call `m.funnel(es)` to draw the plot. Each study appears as a dot. The shaded
+Call `m.funnel()` to draw the plot. Each study appears as a dot. The shaded
 region is the expected funnel (±1.96 SE around the pooled estimate) under the
 assumption of no publication bias. The dashed vertical line is the pooled
 estimate.
 
 ```{python}
-m.funnel(es)
+m.funnel()
 ```
 
 The footer reports Egger's test automatically. Funnel plots default to the log
@@ -76,7 +76,7 @@ Funnel plots default to the log scale even for measures like `OR` and `RR`.
 Pass `back_transform=True` to display on the natural scale:
 
 ```{python}
-m.funnel(es, back_transform=True)
+m.funnel(back_transform=True)
 ```
 
 On the OR scale the funnel is asymmetric in shape by construction (log-normal
@@ -86,7 +86,7 @@ asymmetry.
 ## Custom x-axis label
 
 ```{python}
-m.funnel(es, x_label="Log Odds Ratio (BCG vaccine)")
+m.funnel(x_label="Log Odds Ratio (BCG vaccine)")
 ```
 
 ## Chart width
@@ -94,7 +94,7 @@ m.funnel(es, x_label="Log Odds Ratio (BCG vaccine)")
 The default width is 500 pixels. Adjust with `width`:
 
 ```{python}
-m.funnel(es, width=400)
+m.funnel(width=400)
 ```
 
 ## Egger's test
@@ -136,13 +136,13 @@ gd.egger_test(es, model="lm")
 
 ### Using the model's settings
 
-`m.egger_test(es)` runs the test with the τ² method, Hartung-Knapp setting and
+`m.egger_test()` runs the test with the τ² method, Hartung-Knapp setting and
 confidence level of the fitted model, as `regtest()` does when given a fitted
 model in metafor:
 
 ```{python}
 m_hk = gd.meta(es, method="DL", hartung_knapp=True)
-m_hk.egger_test(es)
+m_hk.egger_test()
 ```
 
 ### Other predictors

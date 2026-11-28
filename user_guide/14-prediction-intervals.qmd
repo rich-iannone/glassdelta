@@ -82,14 +82,14 @@ end ticks at the summary row, extending well beyond the confidence-interval
 diamond:
 
 ```{python}
-m.forest(es)
+m.forest()
 ```
 
 Pass `add_pi=False` to suppress the visual element while keeping the PI
 values in the footer text:
 
 ```{python}
-m.forest(es, add_pi=False)
+m.forest(add_pi=False)
 ```
 
 ## Choosing the critical value

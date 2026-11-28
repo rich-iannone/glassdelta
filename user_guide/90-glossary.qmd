@@ -90,7 +90,7 @@ horizontal CI bar and the summary estimate is a diamond. Rendered by `MetaResult
 **Grouped forest plot**
 A forest plot that organizes studies into labeled subgroup blocks, each with its own bold header,
 study rows, and a "Subtotal" diamond. An optional "Overall" row at the bottom shows the pooled
-estimate across all studies. Rendered by `SubgroupResult.forest(es, groups)` or the standalone
+estimate across all studies. Rendered by `SubgroupResult.forest()` or the standalone
 `grouped_forest_plot()` function. Weights shown are within-subgroup RE percentage weights.
 
 **Leave-one-out (LOO)**
@@ -166,14 +166,18 @@ heterogeneity.
 A study whose `yi` or `vi` is `nan`, from a missing input or from an effect size that is undefined
 for its data (for example a correlation of 1 on the Fisher's z scale, or a correlation with
 $n \le 3$). As in metafor (`na.action = "na.omit"`), `meta()` and the other models leave such
-studies out of the fit with a warning that names them, and the functions that also take a fitted
-result drop the same studies silently, with their rows of any groups, moderators or clusters.
-`meta_mh()` leaves out studies with missing counts.
+studies out of the fit with a warning that names them. A `MetaResult` keeps only the remaining
+studies, so the functions that take it use the same ones; their per-study arguments (groups,
+moderators, `order`, `ni`) may also have one entry for each study given to `meta()`, and the entries
+of the omitted studies are dropped. `meta_mh()` leaves out studies with missing counts.
 
 **MetaResult**
 The return type of `meta()`. Holds the pooled estimate, standard error, confidence interval, τ², I²,
 H², Q, Q df, Q p-value, study weights, pooling method, confidence level, and the `hartung_knapp`
-flag. Also provides `zval`, `pval`, and the `forest()` method.
+flag, plus the studies it was fitted to as `es`. Also provides `zval`, `pval`, and methods such as
+`forest()`, `funnel()`, `loo()` and `trimfill()`. Because the result carries its studies, the
+functions that take it (`gd.loo(m)`, `gd.subgroup(m, groups)`, `gd.metareg(m, moderators)`, the
+plots, …) need no `EffectSizeResult`.
 
 **Paule-Mandel (PM)**
 A τ² estimator that finds the value of τ² for which the weighted Q statistic equals its expectation
@@ -211,7 +215,8 @@ Performs well when τ² is large.
 
 **SubgroupResult**
 The return type of `subgroup()`. Holds a per-group `results` dict of `MetaResult` objects, the
-Q_between statistic and its p-value, and the original full-data `MetaResult`.
+Q_between statistic and its p-value, the original full-data `MetaResult`, and the `groups` it was
+given (one per study the result was fitted to).
 
 **Subgroup analysis**
 Re-pooling effect sizes within levels of a categorical moderator and testing whether the group
@@ -244,7 +249,8 @@ the log-likelihood `loglik`.
 **MetaRegResult**
 The return type of `metareg()`. Holds regression coefficients, standard errors, test statistics
 (z, or t under Hartung-Knapp), p-values, CIs, the residual τ², I² and H², R², Q_model, and
-Q_residual for a mixed-effects meta-regression.
+Q_residual for a mixed-effects meta-regression, plus the `original` `MetaResult` it was fitted
+from.
 
 **Meta-regression**
 A weighted least-squares regression of effect sizes on study-level moderators. Numeric moderators

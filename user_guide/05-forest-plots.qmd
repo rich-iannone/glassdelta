@@ -43,12 +43,12 @@ m = gd.meta(es, method="REML")
 
 ## Basic forest plot
 
-Call `m.forest(es)` to draw the plot. Each study appears as a square (area proportional to weight)
+Call `m.forest()` to draw the plot. Each study appears as a square (area proportional to weight)
 with a horizontal bar for the confidence interval. The summary row at the bottom shows a diamond
 centered on the pooled estimate.
 
 ```{python}
-m.forest(es)
+m.forest()
 ```
 
 ## Reading the plot
@@ -74,7 +74,7 @@ back-transformed to the natural scale by default (`back_transform=True`). Pass
 `back_transform=False` to work on the log scale.
 
 ```{python}
-m.forest(es, back_transform=False)
+m.forest(back_transform=False)
 ```
 
 On the log scale the null line moves to 0 and the x-axis label changes to "Log Odds Ratio".
@@ -88,7 +88,7 @@ Fisher's z (`ZCOR`) is back-transformed to a correlation with `tanh`.
 Override the inferred x-axis label with `x_label`:
 
 ```{python}
-m.forest(es, x_label="Vaccine Efficacy (OR)")
+m.forest(x_label="Vaccine Efficacy (OR)")
 ```
 
 ## Chart width
@@ -96,7 +96,7 @@ m.forest(es, x_label="Vaccine Efficacy (OR)")
 The default total width is 700 pixels. Adjust with `width`:
 
 ```{python}
-m.forest(es, width=900)
+m.forest(width=900)
 ```
 
 The forest panel expands to fill the extra space while the text columns stay fixed.
@@ -112,7 +112,7 @@ es_unlabeled = gd.effect_size(
     ai="tpos", bi="tneg", ci="cpos", di="cneg",
 )
 m_unlabeled = gd.meta(es_unlabeled, method="REML")
-m_unlabeled.forest(es_unlabeled)
+m_unlabeled.forest()
 ```
 
 ## Fixed-effects forest plot
@@ -121,7 +121,7 @@ Forest plots work for any pooling method. The footer reflects the method used:
 
 ```{python}
 m_fe = gd.meta(es, method="FE")
-m_fe.forest(es)
+m_fe.forest()
 ```
 
 Under fixed effects τ² = 0 and all variability in the forest comes from sampling error. The squares
@@ -150,7 +150,7 @@ es_smd = gd.effect_size(
     labels="study",
 )
 m_smd = gd.meta(es_smd, method="REML")
-m_smd.forest(es_smd)
+m_smd.forest()
 ```
 
 ## Sorting studies
@@ -160,17 +160,17 @@ chosen order.
 
 ```{python}
 # Heaviest studies first (default direction)
-m.forest(es, sort_by="weight")
+m.forest(sort_by="weight")
 ```
 
 ```{python}
 # Smallest to largest effect size
-m.forest(es, sort_by="estimate", sort_ascending=True)
+m.forest(sort_by="estimate", sort_ascending=True)
 ```
 
 ```{python}
 # Alphabetical by label
-m.forest(es, sort_by="label", sort_ascending=True)
+m.forest(sort_by="label", sort_ascending=True)
 ```
 
 The three accepted values for `sort_by` are `"weight"`, `"estimate"`, and
@@ -181,7 +181,7 @@ The three accepted values for `sort_by` are `"weight"`, `"estimate"`, and
 The returned object is an Altair `Chart`. Use `.save()` to write it to disk:
 
 ```python
-chart = m.forest(es)
+chart = m.forest()
 chart.save("forest.html")   # interactive HTML
 chart.save("forest.png")    # PNG (requires vl-convert-python)
 chart.save("forest.svg")    # SVG

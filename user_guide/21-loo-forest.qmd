@@ -39,7 +39,7 @@ es = gd.effect_size(
     labels="author",
 )
 m = gd.meta(es, method="REML")
-lr = gd.loo(es, m)
+lr = gd.loo(m)
 ```
 
 ## Drawing the plot

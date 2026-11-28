@@ -15,7 +15,8 @@ Every GlassDelta analysis follows the same three-step workflow:
    `EffectSizeResult` that holds the per-study estimates `yi` and sampling variances `vi`.
 2. **Pool**: call `meta()` on the `EffectSizeResult`. It returns a `MetaResult` with the pooled
    estimate, confidence interval, heterogeneity statistics (Q, I², H², τ²), and per-study weights.
-3. **Visualize**: call `result.forest(es)` for a publication-ready forest plot with study-level
+   It keeps the studies it was fitted to (`result.es`), so later steps need only the result.
+3. **Visualize**: call `result.forest()` for a publication-ready forest plot with study-level
    squares, confidence intervals, and a heterogeneity footer.
 
 ## What GlassDelta provides

@@ -72,7 +72,7 @@ The Q-profile CI appears in the forest plot footer alongside the τ² point
 estimate:
 
 ```{python}
-m.forest(es)
+m.forest()
 ```
 
 ## Comparing estimators

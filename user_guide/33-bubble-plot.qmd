@@ -50,20 +50,20 @@ bcg = pd.DataFrame({
 es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg",
                     labels="trial")
 m = gd.meta(es, method="REML")
-reg = gd.metareg(es, m, {"year": bcg["year"]})
+reg = gd.metareg(m, {"year": bcg["year"]})
 reg
 ```
 
 Pass the result to `bubble_plot()`:
 
 ```{python}
-gd.bubble_plot(reg, es)
+gd.bubble_plot(reg)
 ```
 
 The same chart is available as a method on `MetaRegResult`:
 
 ```{python}
-reg.bubble(es)
+reg.bubble()
 ```
 
 The footer reports the regression coefficient for the plotted moderator, its standard error, and
@@ -75,7 +75,7 @@ Because `measure="OR"` is a log-scale measure, effect sizes are exponentiated by
 keep the log scale:
 
 ```{python}
-gd.bubble_plot(reg, es, back_transform=False, y_label="Log Odds Ratio")
+gd.bubble_plot(reg, back_transform=False, y_label="Log Odds Ratio")
 ```
 
 ## Multiple moderators — selecting one
@@ -92,13 +92,13 @@ bcg2["ablat"] = [44, 55, 42, 52, 13, 44, 19, 13, 27, 42, 18, 33, 33]
 
 es2 = gd.effect_size(bcg2, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
 m2 = gd.meta(es2, method="REML")
-reg2 = gd.metareg(es2, m2, {"year": bcg2["year"], "ablat": bcg2["ablat"]})
+reg2 = gd.metareg(m2, {"year": bcg2["year"], "ablat": bcg2["ablat"]})
 
 # plot against "year" only
-gd.bubble_plot(reg2, es2, moderator="year")
+gd.bubble_plot(reg2, moderator="year")
 ```
 
 ```{python}
 # same plot, selected by index (0 = first non-intercept column = "year")
-gd.bubble_plot(reg2, es2, moderator=0)
+gd.bubble_plot(reg2, moderator=0)
 ```

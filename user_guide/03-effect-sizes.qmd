@@ -275,11 +275,21 @@ print(caught[0].message)
 res_gaps.k
 ```
 
-So do `egger_test()`, `begg_test()`, `doi()`, `failsafe()`, `meta3()`, `rve()` and `meta_mh()`
-(for missing counts). Functions that take a fitted result as well as `es`, such as `loo()`,
-`subgroup()`, `metareg()` and the plots, drop the same studies without a second warning, along with
-their rows of `groups`, `moderators` or `cluster`. Infinite values and zero or negative variances
-can't be left out this way: the models raise an error for them.
+So do `egger_test()`, `begg_test()`, `meta3()` and `rve()`, `doi()` and `failsafe()` when given
+`es`, and `meta_mh()` (for missing counts). Infinite values and zero or negative variances can't be
+left out this way: the models raise an error for them.
+
+The `MetaResult` keeps the studies it was fitted to as `res_gaps.es`, so the functions that take it,
+such as `loo()`, `subgroup()`, `metareg()` and the plots, work on the same studies without a second
+warning:
+
+```{python}
+res_gaps.es.labels
+```
+
+Their per-study arguments (`groups`, `moderators`, `order`, `ni`) can have one entry per remaining
+study or one per study given to `meta()`; in the second case the entries of the omitted studies are
+dropped.
 
 ## Accessing results
 

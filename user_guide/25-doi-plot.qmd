@@ -43,10 +43,10 @@ m = gd.meta(es, method="REML")
 
 ## Computing the LFK index
 
-The LFK index depends only on the effect sizes and their variances, so `gd.doi()` needs only `es`. If you also pass the pooled model, the plot marks its estimate:
+The LFK index depends only on the effect sizes and their variances, so `gd.doi()` takes either `es` or a pooled model, which keeps its studies. Given the model, the plot also marks its estimate:
 
 ```{python}
-d = gd.doi(es, m)
+d = gd.doi(m)
 d
 ```
 

@@ -38,7 +38,7 @@ es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg
 ```
 
 All three statistics are computed from the effect sizes and sampling variances
-alone, so `failsafe()` needs only `es`:
+alone, so `failsafe()` needs only `es` (a pooled model from `meta()` works too):
 
 ```{python}
 fr = gd.failsafe(es)
@@ -114,13 +114,13 @@ inverse-variance weighted analysis.
 
 ## Convenience method
 
-`failsafe()` is also available as a method on `MetaResult`. The result is
-stored on the `FailsafeResult` as `original`, but it doesn't enter the
-computations:
+`failsafe()` is also available as a method on `MetaResult`, which uses the
+studies the result was fitted to. The result is stored on the
+`FailsafeResult` as `original`, but it doesn't enter the computations:
 
 ```{python}
 m = gd.meta(es)
-m.failsafe(es)
+m.failsafe()
 ```
 
 ## Interpretation

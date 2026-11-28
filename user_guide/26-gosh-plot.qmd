@@ -49,7 +49,7 @@ m = gd.meta(es, method="DL")
 Pass the effect-size result and pooled model to `gd.gosh()`:
 
 ```{python}
-gr = gd.gosh(es, m)
+gr = gd.gosh(m)
 gr
 ```
 
@@ -90,7 +90,7 @@ The 13 BCG trials have 8191 subsets, all evaluated above. A 500-subset sample
 gives a sparser cloud of the same shape:
 
 ```{python}
-gr_small = gd.gosh(es, m, max_subsets=500, seed=99)
+gr_small = gd.gosh(m, max_subsets=500, seed=99)
 gr_small
 ```
 

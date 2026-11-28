@@ -41,16 +41,16 @@ es = gd.effect_size(
     labels="author",
 )
 m = gd.meta(es, method="REML")
-sg = gd.subgroup(es, m, bcg["latitude"])
+sg = gd.subgroup(m, bcg["latitude"])
 ```
 
 ## Drawing the plot
 
-Call `sg.forest(es, groups)` — pass the same `EffectSizeResult` and the same `groups` array that
-went into `subgroup()`:
+Call `sg.forest()`. The `SubgroupResult` keeps the groups it was given and, through its
+`original` result, the studies:
 
 ```{python}
-sg.forest(es, bcg["latitude"])
+sg.forest()
 ```
 
 ## Reading the plot
@@ -73,7 +73,7 @@ The footer shows the Q_between statistic and its p-value.
 Pass `add_overall=False` to show only group subtotals with no overall summary:
 
 ```{python}
-sg.forest(es, bcg["latitude"], add_overall=False)
+sg.forest(add_overall=False)
 ```
 
 ## Back-transformation
@@ -82,7 +82,7 @@ The same `back_transform` parameter as `forest_plot()` controls the x-axis scale
 `True` for log-scale measures (`OR`, `RR`, `PLO`, `IRR`):
 
 ```{python}
-sg.forest(es, bcg["latitude"], back_transform=False)
+sg.forest(back_transform=False)
 ```
 
 ## SMD example
@@ -101,8 +101,8 @@ labels_3 = [f"{g[:1]}{i+1}" for i, g in enumerate(groups_3)]
 
 es3 = gd.EffectSizeResult(yi=yi, vi=vi, measure="SMD", labels=labels_3)
 m3 = gd.meta(es3, method="REML")
-sg3 = gd.subgroup(es3, m3, groups_3)
-sg3.forest(es3, groups_3)
+sg3 = gd.subgroup(m3, groups_3)
+sg3.forest()
 ```
 
 ## Comparison with `sg.plot()`
@@ -112,13 +112,13 @@ sg3.forest(es3, groups_3)
 | Method | Shows | Best for |
 |---|---|---|
 | `sg.plot()` | Group summary diamonds only | Quick comparison of subgroup estimates |
-| `sg.forest(es, groups)` | All studies organized by subgroup | Publication-ready grouped forest plot |
+| `sg.forest()` | All studies organized by subgroup | Publication-ready grouped forest plot |
 
 Use `sg.plot()` when you want a quick visual comparison of subgroup-level estimates. Use
 `sg.forest()` when you want to show the individual study data behind those estimates.
 
 ## Standalone function
 
-`sg.forest(es, groups)` is a thin wrapper around the standalone function
-`gd.grouped_forest_plot(es, sg, groups)`, which accepts the same keyword arguments and is useful
+`sg.forest()` is a thin wrapper around the standalone function
+`gd.grouped_forest_plot(sg)`, which accepts the same keyword arguments and is useful
 when you need to build the chart outside of a `SubgroupResult` method call.

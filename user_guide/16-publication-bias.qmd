@@ -50,21 +50,21 @@ m = gd.meta(es, method="REML")
 
 ## Contour-enhanced funnel plot
 
-`m.funnel(es)` overlays three significance contour lines (at p = 0.10,
+`m.funnel()` overlays three significance contour lines (at p = 0.10,
 0.05, and 0.01 relative to the null) alongside the usual CI funnel. Studies
 that fall outside the contours are statistically significant on their own.
 If the asymmetry clusters in the non-significant region, publication bias is
 a more likely explanation than heterogeneity.
 
 ```{python}
-m.funnel(es)
+m.funnel()
 ```
 
 The footer shows both Egger's and Begg's tests automatically. Pass
 `add_contours=False` to suppress the contour lines:
 
 ```{python}
-m.funnel(es, add_contours=False)
+m.funnel(add_contours=False)
 ```
 
 ## Egger's test

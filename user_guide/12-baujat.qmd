@@ -56,7 +56,7 @@ m = gd.meta(es, method="REML")
 Pass `baujat()` the effect sizes and the pooled result.
 
 ```{python}
-b = gd.baujat(es, m)
+b = gd.baujat(m)
 b
 ```
 
@@ -104,7 +104,7 @@ contributions to Cochran's Q, which sum to Q exactly:
 
 ```{python}
 m_fe = gd.meta(es, method="FE")
-b_fe = gd.baujat(es, m_fe)
+b_fe = gd.baujat(m_fe)
 print(f"sum(heterogeneity) = {b_fe.heterogeneity.sum():.4f}")
 print(f"Q                  = {m_fe.q:.4f}")
 ```
@@ -120,7 +120,7 @@ as the pooled result, Hartung-Knapp adjustment included. It can be recomputed fr
 
 ```{python}
 top_idx = int(np.argmax(b.influence))
-l = gd.loo(es, m)
+l = gd.loo(m)
 shift = l.estimates[top_idx] - m.estimate
 print(f"Highest influence: {b.labels[top_idx]}  ({b.influence[top_idx]:.4f})")
 print(f"LOO estimate without that study: {l.estimates[top_idx]:.4f}")
@@ -133,6 +133,6 @@ print(f"(shift / LOO SE)²:               {(shift / l.ses[top_idx]) ** 2:.4f}")
 `baujat()` is also available as a method on `MetaResult`:
 
 ```{python}
-b2 = m.baujat(es)
+b2 = m.baujat()
 print(f"Same values: {np.allclose(b2.heterogeneity, b.heterogeneity)}")
 ```

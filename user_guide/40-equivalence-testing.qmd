@@ -67,19 +67,19 @@ es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg
 m = gd.meta(es)
 
 # Narrow bounds: BCG effect (≈ −0.75 log OR) is clearly outside ±0.1
-gd.equiv_test(es, m, lower=-0.1, upper=0.1)
+gd.equiv_test(m, lower=-0.1, upper=0.1)
 ```
 
 Even a margin of ±log(2) ≈ ±0.693, a halving or doubling of the odds, doesn't establish equivalence. The estimate lies just below the lower bound, so the test of H₀₁ can't reject:
 
 ```{python}
-gd.equiv_test(es, m, lower=-np.log(2), upper=np.log(2))
+gd.equiv_test(m, lower=-np.log(2), upper=np.log(2))
 ```
 
 The method is also available on the `MetaResult` object directly:
 
 ```{python}
-m.equiv_test(es, lower=-np.log(2), upper=np.log(2))
+m.equiv_test(lower=-np.log(2), upper=np.log(2))
 ```
 
 ### SMD example with Δ = 0.2 margin
@@ -94,7 +94,7 @@ smd_es = gd.EffectSizeResult(
     measure="SMD",
 )
 m_smd = gd.meta(smd_es)
-gd.equiv_test(smd_es, m_smd, lower=-0.2, upper=0.2)
+gd.equiv_test(m_smd, lower=-0.2, upper=0.2)
 ```
 
 ## Hartung-Knapp results
@@ -107,11 +107,11 @@ es6 = gd.EffectSizeResult(
     vi=np.array([0.004, 0.006, 0.003, 0.005, 0.004, 0.006]),
     measure="SMD",
 )
-gd.equiv_test(es6, gd.meta(es6), lower=-0.12, upper=0.12)
+gd.equiv_test(gd.meta(es6), lower=-0.12, upper=0.12)
 ```
 
 ```{python}
-gd.equiv_test(es6, gd.meta(es6, hartung_knapp=True), lower=-0.12, upper=0.12)
+gd.equiv_test(gd.meta(es6, hartung_knapp=True), lower=-0.12, upper=0.12)
 ```
 
 This applies to fixed/common-effect results too, because `meta()` applies the Hartung-Knapp adjustment to them, as metafor does.

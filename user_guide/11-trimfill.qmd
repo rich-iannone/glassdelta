@@ -53,7 +53,7 @@ cluster on the left side of the null, and the small studies show the strongest
 protection, so it looks for missing studies on the right, near the null.
 
 ```{python}
-tf = gd.trimfill(es, m)
+tf = gd.trimfill(m)
 tf
 ```
 
@@ -62,12 +62,12 @@ from pooling the original studies plus the k0 imputed ones.
 
 ## The trim-and-fill plot
 
-`tf.plot(es)` renders a funnel plot overlaying observed studies (filled circles)
+`tf.plot()` renders a funnel plot overlaying observed studies (filled circles)
 and imputed studies (red triangles). The solid vertical line is the original
 estimate; the dashed orange line is the adjusted estimate.
 
 ```{python}
-tf.plot(es)
+tf.plot()
 ```
 
 For the BCG odds ratios, the estimators find no missing studies (`k0 = 0`), so the original
@@ -134,7 +134,7 @@ prediction-interval type (`pi_type`) from the `MetaResult`. The adjusted pool is
 
 ```{python}
 m_dl = gd.meta(es, method="DL")
-tf_dl = m_dl.trimfill(es)
+tf_dl = m_dl.trimfill()
 print(f"DL: k0={tf_dl.k0}, adjusted OR={np.exp(tf_dl.adjusted.estimate):.3f}")
 ```
 
@@ -143,7 +143,7 @@ print(f"DL: k0={tf_dl.k0}, adjusted OR={np.exp(tf_dl.adjusted.estimate):.3f}")
 `trimfill()` is also available as a method on `MetaResult`:
 
 ```{python}
-tf2 = m.trimfill(es)
+tf2 = m.trimfill()
 print(f"k0 = {tf2.k0}")
 ```
 

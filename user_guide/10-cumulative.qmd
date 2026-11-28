@@ -49,7 +49,7 @@ Call `cumulative()` with the effect sizes and the pooled result. By default
 studies accumulate in their original order.
 
 ```{python}
-c = gd.cumulative(es, m)
+c = gd.cumulative(m)
 c
 ```
 
@@ -81,7 +81,7 @@ evidence accumulated historically.
 import numpy as np
 
 year_order = list(np.argsort(bcg["year"]))
-c_yr = gd.cumulative(es, m, order=year_order)
+c_yr = gd.cumulative(m, order=year_order)
 c_yr.plot()
 ```
 
@@ -119,7 +119,7 @@ from the `MetaResult`. To use different settings, fit a new `meta()` first.
 
 ```{python}
 m_hk = gd.meta(es, method="REML", hartung_knapp=True)
-c_hk = m_hk.cumulative(es)
+c_hk = m_hk.cumulative()
 c_hk.plot()
 ```
 
@@ -128,6 +128,6 @@ c_hk.plot()
 `cumulative()` is also available as a method on `MetaResult`:
 
 ```{python}
-c2 = m.cumulative(es)
+c2 = m.cumulative()
 print(f"Same final estimate: {c2.estimates[-1]:.4f}")
 ```

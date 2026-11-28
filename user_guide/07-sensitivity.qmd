@@ -44,11 +44,11 @@ m = gd.meta(es, method="REML")
 
 ## Running the analysis
 
-Call `m.loo(es)` or the standalone `gd.loo(es, m)`. Both return a `LooResult`
+Call `m.loo()` or the standalone `gd.loo(m)`. Both return a `LooResult`
 with one row per excluded study.
 
 ```{python}
-loo_result = m.loo(es)
+loo_result = m.loo()
 loo_result
 ```
 
@@ -99,12 +99,12 @@ print(f"Deviation: {float(np.max(deviations)):.4f} log-OR units")
 
 ## Settings inheritance
 
-`m.loo(es)` automatically uses the same method, confidence level, and
+`m.loo()` automatically uses the same method, confidence level, and
 Hartung-Knapp setting as `m`. To run LOO with different settings, fit a new
 result first and call `loo()` on that.
 
 ```{python}
 m_hk = gd.meta(es, method="REML", hartung_knapp=True)
-loo_hk = m_hk.loo(es)
+loo_hk = m_hk.loo()
 loo_hk.plot()
 ```

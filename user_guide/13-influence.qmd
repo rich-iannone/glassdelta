@@ -51,7 +51,7 @@ with the full fit. They are the case-deletion diagnostics of metafor's
 `influence()`, and GlassDelta matches it numerically.
 
 ```{python}
-inf = gd.influence(es, m)
+inf = gd.influence(m)
 inf
 ```
 
@@ -157,6 +157,6 @@ for i in order[:3]:
 `influence()` is also available as a method on `MetaResult`:
 
 ```{python}
-inf2 = m.influence(es)
+inf2 = m.influence()
 print(f"hat sums to 1: {inf2.hat.sum():.6f}")
 ```

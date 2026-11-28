@@ -41,7 +41,7 @@ bcg = pd.DataFrame({
 es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg",
                     labels="author")
 m = gd.meta(es, method="REML")
-m_cum = gd.cumulative(es, m)
+m_cum = gd.cumulative(m)
 m_cum.forest()
 ```
 

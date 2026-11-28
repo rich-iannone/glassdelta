@@ -42,7 +42,7 @@ bcg = pd.DataFrame({
 })
 es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
 m = gd.meta(es)
-pu = gd.puniform(es, m)
+pu = gd.puniform(m)
 pu
 ```
 
@@ -59,7 +59,7 @@ The output shows:
 `puniform()` can also be called as a method on `MetaResult`:
 
 ```{python}
-m.puniform(es)
+m.puniform()
 ```
 
 ## The direction of selection
@@ -75,7 +75,7 @@ the unadjusted estimate, so the BCG example above used `"left"`. Set it
 explicitly when the expected direction is known in advance:
 
 ```{python}
-pu = gd.puniform(es, m, side="left")
+pu = gd.puniform(m, side="left")
 print(f"Side: {pu.side}; significant studies used: {pu.k_sig} of {pu.k}")
 ```
 
@@ -95,7 +95,7 @@ print(f"Side: {pu.side}; significant studies used: {pu.k_sig} of {pu.k}")
 ```{python}
 rows = []
 for method in ["P", "LNP", "LN1MINP", "ML"]:
-    r = gd.puniform(es, m, method=method)
+    r = gd.puniform(m, method=method)
     rows.append({"method": method, "estimate": r.estimate, "ci_low": r.ci_low,
                  "ci_high": r.ci_high, "p_effect": r.p_effect, "p_bias": r.p_bias})
 pd.DataFrame(rows)
@@ -117,7 +117,7 @@ conditional p-values at it are too large, as studies cluster just past the
 threshold. Its one-sided p-value is `pu.p_bias`:
 
 ```{python}
-pu = gd.puniform(es, m)
+pu = gd.puniform(m)
 print(f"Effect test: L = {pu.effect_stat:.4f}, p = {pu.p_effect:.4f}")
 print(f"Bias test:   L = {pu.bias_stat:.4f}, p = {pu.p_bias:.4f}")
 ```
@@ -132,8 +132,8 @@ It is good practice to triangulate across several methods. Here we compare the
 p-uniform estimate with trim-and-fill and the step-function selection model:
 
 ```{python}
-tf = gd.trimfill(es, m)
-sm = gd.selection_model(es, m, alternative="less")
+tf = gd.trimfill(m)
+sm = gd.selection_model(m, alternative="less")
 adj = tf.adjusted
 
 print(f"Unadjusted (REML) : {m.estimate:.4f}")
