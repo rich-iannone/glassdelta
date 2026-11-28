@@ -96,6 +96,9 @@ bg = gd.begg_test(es)
 bg
 ```
 
+`m.begg_test()` runs the same test on the studies of a fitted model. Whatever the model's
+settings, it uses the fixed-effects estimate, as metafor's `ranktest()` does on a fitted model.
+
 Both tests agree for the BCG data: no significant asymmetry. The wide
 prediction interval and trim-and-fill analysis (see guide 11) show the
 substantial heterogeneity drives the imprecision, not missing studies.
