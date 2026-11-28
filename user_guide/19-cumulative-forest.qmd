@@ -66,6 +66,11 @@ m_cum.forest(back_transform=False)
 - `m_cum.forest()` — a 4-panel forest-style chart with individual CI bars per step. Best for
   reading the exact estimate and interval at each stage.
 
+As for `LooResult` and `SubgroupResult`, `.forest()` is the forest-plot layout and `.plot()` the
+compact summary chart, the split metafor makes between `forest()` and `plot()` on a `cumul()`
+result. The methods are thin wrappers around `gd.cumulative_forest_plot(m_cum)` and
+`gd.cumulative_plot(m_cum)`, which take the same keyword arguments.
+
 ```{python}
 # 3-panel trend view
 m_cum.plot()
