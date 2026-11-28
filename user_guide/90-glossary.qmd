@@ -8,8 +8,8 @@ Begg & Mazumdar's (1994) rank correlation test for funnel-plot asymmetry. Comput
 between the standardized deviations from the fixed-effects estimate and the sampling variances; a
 non-zero τ suggests that larger studies cluster near the mean while smaller studies are selectively
 missing. Less sensitive to heterogeneity than Egger's test but also lower power. Implemented by
-`begg_test()`, following metafor's `ranktest()`: the p-value is exact without ties and uses the
-tie-corrected normal approximation otherwise.
+`begg_test()` (or `MetaResult.begg_test()`), following metafor's `ranktest()`: the p-value is
+exact without ties and uses the tie-corrected normal approximation otherwise.
 
 **BeggResult**
 The return type of `begg_test()`. Holds Kendall's `tau` (tau-b), an approximate `z` statistic
@@ -85,7 +85,9 @@ Use `method="FE"` in `meta()`. Appropriate only when between-study heterogeneity
 
 **Forest plot**
 The canonical meta-analysis visualization. Each study is shown as a weighted square with a
-horizontal CI bar and the summary estimate is a diamond. Rendered by `MetaResult.forest()`.
+horizontal CI bar and the summary estimate is a diamond. Rendered by `MetaResult.forest()` or the
+standalone `forest_plot()` function. `LooResult`, `CumulativeResult` and `SubgroupResult` also have
+a `.forest()` method (see **Plot functions and methods**).
 
 **Grouped forest plot**
 A forest plot that organizes studies into labeled subgroup blocks, each with its own bold header,
@@ -182,6 +184,18 @@ plots, …) need no `EffectSizeResult`.
 **Paule-Mandel (PM)**
 A τ² estimator that finds the value of τ² for which the weighted Q statistic equals its expectation
 k−1. Solved by root-finding (`brentq`). Generally comparable to REML.
+
+**Plot functions and methods**
+Every plot is a function exported from `glassdelta` whose name ends in `_plot` (`forest_plot()`,
+`loo_plot()`, `influence_plot()`, …). Each takes a result as its first argument, except
+`labbe_plot()`, which takes the 2×2 counts. A method that draws a plot is a thin wrapper around one
+of these functions, with the same keyword arguments and defaults: `m.forest()` is `forest_plot(m)`
+and `inf.plot()` is `influence_plot(inf)`. On `LooResult`, `CumulativeResult` and
+`SubgroupResult`, `.forest()` always draws the forest-plot layout (labels, intervals, and
+statistics columns) and `.plot()` draws the result's compact summary chart, the split metafor makes
+between `forest()` and `plot()` on its `cumul()` results. `MetaResult.labbe()` is the one method
+that is not a plain wrapper: it takes the counts, which a `MetaResult` does not keep, and supplies
+the model's measure.
 
 **Publication bias**
 The tendency for studies with statistically significant or positive results to be more likely to be
