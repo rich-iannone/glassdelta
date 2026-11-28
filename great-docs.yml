@@ -104,6 +104,7 @@ reference:
       - meta
       - name: MetaResult
         members: true
+      - forest_plot
       - summary_table
 
   - title: Publication bias
@@ -121,6 +122,7 @@ reference:
       diagnostics available on any `MetaResult`.
     contents:
       - loo
+      - loo_plot
       - loo_forest_plot
       - radial_plot
       - labbe_plot
@@ -141,6 +143,7 @@ reference:
       Includes a grouped forest plot that organizes all studies into subgroup blocks.
     contents:
       - subgroup
+      - subgroup_plot
       - grouped_forest_plot
       - name: SubgroupResult
         members: true
@@ -150,6 +153,7 @@ reference:
       Regress effect sizes on study-level moderators to explain heterogeneity.
     contents:
       - metareg
+      - metareg_plot
       - bubble_plot
       - residual_plot
       - qq_plot
@@ -161,6 +165,7 @@ reference:
       Re-fit the pooled model cumulatively, one study at a time.
     contents:
       - cumulative
+      - cumulative_plot
       - cumulative_forest_plot
       - name: CumulativeResult
         members: true
@@ -170,6 +175,7 @@ reference:
       Estimate and impute missing studies to produce a publication-bias-adjusted estimate.
     contents:
       - trimfill
+      - trimfill_plot
       - name: TrimFillResult
         members: true
 
@@ -178,6 +184,7 @@ reference:
       Diagnostic scatter of Q contribution vs. influence on the pooled estimate.
     contents:
       - baujat
+      - baujat_plot
       - name: BaujatResult
         members: true
 
@@ -211,6 +218,7 @@ reference:
       Rank-based and regression-based tests for funnel-plot asymmetry,
       complementing the visual contour-enhanced funnel plot.
     contents:
+      - funnel_plot
       - begg_test
       - name: BeggResult
         members: true
