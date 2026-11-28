@@ -305,6 +305,9 @@ def forest_plot(
     m.forest(es)
     ```
     """
+    from glassdelta._models import _omit_missing
+
+    es, _ = _omit_missing(es, "forest_plot", warn=False)
     try:
         import altair as alt  # pyright: ignore[reportMissingImports]
     except ImportError as exc:  # pragma: no cover
@@ -729,6 +732,9 @@ def funnel_plot(
     m.funnel(es)
     ```
     """
+    from glassdelta._models import _omit_missing
+
+    es, _ = _omit_missing(es, "funnel_plot", warn=False)
     try:
         import altair as alt  # pyright: ignore[reportMissingImports]
     except ImportError as exc:  # pragma: no cover
@@ -1661,6 +1667,10 @@ def grouped_forest_plot(
     sg.forest(es, bcg["latitude"])
     ```
     """
+    from glassdelta._models import _keep_rows, _omit_missing
+
+    es, keep = _omit_missing(es, "grouped_forest_plot", warn=False)
+    groups = _keep_rows(groups, keep)
     try:
         import altair as alt  # pyright: ignore[reportMissingImports]
     except ImportError as exc:  # pragma: no cover
@@ -2130,6 +2140,9 @@ def bubble_plot(
         If `reg_result` doesn't hold the design matrix (it wasn't returned by `metareg()`), has
         no moderators, or `moderator` doesn't name or index one of them.
     """
+    from glassdelta._models import _omit_missing
+
+    es, _ = _omit_missing(es, "bubble_plot", warn=False)
     import altair as alt
 
     _check_result(reg_result, "MetaRegResult", "bubble_plot", "metareg()")
@@ -2729,6 +2742,9 @@ def trimfill_plot(
     -------
     altair.Chart
     """
+    from glassdelta._models import _omit_missing
+
+    es, _ = _omit_missing(es, "trimfill_plot", warn=False)
     try:
         import pandas as pd  # pyright: ignore[reportMissingImports]
     except ImportError as exc:  # pragma: no cover
@@ -3390,6 +3406,9 @@ def radial_plot(
     m.radial(es)
     ```
     """
+    from glassdelta._models import _omit_missing
+
+    es, _ = _omit_missing(es, "radial_plot", warn=False)
     try:
         import altair as alt  # pyright: ignore[reportMissingImports]
     except ImportError as exc:  # pragma: no cover
@@ -4036,6 +4055,9 @@ def residual_plot(
     gd.residual_plot(reg, es)
     ```
     """
+    from glassdelta._models import _omit_missing
+
+    es, _ = _omit_missing(es, "residual_plot", warn=False)
     try:
         import altair as alt
         import pandas as pd
@@ -4162,6 +4184,9 @@ def qq_plot(
     gd.qq_plot(reg, es)
     ```
     """
+    from glassdelta._models import _omit_missing
+
+    es, _ = _omit_missing(es, "qq_plot", warn=False)
     try:
         import altair as alt
         import pandas as pd
