@@ -6,6 +6,7 @@ Citations are given per function for the audience that cites methods.
 
 from __future__ import annotations
 
+import warnings
 from typing import Any
 
 import narwhals as nw
@@ -129,10 +130,10 @@ def _calc_cor(
 
     Uses the large-sample variance (1 - r²)² / (n - 1), as in metafor `measure="COR"`. Olkin and
     Pratt (1958); Borenstein et al. (2009). Use `"ZCOR"` for Fisher's z, whose variance does not
-    depend on r.
+    depend on r. As in metafor, the variance is NaN for n <= 3.
     """
     yi = ri.copy()
-    vi = (1.0 - ri**2) ** 2 / (ni - 1.0)
+    vi = np.where(ni > 3.0, (1.0 - ri**2) ** 2 / (ni - 1.0), np.nan)
     return yi, vi
 
 
@@ -226,10 +227,13 @@ def _calc_zcor(
     """Fisher's z-transformed correlation (ZCOR parameterization).
 
     Fisher (1915, 1921); Borenstein et al. (2009). The variance 1/(n - 3) is the standard
-    large-sample approximation. Back-transform via `tanh` recovers the original correlation r.
+    large-sample approximation, and is NaN for n <= 3, as in metafor. Back-transform via `tanh`
+    recovers the original correlation r.
     """
     yi = np.arctanh(ri)
-    vi = 1.0 / (np.asarray(ni, dtype=np.float64) - 3.0)
+    n = np.asarray(ni, dtype=np.float64)
+    with np.errstate(divide="ignore"):
+        vi = np.where(n > 3.0, 1.0 / (n - 3.0), np.nan)
     return yi, vi
 
 
@@ -448,6 +452,52 @@ _REQUIRED_COLS: dict[str, list[str]] = {
 }
 
 
+# Input checks from metafor's `escalc()`: (column keys, failing condition, message).
+_NEGATIVE_COUNT = "One or more counts are negative"
+_INPUT_CHECKS: list[tuple[tuple[str, ...], str, str]] = [
+    (("ai", "bi", "ci", "di", "xi", "x1i", "x2i"), "negative", _NEGATIVE_COUNT),
+    (("sd1", "sd2", "sd1i", "sd2i"), "negative", "One or more standard deviations are negative"),
+    (("sei",), "negative", "One or more standard errors are negative"),
+    (("t1i", "t2i"), "nonpositive", "One or more person-times are <= 0"),
+    (("n1", "n2", "n1i", "n2i"), "nonpositive", "One or more group sizes are <= 0"),
+    (("ri",), "outside_unit", "One or more correlations are > 1 or < -1"),
+]
+
+
+def _study_names(mask: NDArray[np.bool_], labels: list[str] | None) -> str:
+    """The labels of the studies in `mask`, or "Study i" (1-based) without labels."""
+    idx = np.flatnonzero(mask)
+    return ", ".join(labels[i] if labels is not None else f"Study {i + 1}" for i in idx)
+
+
+def _check_inputs(measure: str, cols: dict[str, NDArray[_F64]], labels: list[str] | None) -> None:
+    """Raise metafor `escalc()`'s errors for impossible inputs. Missing (NaN) values pass."""
+
+    def fail(mask: NDArray[np.bool_], message: str) -> None:
+        if mask.any():
+            raise ValueError(f"{message}: {_study_names(mask, labels)}.")
+
+    for keys, condition, message in _INPUT_CHECKS:
+        bad = np.zeros(len(next(iter(cols.values()))), dtype=bool)
+        for x in (cols[key] for key in keys if key in cols):
+            if condition == "negative":
+                bad |= x < 0
+            elif condition == "nonpositive":
+                bad |= x <= 0
+            else:
+                bad |= np.abs(x) > 1
+        fail(bad, message)
+    if "ni" in cols:
+        proportion = measure in ("PLO", "PRAW", "PFT")
+        size = "group sizes" if proportion else "sample sizes"
+        fail(cols["ni"] <= 0, f"One or more {size} are <= 0")
+        if proportion:
+            fail(
+                cols["xi"] > cols["ni"],
+                "One or more event counts are larger than the corresponding group sizes",
+            )
+
+
 def _sample_sizes(measure: str, cols: dict[str, NDArray[_F64]]) -> NDArray[_F64] | None:
     """Study sample sizes as metafor's `escalc()` records them, from the uncorrected inputs."""
     if measure in ("SMD", "MD"):
@@ -497,6 +547,23 @@ class EffectSizeResult:
         labels: list[str] | None = None,
         ni: NDArray[_F64] | None = None,
     ) -> None:
+        yi = np.asarray(yi, dtype=_F64)
+        vi = np.asarray(vi, dtype=_F64)
+        if yi.ndim != 1 or yi.shape != vi.shape:
+            raise ValueError(
+                f"`yi` and `vi` must be 1-D arrays of the same length; got shapes {yi.shape} "
+                f"and {vi.shape}."
+            )
+        if labels is not None and len(labels) != yi.size:
+            raise ValueError(
+                f"`labels` must have one entry per study ({yi.size}); got {len(labels)}."
+            )
+        if ni is not None:
+            ni = np.asarray(ni, dtype=_F64)
+            if ni.shape != yi.shape:
+                raise ValueError(
+                    f"`ni` must have one value per study ({yi.size}); got shape {ni.shape}."
+                )
         self.yi = yi
         self.vi = vi
         self.measure = measure
@@ -514,10 +581,9 @@ class EffectSizeResult:
         return np.sqrt(self.vi)
 
     def __repr__(self) -> str:
-        return (
-            f"EffectSizeResult(measure={self.measure!r}, k={self.k}, "
-            f"yi_mean={float(self.yi.mean()):.4f})"
-        )
+        known = self.yi[~np.isnan(self.yi)]
+        mean = float(known.mean()) if known.size else float("nan")
+        return f"EffectSizeResult(measure={self.measure!r}, k={self.k}, yi_mean={mean:.4f})"
 
 
 # ── Public API ────────────────────────────────────────────────────────────────
@@ -596,6 +662,17 @@ def effect_size(
     -------
     EffectSizeResult
 
+    Notes
+    -----
+    Inputs are checked as metafor's `escalc()` checks them: negative counts, standard deviations
+    or standard errors, sample sizes or person-times <= 0, event counts above the group size,
+    correlations outside [-1, 1] and missing study labels raise a `ValueError`. A missing (NaN)
+    input gives a NaN effect and variance. A study whose inputs are complete but whose effect or
+    variance is undefined (for example a log ratio of a negative mean, or a correlation with n <= 3)
+    gets NaN with a warning, as does an infinite value. `meta()` and the other models omit the
+    studies with a NaN `yi` or `vi`, as metafor does. Zero or negative variances and 2×2 tables
+    with an empty group, whose effect comes only from the continuity correction, also warn.
+
     Examples
     --------
     Compute Hedges' g for two studies from summary statistics:
@@ -628,7 +705,26 @@ def effect_size(
     frame = nw.from_native(data, eager_only=True)
 
     cols: dict[str, NDArray[_F64]] = {key: _arr(frame[col_args[key]]) for key in required}
+
+    study_labels: list[str] | None = None
+    if labels is not None:
+        if frame[labels].is_null().any():
+            raise ValueError(f"The `labels` column {labels!r} has missing values.")
+        study_labels = [str(v) for v in frame[labels]]
+
+    _check_inputs(measure, cols, study_labels)
+    missing = np.zeros(len(frame), dtype=bool)
+    for x in cols.values():
+        missing |= np.isnan(x)
     ni = _sample_sizes(measure, cols)
+    if measure in {"OR", "RR", "RD", "PETO"} and cc is not None:
+        empty = (cols["ai"] + cols["bi"] == 0) | (cols["ci"] + cols["di"] == 0)
+        if empty.any():
+            warnings.warn(
+                f"Empty groups (ai + bi = 0 or ci + di = 0), whose effects come only from the "
+                f"continuity correction: {_study_names(empty, study_labels)}.",
+                stacklevel=2,
+            )
 
     if cc is not None and measure in {"OR", "RR", "RD", "PETO"}:
         ai_c = cols["ai"].copy()
@@ -656,10 +752,41 @@ def effect_size(
     elif cc is not None and measure == "IR":
         cols["x1i"] = np.where(cols["x1i"] == 0, cols["x1i"] + cc, cols["x1i"])
 
-    study_labels: list[str] | None = None
-    if labels is not None:
-        study_labels = [str(v) for v in frame[labels]]
+    with np.errstate(all="ignore"):
+        yi, vi = _dispatch(measure, cols)
+    infinite = np.isinf(yi) | np.isinf(vi)  # escalc() recodes both to NA
+    yi = np.where(infinite, np.nan, yi)
+    vi = np.where(infinite, np.nan, vi)
 
+    undefined = ~missing & (np.isnan(yi) | np.isnan(vi))
+    if measure in {"COR", "ZCOR"}:
+        few = ~missing & (cols["ni"] <= 3)
+        if few.any():
+            warnings.warn(
+                f"Cannot estimate the sampling variance when ni <= 3, so vi is NaN: "
+                f"{_study_names(few, study_labels)}.",
+                stacklevel=2,
+            )
+        undefined &= ~few
+    if undefined.any():
+        warnings.warn(
+            f"Undefined or infinite yi or vi, set to NaN (meta() omits these studies): "
+            f"{_study_names(undefined, study_labels)}.",
+            stacklevel=2,
+        )
+    nonpositive = vi <= 0
+    if nonpositive.any():
+        warnings.warn(
+            f"Zero or negative sampling variances, which meta() can't use: "
+            f"{_study_names(nonpositive, study_labels)}.",
+            stacklevel=2,
+        )
+
+    return EffectSizeResult(yi=yi, vi=vi, measure=measure, labels=study_labels, ni=ni)
+
+
+def _dispatch(measure: str, cols: dict[str, NDArray[_F64]]) -> tuple[NDArray[_F64], NDArray[_F64]]:
+    """Compute `yi` and `vi` with the calculator for `measure`."""
     if measure == "SMD":
         yi, vi = _calc_smd(
             cols["m1"],
@@ -741,5 +868,4 @@ def effect_size(
         yi, vi = _calc_vr(cols["sd1i"], cols["sd2i"], cols["n1i"], cols["n2i"])
     else:
         raise RuntimeError(f"Unhandled measure {measure!r}.")  # pragma: no cover
-
-    return EffectSizeResult(yi=yi, vi=vi, measure=measure, labels=study_labels, ni=ni)
+    return yi, vi
