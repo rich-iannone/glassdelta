@@ -63,34 +63,34 @@ def _plots() -> dict[str, Callable[[], Any]]:
     es = gd.effect_size(BCG, measure="RR", **TABLE, labels="trial")
     m = gd.meta(es)
     alloc = BCG["alloc"].to_numpy()
-    reg = gd.metareg(es, m, moderators={"ablat": BCG["ablat"].to_numpy()})
-    sg = gd.subgroup(es, m, alloc)
+    reg = gd.metareg(m, moderators={"ablat": BCG["ablat"].to_numpy()})
+    sg = gd.subgroup(m, alloc)
     # Six studies, so that gosh() fits all 63 subsets rather than a random sample.
     six = gd.EffectSizeResult(yi=es.yi[:6], vi=es.vi[:6], measure="RR", labels=es.labels[:6])
     return {
-        "forest": lambda: R.forest_plot(es, m),
+        "forest": lambda: R.forest_plot(m),
         "forest__smd_fe_by_weight": lambda: R.forest_plot(
-            SMD, gd.meta(SMD, method="FE"), sort_by="weight"
+            gd.meta(SMD, method="FE"), sort_by="weight"
         ),
-        "funnel": lambda: R.funnel_plot(es, m),
-        "loo": lambda: R.loo_plot(gd.loo(es, m)),
-        "loo_forest": lambda: R.loo_forest_plot(gd.loo(es, m)),
+        "funnel": lambda: R.funnel_plot(m),
+        "loo": lambda: R.loo_plot(gd.loo(m)),
+        "loo_forest": lambda: R.loo_forest_plot(gd.loo(m)),
         "subgroup": lambda: R.subgroup_plot(sg),
-        "grouped_forest": lambda: R.grouped_forest_plot(es, sg, alloc),
+        "grouped_forest": lambda: R.grouped_forest_plot(sg),
         "metareg": lambda: R.metareg_plot(reg),
-        "bubble": lambda: R.bubble_plot(reg, es),
-        "residual": lambda: R.residual_plot(reg, es),
-        "qq": lambda: R.qq_plot(reg, es),
-        "cumulative": lambda: R.cumulative_plot(gd.cumulative(es, m)),
-        "cumulative_forest": lambda: R.cumulative_forest_plot(gd.cumulative(es, m)),
-        "trimfill": lambda: R.trimfill_plot(es, gd.trimfill(es, m)),
-        "baujat": lambda: R.baujat_plot(gd.baujat(es, m)),
-        "influence": lambda: R.influence_plot(gd.influence(es, m)),
-        "influence__cook_d": lambda: R.influence_plot(gd.influence(es, m), stat="cook_d"),
-        "radial": lambda: R.radial_plot(es, m),
+        "bubble": lambda: R.bubble_plot(reg),
+        "residual": lambda: R.residual_plot(reg),
+        "qq": lambda: R.qq_plot(reg),
+        "cumulative": lambda: R.cumulative_plot(gd.cumulative(m)),
+        "cumulative_forest": lambda: R.cumulative_forest_plot(gd.cumulative(m)),
+        "trimfill": lambda: R.trimfill_plot(gd.trimfill(m)),
+        "baujat": lambda: R.baujat_plot(gd.baujat(m)),
+        "influence": lambda: R.influence_plot(gd.influence(m)),
+        "influence__cook_d": lambda: R.influence_plot(gd.influence(m), stat="cook_d"),
+        "radial": lambda: R.radial_plot(m),
         "labbe": lambda: R.labbe_plot(BCG, **TABLE, labels="trial", measure="RR"),
-        "doi": lambda: R.doi_plot(gd.doi(es, m)),
-        "gosh": lambda: R.gosh_plot(gd.gosh(six, gd.meta(six))),
+        "doi": lambda: R.doi_plot(gd.doi(m)),
+        "gosh": lambda: R.gosh_plot(gd.gosh(gd.meta(six))),
     }
 
 
