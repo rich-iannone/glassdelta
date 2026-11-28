@@ -34,7 +34,7 @@ def bcg_meta(bcg_es):
 
 @pytest.fixture(scope="module")
 def sel_result(bcg_es, bcg_meta):
-    return gd.selection_model(bcg_es, bcg_meta, alternative="less")
+    return gd.selection_model(bcg_meta, alternative="less")
 
 
 def _es(yi, vi) -> EffectSizeResult:
@@ -91,7 +91,7 @@ class TestSelectionModel:
         assert sel_result.lrt_tau2 is not None and sel_result.lrt_tau2 >= 0.0
 
     def test_conf_level(self, bcg_es, bcg_meta, sel_result):
-        sm90 = gd.selection_model(bcg_es, bcg_meta, alternative="less", conf_level=0.90)
+        sm90 = gd.selection_model(bcg_meta, alternative="less", conf_level=0.90)
         assert sm90.estimate == pytest.approx(sel_result.estimate)
         assert sm90.ci_high - sm90.ci_low < sel_result.ci_high - sel_result.ci_low
 
@@ -101,7 +101,7 @@ class TestSelectionModel:
             assert part in text
 
     def test_method_on_meta_result(self, bcg_es, bcg_meta, sel_result):
-        result = bcg_meta.selection_model(bcg_es, alternative="less")
+        result = bcg_meta.selection_model(alternative="less")
         assert result.estimate == sel_result.estimate
 
     def test_accessible_from_top_level(self):
@@ -111,7 +111,7 @@ class TestSelectionModel:
 
 class TestFixedEffects:
     def test_tau2_fixed_at_zero(self, bcg_es):
-        sm = gd.selection_model(bcg_es, gd.meta(bcg_es, method="FE"), alternative="less")
+        sm = gd.selection_model(gd.meta(bcg_es, method="FE"), alternative="less")
         assert sm.tau2 == 0.0
         assert math.isnan(sm.se_tau2)
         assert sm.lrt_tau2 is None and sm.lrt_tau2_pval is None
@@ -120,38 +120,33 @@ class TestFixedEffects:
 
 class TestCuts:
     def test_scalar_cut_gets_one_appended(self, sim_es):
-        sm = gd.selection_model(sim_es, gd.meta(sim_es), cuts=0.025)
+        sm = gd.selection_model(gd.meta(sim_es), cuts=0.025)
         assert sm.cuts == (0.025, 1.0)
 
     def test_cuts_sorted_and_deduplicated(self, sim_es):
-        sm = gd.selection_model(sim_es, gd.meta(sim_es), cuts=(0.5, 0.025, 0.5))
+        sm = gd.selection_model(gd.meta(sim_es), cuts=(0.5, 0.025, 0.5))
         assert sm.cuts == (0.025, 0.5, 1.0)
         assert sm.lrt_df == 2
 
     @pytest.mark.parametrize("cuts", [(0.0, 0.5), (0.05, 1.5), (-0.1,), (float("nan"),), ()])
     def test_invalid_cuts(self, sim_es, cuts):
         with pytest.raises(ValueError, match="cuts"):
-            gd.selection_model(sim_es, gd.meta(sim_es), cuts=cuts)
+            gd.selection_model(gd.meta(sim_es), cuts=cuts)
 
     def test_only_one_interval(self, sim_es):
         with pytest.raises(ValueError, match="at least one cutpoint"):
-            gd.selection_model(sim_es, gd.meta(sim_es), cuts=1.0)
+            gd.selection_model(gd.meta(sim_es), cuts=1.0)
 
 
 class TestValidation:
     def test_invalid_alternative(self, sim_es):
         with pytest.raises(ValueError, match="alternative"):
-            gd.selection_model(sim_es, gd.meta(sim_es), alternative="two-sided")
-
-    def test_nonpositive_variance(self, sim_es):
-        es = _es(sim_es.yi, np.r_[0.0, sim_es.vi[1:]])
-        with pytest.raises(ValueError, match="positive sampling variances"):
-            gd.selection_model(es, gd.meta(sim_es))
+            gd.selection_model(gd.meta(sim_es), alternative="two-sided")
 
     def test_too_few_studies(self):
         es = _es([0.5, 0.1, 0.3], [0.01, 0.04, 0.02])
         with pytest.raises(ValueError, match="Too few studies"):
-            gd.selection_model(es, gd.meta(es), cuts=(0.025, 0.5))
+            gd.selection_model(gd.meta(es), cuts=(0.025, 0.5))
 
 
 class TestWarnings:
@@ -159,7 +154,7 @@ class TestWarnings:
         # No BCG trial is significant in the positive direction, so the first interval is empty
         # and the other weight runs to its upper bound, as in metafor.
         with pytest.warns(RuntimeWarning) as record:
-            sm = gd.selection_model(bcg_es, bcg_meta)
+            sm = gd.selection_model(bcg_meta)
         messages = " ".join(str(w.message) for w in record)
         assert "contain no studies" in messages
         assert "bound" in messages
@@ -172,7 +167,7 @@ class TestWarnings:
 
         monkeypatch.setattr(_models.np.linalg, "cholesky", fail)
         with pytest.warns(RuntimeWarning, match="Hessian"):
-            sm = gd.selection_model(sim_es, gd.meta(sim_es))
+            sm = gd.selection_model(gd.meta(sim_es))
         assert math.isnan(sm.se) and math.isnan(sm.ci_low)
         assert np.all(np.isnan(sm.weights_se))
 
@@ -185,7 +180,7 @@ class TestWarnings:
 
         monkeypatch.setattr(_models, "_sel_optimize", stalled)
         with pytest.warns(RuntimeWarning, match="did not converge"):
-            sm = gd.selection_model(sim_es, gd.meta(sim_es))
+            sm = gd.selection_model(gd.meta(sim_es))
         assert not sm.converged
         assert "did not converge" in repr(sm)
 
@@ -193,8 +188,8 @@ class TestWarnings:
 class TestSymmetry:
     def test_less_mirrors_greater(self, sim_es):
         flipped = _es(-sim_es.yi, sim_es.vi)
-        g = gd.selection_model(sim_es, gd.meta(sim_es), cuts=(0.025, 0.5))
-        lo = gd.selection_model(flipped, gd.meta(flipped), cuts=(0.025, 0.5), alternative="less")
+        g = gd.selection_model(gd.meta(sim_es), cuts=(0.025, 0.5))
+        lo = gd.selection_model(gd.meta(flipped), cuts=(0.025, 0.5), alternative="less")
         assert lo.estimate == pytest.approx(-g.estimate, abs=1e-7)
         assert lo.se == pytest.approx(g.se, rel=1e-5)
         np.testing.assert_allclose(lo.weights, g.weights, rtol=1e-5)
@@ -202,8 +197,8 @@ class TestSymmetry:
 
     def test_two_sided_ignores_direction(self, sim_es):
         flipped = _es(-sim_es.yi, sim_es.vi)
-        a = gd.selection_model(sim_es, gd.meta(sim_es), cuts=0.05, alternative="two.sided")
-        b = gd.selection_model(flipped, gd.meta(flipped), cuts=0.05, alternative="two.sided")
+        a = gd.selection_model(gd.meta(sim_es), cuts=0.05, alternative="two.sided")
+        b = gd.selection_model(gd.meta(flipped), cuts=0.05, alternative="two.sided")
         assert b.estimate == pytest.approx(-a.estimate, abs=1e-7)
         np.testing.assert_allclose(b.weights, a.weights, rtol=1e-5)
 
