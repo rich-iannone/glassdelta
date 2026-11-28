@@ -174,7 +174,8 @@ es_zcor
 ```
 
 The pooled estimate is on the Fisher's z scale. Tables and plots back-transform it to a
-correlation with `tanh`.
+correlation with `tanh`. A study with $n_i \le 3$ has no usable variance, so its `vi` is `nan`
+(with a warning), as in metafor. The same holds for `"COR"`.
 
 `"COR"` keeps the raw correlations, with the large-sample variance
 $v_i = (1 - r_i^2)^2 / (n_i - 1)$:
@@ -194,7 +195,8 @@ es_cor
 `"PLO"` converts proportions (event counts `xi` out of totals `ni`) to the logit scale, where
 sampling variance is approximately $1/x_i + 1/(n_i - x_i)$. When `xi` is 0 or `ni`, 0.5 is added
 to both the events and the non-events of that study (so `ni` grows by 1), which keeps the logit
-finite. Set `cc=` to change the amount, or `cc=None` to turn the correction off.
+finite. Set `cc=` to change the amount, or `cc=None` to turn the correction off (the logit of
+such a study is then undefined, so it gets `nan` with a warning).
 
 ```{python}
 plo_data = pd.DataFrame({
@@ -231,6 +233,53 @@ es_irr = gd.effect_size(
 )
 es_irr
 ```
+
+## Missing and invalid data
+
+`effect_size()` checks its inputs as metafor's `escalc()` does. Values that can't occur (negative
+counts, standard deviations or standard errors, sample sizes or person-times of zero or less, more
+events than participants, correlations outside $[-1, 1]$) raise a `ValueError` that names the
+studies:
+
+```{python}
+bad = pd.DataFrame({"r": [0.35, 1.20, 0.28], "n": [80, 65, 110], "study": ["A", "B", "C"]})
+try:
+    gd.effect_size(bad, measure="ZCOR", ri="r", ni="n", labels="study")
+except ValueError as err:
+    print(err)
+```
+
+A missing input (`nan` or a null) gives a `nan` effect size and variance. When the inputs are
+complete but the effect or its variance is undefined or infinite, for example the log of a
+negative ratio of means for `"ROM"` or a correlation of exactly 1 for `"ZCOR"`, both are set to
+`nan` with a warning. Zero sampling variances, and 2×2 tables with an empty group (whose effect
+then comes only from the continuity correction), also warn.
+
+`meta()` leaves out the studies with a `nan` `yi` or `vi` and says which ones, as metafor does
+(`na.action = "na.omit"`):
+
+```{python}
+gaps = pd.DataFrame({
+    "r":     [0.35, 0.52, None, 0.61, 0.44],
+    "n":     [  80,   65,  110,   55,   90],
+    "study": ["A", "B", "C", "D", "E"],
+})
+es_gaps = gd.effect_size(gaps, measure="ZCOR", ri="r", ni="n", labels="study")
+
+import warnings
+
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    res_gaps = gd.meta(es_gaps)
+print(caught[0].message)
+res_gaps.k
+```
+
+So do `egger_test()`, `begg_test()`, `doi()`, `failsafe()`, `meta3()`, `rve()` and `meta_mh()`
+(for missing counts). Functions that take a fitted result as well as `es`, such as `loo()`,
+`subgroup()`, `metareg()` and the plots, drop the same studies without a second warning, along with
+their rows of `groups`, `moderators` or `cluster`. Infinite values and zero or negative variances
+can't be left out this way: the models raise an error for them.
 
 ## Accessing results
 
