@@ -243,10 +243,10 @@ def test_egger_omits_nan_and_ni() -> None:
         m = gd.meta(_with_nan(ni=ni))
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        eg_m = m.egger_test(_with_nan(ni=ni), predictor="ni")
+        eg_m = m.egger_test(predictor="ni")
         # A given `ni` may have one value per study or per complete study.
-        eg_full = m.egger_test(_with_nan(), predictor="ni", ni=ni)
-        eg_kept = m.egger_test(_with_nan(), predictor="ni", ni=ni[_KEEP])
+        eg_full = m.egger_test(predictor="ni", ni=ni)
+        eg_kept = m.egger_test(predictor="ni", ni=ni[_KEEP])
     for e in (eg_m, eg_full, eg_kept):
         assert e.stat == pytest.approx(ref.stat, rel=1e-12)
 
@@ -274,77 +274,103 @@ def _fit() -> gd.MetaResult:
         return gd.meta(_with_nan())
 
 
+def test_result_keeps_the_complete_studies() -> None:
+    m = _fit()
+    assert m.es.labels == ["A", "B", "D", "E", "G", "H"]
+    np.testing.assert_array_equal(m.es.yi, _YI[_KEEP])
+    np.testing.assert_array_equal(m._keep, _KEEP)
+    es = _complete()
+    m = gd.meta(es)
+    assert m.es is es and m._keep is None
+
+
 def test_result_functions_omit_silently() -> None:
     m = _fit()
-    es = _with_nan()
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        lo = gd.loo(es, m)
-        inf = gd.influence(es, m)
-        bj = gd.baujat(es, m)
-        gd.trimfill(es, m)
-        gd.failsafe(es, m)
-        gd.doi(es, m)
-        gd.profile_ci(es, m)
-        gd.gosh(es, m, max_subsets=50)
+        lo = gd.loo(m)
+        inf = gd.influence(m)
+        bj = gd.baujat(m)
+        gd.trimfill(m)
+        gd.failsafe(m)
+        gd.doi(m)
+        gd.profile_ci(m)
+        gd.gosh(m, max_subsets=50)
     assert lo.labels == inf.labels == bj.labels == ["A", "B", "D", "E", "G", "H"]
-    ref = gd.loo(_complete(), gd.meta(_complete()))
+    ref = gd.loo(gd.meta(_complete()))
     np.testing.assert_array_equal(lo.estimates, ref.estimates)
 
 
-def test_mismatched_es_mentions_omitted_studies() -> None:
-    m = _fit()
-    wrong = EffectSizeResult(yi=_YI[:7].copy(), vi=_VI[:7].copy(), measure="MD")
-    with pytest.raises(ValueError, match="k=5 without its NaN studies"):
-        gd.influence(wrong, m)
+@pytest.mark.parametrize("fn", ["doi", "failsafe"])
+def test_es_or_result_functions_warn_only_for_es(fn: str) -> None:
+    func = getattr(gd, fn)
+    with pytest.warns(UserWarning, match=f"{_OMITTED} from {fn}\\(\\): C, F\\.$"):
+        from_es = func(_with_nan())
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        from_result = func(_fit_quietly())
+    assert repr(from_es) == repr(func(_complete()))
+    assert from_result.k == from_es.k == 6
 
 
-def test_subgroup_drops_group_rows() -> None:
+def _fit_quietly() -> gd.MetaResult:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return gd.meta(_with_nan())
+
+
+@pytest.mark.parametrize("complete_length", [False, True])
+def test_subgroup_drops_group_rows(complete_length: bool) -> None:
     groups = ["x", "x", "y", "y", "x", "y", "y", "x"]
-    sg = gd.subgroup(_with_nan(), _fit(), groups)
     kept = [g for g, keep in zip(groups, _KEEP, strict=True) if keep]
-    ref = gd.subgroup(_complete(), gd.meta(_complete()), kept)
+    sg = gd.subgroup(_fit(), kept if complete_length else groups)
+    ref = gd.subgroup(gd.meta(_complete()), kept)
+    assert sg.groups == kept
     assert sg.results["x"].k == ref.results["x"].k == 4
     assert sg.q_between == ref.q_between
 
 
-def test_metareg_drops_moderator_rows() -> None:
+@pytest.mark.parametrize("complete_length", [False, True])
+def test_metareg_drops_moderator_rows(complete_length: bool) -> None:
     # Level "z" appears only in an omitted study, so it must not become a column of zeros.
     region = ["x", "x", "z", "y", "x", "y", "y", "x"]
     dose = np.arange(8.0)
-    mods = {"region": region, "dose": dose}
-    reg = gd.metareg(_with_nan(), _fit(), mods)
     kept = {"region": [r for r, k in zip(region, _KEEP, strict=True) if k], "dose": dose[_KEEP]}
-    ref = gd.metareg(_complete(), gd.meta(_complete()), kept)
+    m = _fit()
+    reg = gd.metareg(m, kept if complete_length else {"region": region, "dose": dose})
+    ref = gd.metareg(gd.meta(_complete()), kept)
+    assert reg.original is m
     assert reg.predictor_names == ref.predictor_names
     assert not any("z" in name for name in reg.predictor_names)
     assert reg.coef == pytest.approx(ref.coef, rel=1e-12)
 
 
-def test_cumulative_order_refers_to_all_studies() -> None:
+def test_cumulative_order_refers_to_all_or_complete_studies() -> None:
     order = [7, 2, 0, 5, 1, 3, 6, 4]  # studies 2 and 5 are omitted
-    cu = gd.cumulative(_with_nan(), _fit(), order=order)
+    cu = gd.cumulative(_fit(), order=order)
     assert cu.labels == ["H", "A", "B", "D", "G", "E"]
-    with pytest.raises(ValueError):
-        gd.cumulative(_with_nan(), _fit(), order=[0, 1, 2])
+    # The same order, by position among the complete studies.
+    cu = gd.cumulative(_fit(), order=[5, 0, 1, 2, 4, 3])
+    assert cu.labels == ["H", "A", "B", "D", "G", "E"]
+    with pytest.raises(ValueError, match=r"or of range\(8\) for all studies"):
+        gd.cumulative(_fit(), order=[0, 1, 2])
 
 
 def test_plots_accept_nan_studies() -> None:
-    es = _with_nan()
     m = _fit()
     groups = ["x", "x", "y", "y", "x", "y", "y", "x"]
-    sg = gd.subgroup(es, m, groups)
-    reg = gd.metareg(es, m, {"dose": np.arange(8.0)})
+    sg = gd.subgroup(m, groups)
+    reg = gd.metareg(m, {"dose": np.arange(8.0)})
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        m.forest(es)
-        m.funnel(es)
-        gd.radial_plot(es, m)
-        gd.grouped_forest_plot(es, sg, groups)
-        gd.trimfill(es, m).plot(es)
-        gd.bubble_plot(reg, es)
-        gd.residual_plot(reg, es)
-        gd.qq_plot(reg, es)
+        m.forest()
+        m.funnel()
+        gd.radial_plot(m)
+        gd.grouped_forest_plot(sg)
+        gd.trimfill(m).plot()
+        gd.bubble_plot(reg)
+        gd.residual_plot(reg)
+        gd.qq_plot(reg)
 
 
 # ── meta_mh() ─────────────────────────────────────────────────────────────────
