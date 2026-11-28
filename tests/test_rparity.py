@@ -141,7 +141,7 @@ def test_egger_rma(case: str) -> None:
     hk = prefix == "egger_hk"
     # The fixtures are regtest(res), which inherits the settings of `res`, as the method does.
     m = gd.meta(es, method=method, hartung_knapp=hk)
-    for eg in (gd.egger_test(es, method=method, hartung_knapp=hk), m.egger_test(es)):
+    for eg in (gd.egger_test(es, method=method, hartung_knapp=hk), m.egger_test()):
         _check(case, "tau2", eg.tau2, TOL_ITER)
         _check(case, "stat", eg.stat, TOL_ITER)
         _check(case, "pval", eg.pval, TOL_ITER)
@@ -191,9 +191,9 @@ def test_trimfill(case: str) -> None:
     m = gd.meta(es, method=method)
     if "error" in REF[case]:
         with pytest.raises(RuntimeError):
-            gd.trimfill(es, m, side=side, estimator=estimator)
+            gd.trimfill(m, side=side, estimator=estimator)
         return
-    tf = gd.trimfill(es, m, side=side, estimator=estimator)
+    tf = gd.trimfill(m, side=side, estimator=estimator)
     assert tf.side == REF[case]["side"]
     assert tf.k0 == int(REF[case]["k0"])
     if REF[case]["se_k0"] == "NaN":
@@ -359,7 +359,7 @@ def test_selection_model(case: str) -> None:
     with warnings.catch_warnings():
         if 0 in n_ref:  # the empty interval's weight runs to 0
             warnings.simplefilter("ignore", RuntimeWarning)
-        sm = gd.selection_model(es, gd.meta(es, method=method), cuts=cuts, alternative=alternative)
+        sm = gd.selection_model(gd.meta(es, method=method), cuts=cuts, alternative=alternative)
 
     assert sm.converged
     assert list(sm.n_per_interval) == n_ref
@@ -411,7 +411,7 @@ def test_puniform(case: str) -> None:
     _, dname, side, alpha, method = case.split("|")
     yi, vi, _ = DATA[dname]
     es = EffectSizeResult(yi=yi.copy(), vi=vi.copy(), measure="GEN")
-    pu = gd.puniform(es, gd.meta(es), side=side, method=method, alpha=float(alpha))
+    pu = gd.puniform(gd.meta(es), side=side, method=method, alpha=float(alpha))
 
     assert pu.k_sig == int(PU[case]["ksig"])
     for key, attr in _PU_KEYS.items():
@@ -512,9 +512,7 @@ def test_equiv(case: str) -> None:
     ref = EQUIV[case]
     es = _fsn_es(dname)
     m = gd.meta(es, method=method, hartung_knapp=test == "knha")
-    eq = gd.equiv_test(
-        es, m, lower=float(ref["lower"]), upper=float(ref["upper"]), alpha=float(alpha)
-    )
+    eq = gd.equiv_test(m, lower=float(ref["lower"]), upper=float(ref["upper"]), alpha=float(alpha))
     assert eq.df == (None if test == "z" else int(float(ref["df"])))
     assert eq.equivalent == bool(int(ref["equivalent"]))
     for key, value in [
@@ -540,7 +538,7 @@ def test_equiv(case: str) -> None:
 def test_profile_ci(case: str) -> None:
     _, dname, level = case.split("|")
     es = _fsn_es(dname)
-    pc = gd.profile_ci(es, gd.meta(es, method="REML"), conf_level=float(level))
+    pc = gd.profile_ci(gd.meta(es, method="REML"), conf_level=float(level))
     assert pc.method == "ML"
     for key, value in [
         ("est", pc.estimate),
@@ -559,7 +557,7 @@ def test_profile_ci(case: str) -> None:
 def test_profile_ci_fe(case: str) -> None:
     _, dname, level = case.split("|")
     es = _fsn_es(dname)
-    pc = gd.profile_ci(es, gd.meta(es, method="FE"), conf_level=float(level))
+    pc = gd.profile_ci(gd.meta(es, method="FE"), conf_level=float(level))
     assert pc.method == "FE"
     _check(case, "est", pc.estimate, TOL_EXACT, PROFILE)
     _check(case, "ci_lb", pc.ci_low, TOL_EXACT, PROFILE)
@@ -663,7 +661,7 @@ def test_pubbias_na() -> None:
         m = gd.meta(es)
     with pytest.warns(UserWarning, match=_OMITTED):
         eg = gd.egger_test(es)
-    for e in (eg, m.egger_test(es)):  # the method omits silently
+    for e in (eg, m.egger_test()):  # the method omits silently
         _check("na_regtest", "stat", e.stat, TOL_ITER, NA)
         _check("na_regtest", "pval", e.pval, TOL_ITER, NA)
     with pytest.warns(UserWarning, match=_OMITTED):
@@ -674,7 +672,7 @@ def test_pubbias_na() -> None:
         fs = gd.failsafe(es)
     assert fs.n_rosenthal == int(NA["na_fsn"]["fsnum"])
     _check("na_fsn", "pval", fs.p_rosenthal, TOL_EXACT, NA)
-    tf = gd.trimfill(es, m)
+    tf = gd.trimfill(m)
     assert tf.k0 == int(NA["na_trimfill"]["k0"])
     # metafor refits the filled data at its default threshold, so this is looser than TOL_ITER.
     _check("na_trimfill", "est", tf.adjusted.estimate, 1e-6, NA)
@@ -702,7 +700,7 @@ def test_meta_mh_na(case: str) -> None:
 def test_gosh(case: str) -> None:
     _, dname, method = case.split("|")
     es = _LFK_EXTRA[dname] if dname in _LFK_EXTRA else _fsn_es(dname)
-    g = gd.gosh(es, gd.meta(es, method=method))
+    g = gd.gosh(gd.meta(es, method=method))
     assert not g.sampled
     assert g.n_subsets == len(GOSH[case]) // 2 == 2**es.k - 1
     for j in range(g.n_subsets):
@@ -723,7 +721,7 @@ def test_metareg(case: str) -> None:
     x = DATA[dname][2]
     moderators = {"1": {}, "x": {"x": x}, "x2": {"x": x, "x2": x**2}}[mods]
     m = gd.meta(es, method=method, hartung_knapp=test == "knha")
-    mr = gd.metareg(es, m, moderators)
+    mr = gd.metareg(m, moderators)
     assert mr.df == (mr.k - mr.p if test == "knha" else None)
     for key, value in [
         ("tau2", mr.tau2),
@@ -767,7 +765,7 @@ def test_subgroup(case: str) -> None:
     else:
         groups = np.ceil(3 * rankdata(x, method="ordinal") / len(x)).astype(int).astype(str)
     m = gd.meta(es, method=method, hartung_knapp=test == "knha")
-    sg = gd.subgroup(es, m, groups)
+    sg = gd.subgroup(m, groups)
     assert sg.q_between_df == len(set(groups)) - 1
     _check(case, "QM", sg.q_between, TOL_ITER, SUBGROUP)
     _check(case, "QMp", sg.q_between_pvalue, TOL_ITER, SUBGROUP)
@@ -782,8 +780,8 @@ def test_influence(case: str) -> None:
     _, dname, method, test = case.split("|")
     es = _data_es(dname)
     m = gd.meta(es, method=method, hartung_knapp=test == "knha")
-    inf = gd.influence(es, m)
-    b = gd.baujat(es, m)
+    inf = gd.influence(m)
+    b = gd.baujat(m)
     for i in range(es.k):
         for key, value in [
             ("rstudent", inf.rstudent[i]),
@@ -853,7 +851,7 @@ def _check_sens(case: str, r: Any, re: bool) -> None:
 def test_leave1out(case: str) -> None:
     _, dname, method, test = case.split("|")
     es = _LFK_EXTRA[dname] if dname in _LFK_EXTRA else _fsn_es(dname)
-    r = gd.loo(es, gd.meta(es, method=method, hartung_knapp=test == "knha"))
+    r = gd.loo(gd.meta(es, method=method, hartung_knapp=test == "knha"))
     _check_sens(case, r, method != "FE")
 
 
@@ -863,7 +861,7 @@ def test_cumul(case: str) -> None:
     _, dname, method, test, _ = case.split("|")
     es = _LFK_EXTRA[dname] if dname in _LFK_EXTRA else _fsn_es(dname)
     order = [int(SENS[case][f"ord{i + 1}"]) - 1 for i in range(es.k)]
-    r = gd.cumulative(es, gd.meta(es, method=method, hartung_knapp=test == "knha"), order=order)
+    r = gd.cumulative(gd.meta(es, method=method, hartung_knapp=test == "knha"), order=order)
     _check_sens(case, r, method != "FE")
 
 
