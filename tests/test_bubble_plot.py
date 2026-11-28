@@ -31,7 +31,7 @@ def _es(measure: str = "OR") -> EffectSizeResult:
 def _reg(measure: str = "OR") -> tuple[MetaRegResult, EffectSizeResult]:
     es = _es(measure)
     m = meta(es, method="REML")
-    reg = metareg(es, m, {"year": _YEAR})
+    reg = metareg(m, {"year": _YEAR})
     return reg, es
 
 
@@ -43,37 +43,37 @@ class TestBubblePlot:
         import altair as alt
 
         reg, es = _reg()
-        chart = bubble_plot(reg, es)
+        chart = bubble_plot(reg)
         assert isinstance(chart, alt.LayerChart)
 
     def test_spec_has_layer(self) -> None:
         reg, es = _reg()
-        chart = bubble_plot(reg, es)
+        chart = bubble_plot(reg)
         assert len(chart.layer) >= 2
 
     def test_footer_has_coefficient(self) -> None:
         reg, es = _reg()
-        chart = bubble_plot(reg, es)
+        chart = bubble_plot(reg)
         title_text = chart.title.text
         assert "coef=" in title_text
 
     def test_back_transform_default_or(self) -> None:
         reg, es = _reg(measure="OR")
-        chart = bubble_plot(reg, es)
+        chart = bubble_plot(reg)
         spec = chart.to_dict()
         y_title = spec["layer"][0]["encoding"]["y"]["title"]
         assert "Odds Ratio" in y_title or "OR" in y_title
 
     def test_back_transform_false(self) -> None:
         reg, es = _reg(measure="OR")
-        chart = bubble_plot(reg, es, back_transform=False)
+        chart = bubble_plot(reg, back_transform=False)
         spec = chart.to_dict()
         y_title = spec["layer"][0]["encoding"]["y"]["title"]
         assert "Log" in y_title or "log" in y_title or "Odds Ratio" not in y_title
 
     def test_custom_width_height(self) -> None:
         reg, es = _reg()
-        chart = bubble_plot(reg, es, width=600, height=350)
+        chart = bubble_plot(reg, width=600, height=350)
         assert chart.width == 600
         assert chart.height == 350
 
@@ -81,12 +81,12 @@ class TestBubblePlot:
         import altair as alt
 
         reg, es = _reg()
-        chart = reg.bubble(es)
+        chart = reg.bubble()
         assert isinstance(chart, alt.LayerChart)
 
     def test_or_y_axis_label(self) -> None:
         reg, es = _reg(measure="OR")
-        chart = bubble_plot(reg, es)
+        chart = bubble_plot(reg)
         spec = chart.to_dict()
         y_title = spec["layer"][0]["encoding"]["y"]["title"]
         assert y_title is not None and len(y_title) > 0
@@ -95,7 +95,7 @@ class TestBubblePlot:
         import altair as alt
 
         reg, es = _reg()
-        chart = bubble_plot(reg, es, moderator=0)
+        chart = bubble_plot(reg, moderator=0)
         assert isinstance(chart, alt.LayerChart)
 
     def test_accessible_from_top_level(self) -> None:
@@ -104,12 +104,12 @@ class TestBubblePlot:
 
     def test_single_moderator_no_argument_needed(self) -> None:
         reg, es = _reg()
-        chart = bubble_plot(reg, es)
+        chart = bubble_plot(reg)
         assert chart is not None
 
     def test_regression_line_present(self) -> None:
         reg, es = _reg()
-        chart = bubble_plot(reg, es)
+        chart = bubble_plot(reg)
         assert len(chart.layer) >= 2
 
 
@@ -120,14 +120,14 @@ _DOSE = np.linspace(10, 100, _K)
 
 def _reg_two() -> tuple[MetaRegResult, EffectSizeResult]:
     es = _es()
-    return metareg(es, meta(es, method="REML"), {"year": _YEAR, "dose": _DOSE}), es
+    return metareg(meta(es, method="REML"), {"year": _YEAR, "dose": _DOSE}), es
 
 
 class TestModeratorChoice:
     @pytest.mark.parametrize(("moderator", "values"), [("dose", _DOSE), (0, _YEAR), (1, _DOSE)])
     def test_plots_the_chosen_moderator(self, moderator, values) -> None:
         reg, es = _reg_two()
-        chart = bubble_plot(reg, es, moderator=moderator)
+        chart = bubble_plot(reg, moderator=moderator)
         points = chart.layer[0].data.values
         assert [row["x"] for row in points] == pytest.approx(values, abs=0)
         name = "dose" if values is _DOSE else "year"
@@ -138,18 +138,18 @@ class TestModeratorChoice:
     def test_two_moderators_need_a_choice(self) -> None:
         reg, es = _reg_two()
         with pytest.raises(ValueError, match="Multiple moderators.*Specify `moderator`"):
-            bubble_plot(reg, es)
+            bubble_plot(reg)
 
     def test_unknown_name(self) -> None:
         reg, es = _reg_two()
         with pytest.raises(ValueError, match="'nonexistent' not found.*'year', 'dose'"):
-            bubble_plot(reg, es, moderator="nonexistent")
+            bubble_plot(reg, moderator="nonexistent")
 
     @pytest.mark.parametrize("index", [2, -1])
     def test_index_out_of_range(self, index) -> None:
         reg, es = _reg_two()
         with pytest.raises(ValueError, match=rf"index {index} out of range \(0\.\.1\)"):
-            bubble_plot(reg, es, moderator=index)
+            bubble_plot(reg, moderator=index)
 
 
 class TestValidation:
@@ -159,17 +159,17 @@ class TestValidation:
         fields = inspect.signature(MetaRegResult).parameters
         bare = MetaRegResult(**{name: getattr(reg, name) for name in fields if name[0] != "_"})
         with pytest.raises(ValueError, match="needs the design matrix"):
-            bubble_plot(bare, es)
+            bubble_plot(bare)
 
     def test_model_without_moderators(self) -> None:
         es = _es()
-        reg = metareg(es, meta(es), {})
+        reg = metareg(meta(es), {})
         with pytest.raises(ValueError, match="non-intercept moderator"):
-            bubble_plot(reg, es)
+            bubble_plot(reg)
 
     def test_needs_a_metareg_result(self) -> None:
         es = _es()
         with pytest.raises(
             TypeError, match=r"needs a MetaRegResult from metareg\(\); got MetaResult"
         ):
-            bubble_plot(meta(es), es)
+            bubble_plot(meta(es))
