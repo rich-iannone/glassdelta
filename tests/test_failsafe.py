@@ -63,7 +63,7 @@ class TestFailsafe:
     def test_result_is_optional_and_stored(self) -> None:
         es = _bcg_es()
         result = _bcg_result(es)
-        with_result = failsafe(es, result)
+        with_result = failsafe(result)
         without = failsafe(es)
         assert with_result.original is result
         assert without.original is None
@@ -133,7 +133,7 @@ class TestOrwin:
     def test_estimate_is_not_the_pooled_estimate(self) -> None:
         es = _bcg_es()
         result = _bcg_result(es)
-        fr = failsafe(es, result)
+        fr = failsafe(result)
         assert fr.orwin_estimate != pytest.approx(result.estimate, rel=1e-3)
 
     def test_unweighted_uses_the_plain_mean(self) -> None:
@@ -281,8 +281,8 @@ class TestReprAndAccess:
     def test_method_on_meta_result(self) -> None:
         es = _bcg_es()
         result = _bcg_result(es)
-        fr = result.failsafe(es, alpha=0.01, d_target=0.1, weighted=False)
-        direct = failsafe(es, result, alpha=0.01, d_target=0.1, weighted=False)
+        fr = result.failsafe(alpha=0.01, d_target=0.1, weighted=False)
+        direct = failsafe(result, alpha=0.01, d_target=0.1, weighted=False)
         assert fr.original is result
         assert fr.n_rosenthal == direct.n_rosenthal
         assert fr.n_orwin == direct.n_orwin
