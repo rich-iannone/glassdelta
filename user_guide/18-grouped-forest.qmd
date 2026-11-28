@@ -115,10 +115,12 @@ sg3.forest()
 | `sg.forest()` | All studies organized by subgroup | Publication-ready grouped forest plot |
 
 Use `sg.plot()` when you want a quick visual comparison of subgroup-level estimates. Use
-`sg.forest()` when you want to show the individual study data behind those estimates.
+`sg.forest()` when you want to show the individual study data behind those estimates. As for
+`LooResult` and `CumulativeResult`, `.forest()` is the forest-plot layout and `.plot()` the compact
+summary chart.
 
 ## Standalone function
 
-`sg.forest()` is a thin wrapper around the standalone function
-`gd.grouped_forest_plot(sg)`, which accepts the same keyword arguments and is useful
-when you need to build the chart outside of a `SubgroupResult` method call.
+`sg.forest()` is a thin wrapper around the standalone function `gd.grouped_forest_plot(sg)`, and
+`sg.plot()` around `gd.subgroup_plot(sg)`. Each function accepts the same keyword arguments as its
+method and is useful when you need to build the chart outside of a `SubgroupResult` method call.
