@@ -3163,7 +3163,7 @@ def influence_plot(
         `'dfbetas'`, `'cov_r'`, `'leverage'`, `'weight'`, `'rstudent'`, `'tau2_del'`,
         `'q_del'`. When `None` (default), the four-panel overview is shown.
     width : int
-        Total chart width. Default 650 for overview; 500 for single-stat.
+        Total chart width in pixels. Default 650.
     height : int
         Per-study row height in pixels for single-stat mode (ignored for
         overview). Default 40.
