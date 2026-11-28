@@ -6,6 +6,8 @@ against metafor will be added in the rparity suite.
 
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 import pytest
 from scipy.stats import chi2, norm
@@ -185,6 +187,21 @@ class TestTau2REMLML:
         with pytest.warns(RuntimeWarning, match="did not converge"):
             tau2 = _tau2(yi, vi, "REML")
         assert tau2 == pytest.approx(expected, rel=1e-6)
+
+    def test_fallback_nonconvergence_warns(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Every optimizer that stops short must say so, the fallback included.
+        real = _models.minimize_scalar
+
+        def stops_short(*args: Any, **kwargs: Any) -> Any:
+            opt = real(*args, **kwargs)
+            opt.success = False
+            return opt
+
+        monkeypatch.setattr(_models, "_FS_MAXITER", 1)
+        monkeypatch.setattr(_models, "minimize_scalar", stops_short)
+        with pytest.warns(RuntimeWarning) as record:
+            _tau2(YI, VI, "REML")
+        assert any("did not converge either" in str(w.message) for w in record)
 
 
 class TestTau2PM:
