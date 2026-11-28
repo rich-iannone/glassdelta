@@ -41,26 +41,26 @@ def bcg_hk(bcg_es):
 
 class TestEquivTest:
     def test_returns_equiv_result(self, bcg_es, bcg_result):
-        out = equiv_test(bcg_es, bcg_result, lower=-np.log(2), upper=np.log(2))
+        out = equiv_test(bcg_result, lower=-np.log(2), upper=np.log(2))
         assert isinstance(out, EquivResult)
 
     def test_not_equivalent_wide_effect(self, bcg_es, bcg_result):
-        out = equiv_test(bcg_es, bcg_result, lower=-0.1, upper=0.1)
+        out = equiv_test(bcg_result, lower=-0.1, upper=0.1)
         assert not out.equivalent
 
     def test_equivalent_with_very_wide_bounds(self, bcg_es, bcg_result):
-        out = equiv_test(bcg_es, bcg_result, lower=-5.0, upper=5.0)
+        out = equiv_test(bcg_result, lower=-5.0, upper=5.0)
         assert out.equivalent
         assert out.p_tost < 0.05
 
     def test_p_tost_is_max(self, bcg_es, bcg_result):
-        out = equiv_test(bcg_es, bcg_result, lower=-np.log(2), upper=np.log(2))
+        out = equiv_test(bcg_result, lower=-np.log(2), upper=np.log(2))
         assert 0.0 <= out.p_lower <= 1.0
         assert 0.0 <= out.p_upper <= 1.0
         assert out.p_tost == max(out.p_lower, out.p_upper)
 
     def test_ci_level_is_one_minus_2alpha(self, bcg_es, bcg_result):
-        out = equiv_test(bcg_es, bcg_result, lower=-1.0, upper=1.0, alpha=0.025)
+        out = equiv_test(bcg_result, lower=-1.0, upper=1.0, alpha=0.025)
         assert out.ci_level == pytest.approx(0.95)
         refit = gd.meta(bcg_es, conf_level=0.95)
         assert out.ci_low == pytest.approx(refit.ci_low, rel=1e-12)
@@ -68,12 +68,12 @@ class TestEquivTest:
 
     def test_ci_rule_agrees_with_p_tost(self, bcg_es, bcg_result):
         for lower, upper in [(-1.5, 0.0), (-1.0, -0.5), (-0.9, 0.2), (-2.0, -0.40)]:
-            out = equiv_test(bcg_es, bcg_result, lower=lower, upper=upper)
+            out = equiv_test(bcg_result, lower=lower, upper=upper)
             inside = lower < out.ci_low and out.ci_high < upper
             assert out.equivalent == inside
 
     def test_normal_reference_without_hk(self, bcg_es, bcg_result):
-        out = equiv_test(bcg_es, bcg_result, lower=-1.0, upper=0.0)
+        out = equiv_test(bcg_result, lower=-1.0, upper=0.0)
         assert out.df is None
         stat = (bcg_result.estimate + 1.0) / bcg_result.se
         assert out.stat_lower == pytest.approx(stat, rel=1e-12)
@@ -82,7 +82,7 @@ class TestEquivTest:
 
 class TestHartungKnapp:
     def test_t_reference_with_k_minus_1_df(self, bcg_es, bcg_hk):
-        out = equiv_test(bcg_es, bcg_hk, lower=-1.0, upper=0.0)
+        out = equiv_test(bcg_hk, lower=-1.0, upper=0.0)
         assert out.df == 12
         assert out.se == bcg_hk.se
         stat_lo = (bcg_hk.estimate + 1.0) / bcg_hk.se
@@ -94,7 +94,7 @@ class TestHartungKnapp:
 
     def test_ci_matches_meta_at_1_minus_2alpha(self, bcg_es):
         hk90 = gd.meta(bcg_es, hartung_knapp=True, conf_level=0.90)
-        out = equiv_test(bcg_es, gd.meta(bcg_es, hartung_knapp=True), lower=-2.0, upper=1.0)
+        out = equiv_test(gd.meta(bcg_es, hartung_knapp=True), lower=-2.0, upper=1.0)
         assert out.ci_low == pytest.approx(hk90.ci_low, rel=1e-12)
         assert out.ci_high == pytest.approx(hk90.ci_high, rel=1e-12)
 
@@ -104,7 +104,7 @@ class TestHartungKnapp:
             vi=np.array([0.02, 0.03, 0.015, 0.025, 0.02]),
             measure="SMD",
         )
-        out = equiv_test(es, gd.meta(es, method="DL", hartung_knapp=True), lower=-0.2, upper=0.2)
+        out = equiv_test(gd.meta(es, method="DL", hartung_knapp=True), lower=-0.2, upper=0.2)
         assert out.df == 4
         # The old code used the HK SE with normal quantiles.
         assert out.p_lower > norm.sf(out.stat_lower)
@@ -113,7 +113,7 @@ class TestHartungKnapp:
 
     def test_fe_uses_hk(self, bcg_es):
         fe_hk = gd.meta(bcg_es, method="FE", hartung_knapp=True)
-        out = equiv_test(bcg_es, fe_hk, lower=-1.0, upper=0.0)
+        out = equiv_test(fe_hk, lower=-1.0, upper=0.0)
         assert out.df == fe_hk.k - 1
         assert out.se == fe_hk.se
 
@@ -121,46 +121,38 @@ class TestHartungKnapp:
 class TestValidation:
     def test_lower_must_be_below_upper(self, bcg_es, bcg_result):
         with pytest.raises(ValueError, match="less than"):
-            equiv_test(bcg_es, bcg_result, lower=0.5, upper=-0.5)
+            equiv_test(bcg_result, lower=0.5, upper=-0.5)
         with pytest.raises(ValueError, match="less than"):
-            equiv_test(bcg_es, bcg_result, lower=0.2, upper=0.2)
+            equiv_test(bcg_result, lower=0.2, upper=0.2)
 
     @pytest.mark.parametrize("bounds", [(-np.inf, 0.0), (0.0, np.nan)])
     def test_bounds_must_be_finite(self, bcg_es, bcg_result, bounds):
         with pytest.raises(ValueError, match="finite"):
-            equiv_test(bcg_es, bcg_result, lower=bounds[0], upper=bounds[1])
+            equiv_test(bcg_result, lower=bounds[0], upper=bounds[1])
 
     @pytest.mark.parametrize("alpha", [0.0, 0.5, 0.7, -0.1])
     def test_alpha_out_of_range(self, bcg_es, bcg_result, alpha):
         with pytest.raises(ValueError, match="alpha"):
-            equiv_test(bcg_es, bcg_result, lower=-1.0, upper=1.0, alpha=alpha)
-
-    def test_es_must_match_result(self, bcg_es, bcg_result):
-        other = EffectSizeResult(yi=bcg_es.yi[:5], vi=bcg_es.vi[:5], measure="OR")
-        with pytest.raises(ValueError, match="fitted to"):
-            equiv_test(other, bcg_result, lower=-1.0, upper=1.0)
-        relabelled = EffectSizeResult(yi=bcg_es.yi, vi=bcg_es.vi, measure="RR")
-        with pytest.raises(ValueError, match="fitted to"):
-            equiv_test(relabelled, bcg_result, lower=-1.0, upper=1.0)
+            equiv_test(bcg_result, lower=-1.0, upper=1.0, alpha=alpha)
 
 
 class TestReprAndAccess:
     def test_repr(self, bcg_es, bcg_result, bcg_hk):
-        r = repr(equiv_test(bcg_es, bcg_result, lower=-5.0, upper=5.0))
+        r = repr(equiv_test(bcg_result, lower=-5.0, upper=5.0))
         assert r.startswith("EquivResult(bounds=[-5.0000, 5.0000], α=0.05)")
         assert "EQUIVALENT" in r
         assert "(z)" in r
         assert "90% CI" in r
-        r_hk = repr(equiv_test(bcg_es, bcg_hk, lower=-0.1, upper=0.1, alpha=0.025))
+        r_hk = repr(equiv_test(bcg_hk, lower=-0.1, upper=0.1, alpha=0.025))
         assert "not established" in r_hk
         assert "(t, df = 12)" in r_hk
         assert "95% CI" in r_hk
 
     def test_method_on_meta_result(self, bcg_es, bcg_result):
-        out = bcg_result.equiv_test(bcg_es, lower=-np.log(2), upper=np.log(2))
+        out = bcg_result.equiv_test(lower=-np.log(2), upper=np.log(2))
         assert isinstance(out, EquivResult)
         assert out.original is bcg_result
 
     def test_accessible_from_top_level(self, bcg_es, bcg_result):
-        out = gd.equiv_test(bcg_es, bcg_result, lower=-np.log(2), upper=np.log(2))
+        out = gd.equiv_test(bcg_result, lower=-np.log(2), upper=np.log(2))
         assert isinstance(out, gd.EquivResult)
