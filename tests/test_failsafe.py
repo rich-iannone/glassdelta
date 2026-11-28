@@ -243,9 +243,16 @@ class TestValidation:
 
     def test_non_finite_inputs(self) -> None:
         with pytest.raises(ValueError, match="finite"):
-            failsafe(_es([0.5, np.nan], [0.1, 0.1]))
-        with pytest.raises(ValueError, match="finite"):
             failsafe(_es([0.5, 0.4], [0.1, np.inf]))
+
+    def test_nan_study_omitted(self) -> None:
+        # As fsn() does: "1 study with NAs omitted."
+        with pytest.warns(UserWarning, match="1 study with a NaN yi or vi omitted from failsafe"):
+            res = failsafe(_es([0.5, np.nan, 0.4], [0.1, 0.1, 0.2]))
+        expected = failsafe(_es([0.5, 0.4], [0.1, 0.2]))
+        assert res.k == 2
+        assert res.n_rosenthal == expected.n_rosenthal
+        assert res.n_rosenberg == expected.n_rosenberg
 
     def test_non_positive_variance(self) -> None:
         with pytest.raises(ValueError, match="positive"):
