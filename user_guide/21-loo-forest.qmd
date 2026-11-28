@@ -91,9 +91,13 @@ lr.forest(back_transform=False)
 | `lr.forest()` | Header row, Δ column, 4 panels | Publication-ready LOO plot |
 
 Use `lr.plot()` for exploratory work. Use `lr.forest()` when you need a presentation-quality figure
-with explicit column headers and influence deltas.
+with explicit column headers and influence deltas. The same rule holds for `CumulativeResult` and
+`SubgroupResult`: `.forest()` always draws the forest-plot layout (labels, intervals, and statistics
+columns, like `m.forest()`), and `.plot()` draws the result's compact summary chart. metafor makes
+the same split between `forest()` and `plot()` on its `cumul()` results.
 
 ## Standalone function
 
-`lr.forest()` is a thin wrapper around `gd.loo_forest_plot(lr)`, which accepts the same keyword
-arguments and is useful when constructing the chart outside of a `LooResult` method call.
+`lr.forest()` is a thin wrapper around `gd.loo_forest_plot(lr)`, and `lr.plot()` around
+`gd.loo_plot(lr)`. Each function accepts the same keyword arguments as its method and is useful when
+constructing the chart outside of a `LooResult` method call.
