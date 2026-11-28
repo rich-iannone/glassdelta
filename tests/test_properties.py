@@ -398,9 +398,9 @@ def test_begg_order_invariant_and_reflects(es, seed):
 @PROPS
 @given(es=studies(min_k=3, distinct_yi=True, varied_vi=True), seed=st.integers(0, 2**32 - 1))
 def test_trimfill_order_invariant(estimator, es, seed):
-    a = _try(gd.trimfill, es, gd.meta(es), estimator=estimator)
+    a = _try(gd.trimfill, gd.meta(es), estimator=estimator)
     pes = _permuted(es, seed)[1]
-    b = _try(gd.trimfill, pes, gd.meta(pes), estimator=estimator)
+    b = _try(gd.trimfill, gd.meta(pes), estimator=estimator)
     if isinstance(a, type):  # e.g. Q0 undefined for these data
         assert b is a
         return
@@ -414,9 +414,9 @@ def test_trimfill_order_invariant(estimator, es, seed):
 @given(es=studies(min_k=3, distinct_yi=True))
 def test_trimfill_reflection(estimator, es):
     # Mirroring the effects mirrors the funnel plot: the same studies are imputed on the other side.
-    a = _try(gd.trimfill, es, gd.meta(es), side="left", estimator=estimator)
+    a = _try(gd.trimfill, gd.meta(es), side="left", estimator=estimator)
     res = _reflected(es)
-    b = _try(gd.trimfill, res, gd.meta(res), side="right", estimator=estimator)
+    b = _try(gd.trimfill, gd.meta(res), side="right", estimator=estimator)
     if isinstance(a, type):
         assert b is a
         return
@@ -430,7 +430,7 @@ def test_trimfill_reflection(estimator, es):
 @given(es=studies(min_k=3), seed=st.integers(0, 2**32 - 1))
 def test_failsafe_order_invariant(es, seed):
     pes = _permuted(es, seed)[1]
-    a, b = gd.failsafe(es, gd.meta(es)), gd.failsafe(pes, gd.meta(pes))
+    a, b = gd.failsafe(gd.meta(es)), gd.failsafe(gd.meta(pes))
     assert (b.n_rosenthal, b.n_orwin, b.n_rosenberg) == (a.n_rosenthal, a.n_orwin, a.n_rosenberg)
 
 
@@ -449,15 +449,15 @@ def test_lfk_order_invariant(es, seed):
 def test_puniform_order_invariant_and_reflects(method, es, seed):
     m = gd.meta(es)
     try:
-        a = gd.puniform(es, m, side="right", method=method)
+        a = gd.puniform(m, side="right", method=method)
     except ValueError:  # no significant studies on that side
         with pytest.raises(ValueError):
-            gd.puniform(_reflected(es), gd.meta(_reflected(es)), side="left", method=method)
+            gd.puniform(gd.meta(_reflected(es)), side="left", method=method)
         return
     pes = _permuted(es, seed)[1]
-    b = gd.puniform(pes, gd.meta(pes), side="right", method=method)
+    b = gd.puniform(gd.meta(pes), side="right", method=method)
     res = _reflected(es)
-    c = gd.puniform(res, gd.meta(res), side="left", method=method)
+    c = gd.puniform(gd.meta(res), side="left", method=method)
     assert b.k_sig == c.k_sig == a.k_sig
     assert b.estimate == pytest.approx(a.estimate, rel=1e-6, abs=1e-8)
     assert c.estimate == pytest.approx(-a.estimate, rel=1e-6, abs=1e-8)
@@ -479,9 +479,9 @@ def studies_with_moderator(draw) -> tuple[EffectSizeResult, np.ndarray]:
 def test_metareg_invariances(method, data, shift, seed):
     es, x = data
     m = gd.meta(es, method=method)
-    a = gd.metareg(es, m, x)
+    a = gd.metareg(m, x)
     # Shifting the moderator changes only the intercept, by −slope · shift.
-    b = gd.metareg(es, m, x + shift)
+    b = gd.metareg(m, x + shift)
     assert b.coef["x"] == pytest.approx(a.coef["x"], rel=1e-6, abs=1e-8)
     assert b.coef["intercept"] == pytest.approx(
         a.coef["intercept"] - a.coef["x"] * shift, rel=1e-6, abs=1e-7
@@ -490,7 +490,7 @@ def test_metareg_invariances(method, data, shift, seed):
     assert b.q_model == pytest.approx(a.q_model, rel=1e-6, abs=1e-8)
     # And the order of the studies does not matter.
     order, pes = _permuted(es, seed)
-    c = gd.metareg(pes, gd.meta(pes, method=method), x[order])
+    c = gd.metareg(gd.meta(pes, method=method), x[order])
     assert c.coef == {key: pytest.approx(v, rel=1e-7, abs=1e-9) for key, v in a.coef.items()}
     assert c.tau2 == pytest.approx(a.tau2, rel=1e-7, abs=1e-10)
 
@@ -501,7 +501,7 @@ def test_metareg_invariances(method, data, shift, seed):
 @given(es=studies())
 def test_cumulative_ends_at_full_model(method, hk, es):
     m = gd.meta(es, method=method, hartung_knapp=hk)
-    cum = gd.cumulative(es, m)
+    cum = gd.cumulative(m)
     assert cum.estimates[-1] == pytest.approx(m.estimate, rel=1e-9, abs=1e-12)
     assert cum.ci_lows[-1] == pytest.approx(m.ci_low, rel=1e-9, abs=1e-12)
     assert cum.tau2s[-1] == pytest.approx(m.tau2, rel=1e-9, abs=1e-12)
@@ -515,14 +515,14 @@ def test_subgroups_are_separate_fits(method, es, split):
     # Each subgroup is meta() on its own studies (separate τ², as in metafor), whatever the order.
     groups = np.where(np.array(split[: es.k]), "b", "a")
     assume(2 <= np.sum(groups == "b") <= es.k - 2)
-    sub = gd.subgroup(es, gd.meta(es, method=method), list(groups))
+    sub = gd.subgroup(gd.meta(es, method=method), list(groups))
     for g in ("a", "b"):
         alone = gd.meta(_es(es.yi[groups == g], es.vi[groups == g]), method=method)
         assert sub.results[g].estimate == pytest.approx(alone.estimate, rel=1e-9, abs=1e-12)
         assert sub.results[g].tau2 == pytest.approx(alone.tau2, rel=1e-9, abs=1e-12)
     order = np.argsort(groups, kind="stable")[::-1]
     pes = _es(es.yi[order], es.vi[order])
-    flipped = gd.subgroup(pes, gd.meta(pes, method=method), list(groups[order]))
+    flipped = gd.subgroup(gd.meta(pes, method=method), list(groups[order]))
     assert flipped.q_between == pytest.approx(sub.q_between, rel=1e-8, abs=1e-10)
 
 
@@ -533,15 +533,15 @@ def test_per_study_diagnostics_follow_the_studies(method, es, seed):
     # Leave-one-out, influence and Baujat results belong to studies, not to positions.
     order, pes = _permuted(es, seed)
     m, pm = gd.meta(es, method=method), gd.meta(pes, method=method)
-    a, b = gd.loo(es, m), gd.loo(pes, pm)
+    a, b = gd.loo(m), gd.loo(pm)
     np.testing.assert_allclose(b.estimates, a.estimates[order], rtol=1e-7, atol=1e-9)
     np.testing.assert_allclose(b.tau2s, a.tau2s[order], rtol=1e-6, atol=1e-9)
-    ia, ib = gd.influence(es, m), gd.influence(pes, pm)
+    ia, ib = gd.influence(m), gd.influence(pm)
     for key in ("hat", "weight", "rstudent", "cook_d", "tau2_del"):
         np.testing.assert_allclose(
             getattr(ib, key), getattr(ia, key)[order], rtol=1e-6, atol=1e-9, err_msg=key
         )
-    ba, bb = gd.baujat(es, m), gd.baujat(pes, pm)
+    ba, bb = gd.baujat(m), gd.baujat(pm)
     np.testing.assert_allclose(bb.heterogeneity, ba.heterogeneity[order], rtol=1e-7, atol=1e-10)
     np.testing.assert_allclose(bb.influence, ba.influence[order], rtol=1e-7, atol=1e-10)
 
