@@ -528,7 +528,8 @@ class EffectSizeResult:
     vi : ndarray, shape (k,)
         Corresponding sampling variances.
     measure : str
-        Effect-size measure code (e.g. `"SMD"`, `"OR"`).
+        Effect-size measure code (e.g. `"SMD"`, `"OR"`), or `"GEN"` (generic, as in metafor) for
+        precomputed effects of no named measure.
     labels : list[str] or None
         Study labels, if provided.
     ni : ndarray, shape (k,), or None
@@ -537,15 +538,24 @@ class EffectSizeResult:
         a 2×2 table), the single-group n, or the total person-time for `"IR"` and `"IRR"`. Counts
         are taken before any continuity correction. `None` for `"MN"`, which is computed from
         standard errors, and when not given.
+    inputs : dict[str, ndarray] or None
+        The study data the effects were computed from, keyed by `effect_size()`'s column
+        arguments (`ai`, `bi`, `ci` and `di` for a 2×2 table) and taken before any continuity
+        correction. `meta_mh()` and `labbe_plot()` use the counts. `None` for precomputed effects.
+    cc : float or None
+        The continuity correction `effect_size()` was given (its `cc` argument), or `None`.
     """
 
     def __init__(
         self,
         yi: NDArray[_F64],
         vi: NDArray[_F64],
-        measure: str,
+        measure: str = "GEN",
         labels: list[str] | None = None,
         ni: NDArray[_F64] | None = None,
+        *,
+        inputs: dict[str, NDArray[_F64]] | None = None,
+        cc: float | None = None,
     ) -> None:
         yi = np.asarray(yi, dtype=_F64)
         vi = np.asarray(vi, dtype=_F64)
@@ -564,16 +574,34 @@ class EffectSizeResult:
                 raise ValueError(
                     f"`ni` must have one value per study ({yi.size}); got shape {ni.shape}."
                 )
+        if inputs is not None:
+            inputs = {key: np.asarray(x, dtype=_F64) for key, x in inputs.items()}
+            if any(x.shape != yi.shape for x in inputs.values()):
+                raise ValueError(f"Each of `inputs` must have one value per study ({yi.size}).")
         self.yi = yi
         self.vi = vi
         self.measure = measure
         self.labels = labels
         self.ni = ni
+        self.inputs = inputs
+        self.cc = cc
 
     @property
     def k(self) -> int:
         """Number of studies."""
         return int(len(self.yi))
+
+    def _subset(self, keep: NDArray[np.bool_]) -> EffectSizeResult:
+        """The studies in `keep`, with their labels, sample sizes and inputs."""
+        return EffectSizeResult(
+            self.yi[keep],
+            self.vi[keep],
+            self.measure,
+            labels=None if self.labels is None else [self.labels[i] for i in np.flatnonzero(keep)],
+            ni=None if self.ni is None else self.ni[keep],
+            inputs=None if self.inputs is None else {k: x[keep] for k, x in self.inputs.items()},
+            cc=self.cc,
+        )
 
     @property
     def sei(self) -> NDArray[_F64]:
@@ -592,18 +620,18 @@ class EffectSizeResult:
 def effect_size(
     data: Any,
     *,
-    measure: str,
+    measure: str | None = None,
     cc: float | None = 0.5,
     labels: str | None = None,
     **col_args: str,
 ) -> EffectSizeResult:
-    """Compute standardized effect sizes from study-level data.
+    """Compute standardized effect sizes from study-level data, or take precomputed ones.
 
     Parameters
     ----------
     data : DataFrame-like
         Study-level data. Accepts pandas, polars, PyArrow, or any Narwhals-compatible frame.
-    measure : str
+    measure : str, optional
         Effect-size measure. One of:
 
         * `"SMD"`: Hedges' g (standardized mean difference)
@@ -628,7 +656,9 @@ def effect_size(
         * `"VR"`: log variability ratio (sd1/sd2)
 
         Two-group measures compare group 1 with group 2 (e.g. m1 - m2 or log(m1/m2)), and
-        change-score measures compare occasion 1 with occasion 2, as in metafor.
+        change-score measures compare occasion 1 with occasion 2, as in metafor. Required unless
+        the effects are precomputed (`yi`), where it defaults to `"GEN"` (generic) and naming a
+        measure only records what the effects are, so that plots can back-transform them.
     cc : float or None
         Continuity correction for zero counts, applied study by study as metafor's `escalc()` does
         by default (`add=1/2, to="only0"`): to all four cells of a 2×2 table with a zero cell
@@ -636,7 +666,7 @@ def effect_size(
         (`"PLO"`, `"PRAW"`); to both counts when either is zero (`"IRR"`); and to a zero count
         (`"IR"`). `"PFT"` needs no correction. Default 0.5 (Gart & Zweifel, 1967; Woolf, 1955).
         Set to `None` to disable — use only when you are certain no zero counts are present, as
-        log-scale measures are undefined otherwise.
+        log-scale measures are undefined otherwise. Not used for precomputed effects.
     labels : str, optional
         Column name containing study labels.
     **col_args : str
@@ -656,7 +686,12 @@ def effect_size(
         ROM, CVR           m1i, m2i, sd1i, sd2i, n1i, n2i
         VR                 sd1i, sd2i, n1i, n2i
         MN                 mi, sei
+        Precomputed        yi, and vi or sei (optionally ni)
         ============       ======================================
+
+        For precomputed effects, as metafor's `escalc(yi=, vi=)`, `yi` holds the effects, `vi`
+        their sampling variances or `sei` their standard errors, and the optional `ni` the
+        sample sizes (for `egger_test(predictor="ni")` and the like).
 
     Returns
     -------
@@ -672,6 +707,9 @@ def effect_size(
     gets NaN with a warning, as does an infinite value. `meta()` and the other models omit the
     studies with a NaN `yi` or `vi`, as metafor does. Zero or negative variances and 2×2 tables
     with an empty group, whose effect comes only from the continuity correction, also warn.
+
+    Precomputed effects are taken as they are, except that an infinite `yi` or `vi` and a
+    negative `vi` or `sei` become NaN with a warning (metafor recodes these to `NA`).
 
     Examples
     --------
@@ -691,8 +729,26 @@ def effect_size(
                         m2="mc", sd2="sc", n2="nc")
     es
     ```
+
+    Effects computed elsewhere (here log odds ratios with their standard errors) go in as they
+    are:
+
+    ```{python}
+    df = pd.DataFrame({"study": ["A", "B", "C"], "logor": [-0.89, -1.59, -1.35],
+                       "se": [0.57, 0.44, 0.64]})
+    gd.effect_size(df, yi="logor", sei="se", measure="OR", labels="study")
+    ```
     """
+    if "yi" in col_args:
+        frame = nw.from_native(data, eager_only=True)
+        return _precomputed(frame, measure, _frame_labels(frame, labels), col_args)
+    if measure is None:
+        raise ValueError(
+            "effect_size() needs a `measure`, or `yi` with `vi` or `sei` for precomputed effects."
+        )
     measure = measure.upper()
+    if measure == "GEN":
+        raise ValueError('measure="GEN" is for precomputed effects: pass `yi` and `vi` or `sei`.')
     if measure not in _REQUIRED_COLS:
         valid = ", ".join(f'"{m}"' for m in sorted(_REQUIRED_COLS))
         raise ValueError(f"Unknown measure {measure!r}. Valid measures: {valid}.")
@@ -703,17 +759,93 @@ def effect_size(
         raise ValueError(f"measure={measure!r} requires column argument(s): {', '.join(missing)}.")
 
     frame = nw.from_native(data, eager_only=True)
-
     cols: dict[str, NDArray[_F64]] = {key: _arr(frame[col_args[key]]) for key in required}
+    return _compute(measure, cols, _frame_labels(frame, labels), cc, stacklevel=3)
 
-    study_labels: list[str] | None = None
-    if labels is not None:
-        if frame[labels].is_null().any():
-            raise ValueError(f"The `labels` column {labels!r} has missing values.")
-        study_labels = [str(v) for v in frame[labels]]
 
+def _frame_labels(frame: Any, labels: str | None) -> list[str] | None:
+    """The study labels in column `labels` of `frame`, raising if one is missing."""
+    if labels is None:
+        return None
+    if frame[labels].is_null().any():
+        raise ValueError(f"The `labels` column {labels!r} has missing values.")
+    return [str(v) for v in frame[labels]]
+
+
+def _warn_nonpositive(vi: NDArray[_F64], labels: list[str] | None, stacklevel: int) -> None:
+    nonpositive = vi <= 0
+    if nonpositive.any():
+        warnings.warn(
+            f"Zero or negative sampling variances, which meta() can't use: "
+            f"{_study_names(nonpositive, labels)}.",
+            stacklevel=stacklevel + 1,
+        )
+
+
+def _precomputed(
+    frame: Any, measure: str | None, labels: list[str] | None, col_args: dict[str, str]
+) -> EffectSizeResult:
+    """Precomputed effects and variances, as metafor's `escalc(yi=, vi=)`."""
+    unexpected = sorted(set(col_args) - {"yi", "vi", "sei", "ni"})
+    if unexpected:
+        raise ValueError(
+            "Precomputed effects take the column arguments `yi`, `vi` or `sei`, and `ni`; got "
+            f"{', '.join(unexpected)}."
+        )
+    if ("vi" in col_args) == ("sei" in col_args):
+        raise ValueError("Precomputed effects need one of `vi` and `sei` (not both).")
+    if measure is None:
+        measure = "GEN"
+    else:
+        measure = measure.upper()
+        if measure != "GEN" and measure not in _REQUIRED_COLS:
+            valid = ", ".join(f'"{m}"' for m in sorted([*_REQUIRED_COLS, "GEN"]))
+            raise ValueError(f"Unknown measure {measure!r}. Valid measures: {valid}.")
+
+    yi = _arr(frame[col_args["yi"]])
+    if "vi" in col_args:
+        vi = _arr(frame[col_args["vi"]])
+        negative = vi < 0
+    else:
+        sei = _arr(frame[col_args["sei"]])
+        negative = sei < 0
+        vi = sei**2
+    if negative.any():
+        warnings.warn(
+            f"Negative sampling variances or standard errors, set to NaN (meta() omits these "
+            f"studies): {_study_names(negative, labels)}.",
+            stacklevel=3,
+        )
+        vi = np.where(negative, np.nan, vi)
+    infinite = np.isinf(yi) | np.isinf(vi)
+    if infinite.any():
+        warnings.warn(
+            f"Infinite yi or vi, set to NaN (meta() omits these studies): "
+            f"{_study_names(infinite, labels)}.",
+            stacklevel=3,
+        )
+        yi = np.where(infinite, np.nan, yi)
+        vi = np.where(infinite, np.nan, vi)
+    _warn_nonpositive(vi, labels, stacklevel=3)
+    ni = _arr(frame[col_args["ni"]]) if "ni" in col_args else None
+    return EffectSizeResult(yi=yi, vi=vi, measure=measure, labels=labels, ni=ni)
+
+
+def _compute(
+    measure: str,
+    cols: dict[str, NDArray[_F64]],
+    study_labels: list[str] | None,
+    cc: float | None,
+    *,
+    stacklevel: int,
+) -> EffectSizeResult:
+    """Effects of `measure` from the study data in `cols`: the body of `effect_size()`.
+
+    `stacklevel` is that of the warnings for the caller of the public function.
+    """
     _check_inputs(measure, cols, study_labels)
-    missing = np.zeros(len(frame), dtype=bool)
+    inputs = dict(cols)
+    missing = np.zeros(len(next(iter(cols.values()))), dtype=bool)
     for x in cols.values():
         missing |= np.isnan(x)
     ni = _sample_sizes(measure, cols)
@@ -723,24 +855,13 @@ def effect_size(
             warnings.warn(
                 f"Empty groups (ai + bi = 0 or ci + di = 0), whose effects come only from the "
                 f"continuity correction: {_study_names(empty, study_labels)}.",
-                stacklevel=2,
+                stacklevel=stacklevel,
             )
 
     if cc is not None and measure in {"OR", "RR", "RD", "PETO"}:
-        ai_c = cols["ai"].copy()
-        bi_c = cols["bi"].copy()
-        ci_c = cols["ci"].copy()
-        di_c = cols["di"].copy()
-        zero_mask = (ai_c == 0) | (bi_c == 0) | (ci_c == 0) | (di_c == 0)
-        if zero_mask.any():
-            ai_c[zero_mask] += cc
-            bi_c[zero_mask] += cc
-            ci_c[zero_mask] += cc
-            di_c[zero_mask] += cc
-        cols["ai"] = ai_c
-        cols["bi"] = bi_c
-        cols["ci"] = ci_c
-        cols["di"] = di_c
+        zero_mask = (cols["ai"] == 0) | (cols["bi"] == 0) | (cols["ci"] == 0) | (cols["di"] == 0)
+        for key in ("ai", "bi", "ci", "di"):
+            cols[key] = np.where(zero_mask, cols[key] + cc, cols[key])
     elif cc is not None and measure in {"PLO", "PRAW"}:
         zero_mask = (cols["xi"] == 0) | (cols["xi"] == cols["ni"])
         cols["xi"] = np.where(zero_mask, cols["xi"] + cc, cols["xi"])
@@ -765,24 +886,20 @@ def effect_size(
             warnings.warn(
                 f"Cannot estimate the sampling variance when ni <= 3, so vi is NaN: "
                 f"{_study_names(few, study_labels)}.",
-                stacklevel=2,
+                stacklevel=stacklevel,
             )
         undefined &= ~few
     if undefined.any():
         warnings.warn(
             f"Undefined or infinite yi or vi, set to NaN (meta() omits these studies): "
             f"{_study_names(undefined, study_labels)}.",
-            stacklevel=2,
+            stacklevel=stacklevel,
         )
-    nonpositive = vi <= 0
-    if nonpositive.any():
-        warnings.warn(
-            f"Zero or negative sampling variances, which meta() can't use: "
-            f"{_study_names(nonpositive, study_labels)}.",
-            stacklevel=2,
-        )
+    _warn_nonpositive(vi, study_labels, stacklevel=stacklevel)
 
-    return EffectSizeResult(yi=yi, vi=vi, measure=measure, labels=study_labels, ni=ni)
+    return EffectSizeResult(
+        yi=yi, vi=vi, measure=measure, labels=study_labels, ni=ni, inputs=inputs, cc=cc
+    )
 
 
 def _dispatch(measure: str, cols: dict[str, NDArray[_F64]]) -> tuple[NDArray[_F64], NDArray[_F64]]:
