@@ -205,7 +205,7 @@ def summary_table(
     rows_het: list[tuple[str, str]] = []
     q = getattr(result, "q", None)
     q_df = getattr(result, "q_df", None)
-    q_pvalue = getattr(result, "q_pvalue", None)
+    q_pval = getattr(result, "q_pval", None)
     i2 = getattr(result, "i2", None)
     tau2 = getattr(result, "tau2", None)
     h2 = getattr(result, "h2", None)
@@ -214,8 +214,8 @@ def summary_table(
         rows_het.append(("Q", _fmt(float(q))))
     if q_df is not None:
         rows_het.append(("df", str(int(q_df))))
-    if q_pvalue is not None:
-        rows_het.append(("p(Q)", _fmt_p(float(q_pvalue))))
+    if q_pval is not None:
+        rows_het.append(("p(Q)", _fmt_p(float(q_pval))))
     if i2 is not None:
         rows_het.append(("I²", f"{float(i2):.1f}%"))
     if tau2 is not None:
@@ -347,16 +347,15 @@ def forest_plot(
     # ── Optional study sort ────────────────────────────────────────────────────
 
     if sort_by is not None:
+        from glassdelta._models import _check_choice
+
+        sort_by = _check_choice("sort_by", sort_by, ("weight", "estimate", "label"))
         if sort_by == "weight":
             sort_key = weights
         elif sort_by == "estimate":
             sort_key = yi
-        elif sort_by == "label":
-            sort_key = np.array([str(lb) for lb in labels])
         else:
-            raise ValueError(
-                f"sort_by must be 'weight', 'estimate', 'label', or None; got {sort_by!r}"
-            )
+            sort_key = np.array([str(lb) for lb in labels])
         idx = np.argsort(sort_key)
         if not sort_ascending:
             idx = idx[::-1]
@@ -660,7 +659,7 @@ def forest_plot(
 
     footer = (
         f"{tau2_str};  I² = {result.i2:.1f}%{i2_ci_note};  "
-        f"Q({result.q_df}) = {result.q:.2f}, p = {result.q_pvalue:.3f}{pi_str}"
+        f"Q({result.q_df}) = {result.q:.2f}, p = {result.q_pval:.3f}{pi_str}"
     )
 
     # ── Assemble ──────────────────────────────────────────────────────────────
@@ -909,7 +908,7 @@ def funnel_plot(
         footer = (
             f"Egger: bias = {eg.bias:.4f} (SE {eg.se:.4f}), "
             f"{eg.stat_label} = {eg.stat:.3f}, p = {eg.pval:.3f}  |  "
-            f"Begg: τ = {bg.tau:.4f}, z = {bg.z:.3f}, p = {bg.pvalue:.3f}"
+            f"Begg: τ = {bg.tau:.4f}, z = {bg.zval:.3f}, p = {bg.pval:.3f}"
         )
     else:
         footer = f"k = {k} (asymmetry tests require k ≥ 3)"
@@ -1578,7 +1577,7 @@ def subgroup_plot(
     hk_note = ", HK-adjusted" if sg_result.hartung_knapp else ""
     footer = (
         f"Q_between({sg_result.q_between_df}) = {sg_result.q_between:.3f}, "
-        f"p = {sg_result.q_between_pvalue:.3f}  "
+        f"p = {sg_result.q_between_pval:.3f}  "
         f"(method: {sg_result.method}{hk_note});  "
         f"orange line = overall pooled estimate"
     )
@@ -1968,7 +1967,7 @@ def grouped_forest_plot(
     hk_note = ", HK-adjusted" if sg_result.hartung_knapp else ""
     footer = (
         f"Q_between({sg_result.q_between_df}) = {sg_result.q_between:.3f}, "
-        f"p = {sg_result.q_between_pvalue:.3f}  "
+        f"p = {sg_result.q_between_pval:.3f}  "
         f"(method: {sg_result.method}{hk_note})  |  "
         f"† weight within subgroup"
     )
@@ -2057,8 +2056,8 @@ def metareg_plot(
 
     footer_parts = [
         f"Meta-regression: k={result.k}, p={result.p}, τ²={result.tau2:.4f}, R²={result.r2:.1%}",
-        f"{result._q_model_label()}={result.q_model:.3f} p={result.q_model_pvalue:.4f}  "
-        f"Q_res({result.q_residual_df})={result.q_residual:.3f} p={result.q_residual_pvalue:.4f}",
+        f"{result._q_model_label()}={result.q_model:.3f} p={result.q_model_pval:.4f}  "
+        f"Q_res({result.q_residual_df})={result.q_residual:.3f} p={result.q_residual_pval:.4f}",
     ]
     footer = "  |  ".join(footer_parts)
 
@@ -3060,11 +3059,9 @@ def _influence_stat_plot(
     import altair as alt
     import pandas as pd
 
-    from glassdelta._models import _influence_cutoffs
+    from glassdelta._models import _check_choice, _influence_cutoffs
 
-    if stat not in _STAT_ATTRS:
-        valid = ", ".join(f"'{s}'" for s in _STAT_ATTRS)
-        raise ValueError(f"stat={stat!r} is not available. Valid stats: {valid}.")
+    stat = _check_choice("stat", stat, tuple(_STAT_ATTRS))
 
     values = getattr(result, _STAT_ATTRS[stat])
     k = result.k
