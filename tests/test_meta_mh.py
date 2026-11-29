@@ -226,3 +226,81 @@ class TestMetaMH:
         result = gd.meta_mh(bcg, **self._kw(), measure="OR")
 
         assert isinstance(result, gd.MetaMHResult)
+
+
+_COUNTS = {"ai": "tpos", "bi": "tneg", "ci": "cpos", "di": "cneg"}
+
+
+class TestMetaMHFromEffects:
+    @pytest.mark.parametrize("measure", ["OR", "RR", "RD"])
+    def test_matches_frame_form(self, bcg: pd.DataFrame, measure: str) -> None:
+        es = gd.effect_size(bcg, measure=measure, **_COUNTS)
+        from_es = meta_mh(es)
+        from_frame = meta_mh(bcg, measure=measure, **_COUNTS)
+        assert from_es.measure == measure
+        for attr in ("estimate", "se", "ci_low", "ci_high", "q", "cmh", "tarone"):
+            np.testing.assert_equal(getattr(from_es, attr), getattr(from_frame, attr))
+
+    def test_measure_overrides(self, bcg: pd.DataFrame) -> None:
+        es = gd.effect_size(bcg, measure="OR", **_COUNTS)
+        assert meta_mh(es, measure="RR").estimate == meta_mh(bcg, measure="RR", **_COUNTS).estimate
+
+    def test_default_measure_is_or(self, bcg: pd.DataFrame) -> None:
+        assert meta_mh(bcg, **_COUNTS).measure == "OR"
+
+    def test_labels_from_effects(self, bcg: pd.DataFrame) -> None:
+        df = bcg.assign(trial=[f"T{i}" for i in range(1, 14)])
+        es = gd.effect_size(df, measure="OR", labels="trial", **_COUNTS)
+        assert meta_mh(es).es.labels == es.labels
+
+    def test_labels_column_and_list(self, bcg: pd.DataFrame) -> None:
+        names = [f"T{i}" for i in range(1, 14)]
+        df = bcg.assign(trial=names)
+        assert meta_mh(df, labels="trial", **_COUNTS).es.labels == names
+        assert meta_mh(bcg, labels=names, **_COUNTS).es.labels == names
+        with pytest.raises(ValueError, match="one entry per study \\(13\\); got 2"):
+            meta_mh(bcg, labels=["a", "b"], **_COUNTS)
+
+    def test_es_attribute(self, bcg: pd.DataFrame) -> None:
+        res = meta_mh(bcg, measure="RR", **_COUNTS)
+        es = gd.effect_size(bcg, measure="RR", **_COUNTS)
+        np.testing.assert_array_equal(res.es.yi, es.yi)
+        assert res.es.measure == "RR" and res.es.cc == 0.5
+
+    def test_es_double_zero_is_nan(self) -> None:
+        tab = pd.DataFrame(
+            {"ai": [3, 0, 4], "bi": [47, 50, 46], "ci": [1, 0, 2], "di": [49, 50, 48]}
+        )
+        res = meta_mh(tab, ai="ai", bi="bi", ci="ci", di="di")
+        assert np.isnan(res.es.yi[1]) and np.isnan(res.es.vi[1])
+        assert np.isfinite(res.es.yi[[0, 2]]).all()
+        assert res.q_df == 1
+        kept = meta_mh(tab, ai="ai", bi="bi", ci="ci", di="di", drop00=False)
+        assert np.isfinite(kept.es.yi).all()
+
+    def test_columns_with_effects_raise(self, bcg: pd.DataFrame) -> None:
+        es = gd.effect_size(bcg, measure="OR", **_COUNTS)
+        with pytest.raises(ValueError, match="don't pass `ai`"):
+            meta_mh(es, ai="tpos")
+        with pytest.raises(ValueError, match="don't pass"):
+            meta_mh(es, labels=["x"] * 13)
+
+    def test_effects_without_counts_raise(self) -> None:
+        byo = gd.effect_size(
+            pd.DataFrame({"y": [0.1, 0.2], "v": [0.01, 0.02]}), yi="y", vi="v", measure="OR"
+        )
+        with pytest.raises(ValueError, match="needs 2×2 counts.*'OR'"):
+            meta_mh(byo)
+        smd = gd.EffectSizeResult(yi=np.array([0.1, 0.2]), vi=np.array([0.01, 0.02]))
+        with pytest.raises(ValueError, match="needs 2×2 counts"):
+            meta_mh(smd)
+
+    def test_peto_effects_need_a_measure(self, bcg: pd.DataFrame) -> None:
+        es = gd.effect_size(bcg, measure="PETO", **_COUNTS)
+        with pytest.raises(ValueError, match="Unknown measure 'PETO'"):
+            meta_mh(es)
+        assert meta_mh(es, measure="OR").estimate == meta_mh(bcg, **_COUNTS).estimate
+
+    def test_missing_columns_raise(self, bcg: pd.DataFrame) -> None:
+        with pytest.raises(ValueError, match="column argument\\(s\\) ci, di"):
+            meta_mh(bcg, ai="tpos", bi="tneg")
