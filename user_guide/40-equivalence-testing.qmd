@@ -18,7 +18,7 @@ Two One-Sided Tests (TOST) decompose the equivalence question into two one-sided
 Each is tested at level `alpha`. When *both* are rejected, equivalence is established. The combined p-value is the maximum of the two one-sided p-values:
 
 ```
-p_TOST = max(p_lower, p_upper)
+pval = max(pval_lower, pval_upper)
 ```
 
 An equivalent decision rule uses the `(1 − 2·alpha) × 100%` confidence interval: equivalence holds when that interval lies entirely within `[lower, upper]`. For the default `alpha = 0.05` this is the 90% CI. `lower` must be less than `upper`, and `alpha` must be below 0.5.
@@ -45,7 +45,7 @@ upper = np.log(1.25)  # corresponds to OR = 1.25
 
 `equiv_test()` returns an `EquivResult` with:
 
-- `p_tost` — the combined TOST p-value; equivalence is declared when `p_tost < alpha`.
+- `pval` — the combined TOST p-value; equivalence is declared when `pval < alpha`.
 - `equivalent` — boolean verdict.
 - `ci_low`, `ci_high` — the `(1 − 2·alpha) × 100%` CI for cross-checking with the CI-based rule.
 - `stat_lower`, `stat_upper` and `df` — the two test statistics and, under Hartung-Knapp, their degrees of freedom.
