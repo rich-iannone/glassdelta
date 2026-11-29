@@ -112,7 +112,7 @@ class TestMvmetaFit:
         assert r.se[0] == pytest.approx(m.se, rel=1e-8)
         assert r.pval[0] == pytest.approx(m.pval, rel=1e-6)
         assert r.q == pytest.approx(m.q, rel=1e-12)
-        assert r.q_pvalue == pytest.approx(m.q_pvalue, rel=1e-12)
+        assert r.q_pval == pytest.approx(m.q_pval, rel=1e-12)
         assert r.qm == pytest.approx(r.zval[0] ** 2, rel=1e-12)
 
     def test_zval_pval_ci(self, mv_result):
