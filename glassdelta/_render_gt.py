@@ -12,6 +12,8 @@ import numpy as np
 from scipy.stats import norm
 
 if TYPE_CHECKING:
+    from numpy.typing import NDArray
+
     from glassdelta._models import (
         BaujatResult,
         CumulativeResult,
@@ -19,6 +21,7 @@ if TYPE_CHECKING:
         GoshResult,
         InfluenceResult,
         LooResult,
+        MetaMHResult,
         MetaRegResult,
         MetaResult,
         SubgroupResult,
@@ -3480,44 +3483,126 @@ def radial_plot(
 
 # ── L'Abbé plot ───────────────────────────────────────────────────────────────
 
+# The arm-level outcome of each measure's L'Abbé plot (metafor's PLO, PLN, PR and IRLN), on the
+# analysis scale and back-transformed.
+_LABBE_ARMS: dict[str, tuple[str, str]] = {
+    "OR": ("Log Odds", "Probability"),
+    "RR": ("Log Risk", "Risk"),
+    "RD": ("Risk", "Risk"),
+    "IRR": ("Log Rate", "Rate"),
+}
+
+
+def _labbe_arm(
+    x: NDArray[np.float64], m: NDArray[np.float64], measure: str, add: float
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """One group's outcomes and variances from its events `x` and non-events (or person-time) `m`.
+
+    As metafor's `labbe()` computes them with `escalc()`, adding `add` to `x` and `m` when either
+    is 0 (to `x` alone when it is 0, for person-time), as `to="only0"`.
+    """
+    if add:
+        if measure == "IRR":
+            x = np.where(x == 0, x + add, x)
+        else:
+            zero = (x == 0) | (m == 0)
+            x = np.where(zero, x + add, x)
+            m = np.where(zero, m + add, m)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        if measure == "OR":
+            return np.log(x / m), 1.0 / x + 1.0 / m
+        if measure == "RR":
+            return np.log(x / (x + m)), 1.0 / x - 1.0 / (x + m)
+        if measure == "RD":
+            p = x / (x + m)
+            return p, p * (1.0 - p) / (x + m)
+        return np.log(x / m), 1.0 / x
+
+
+def _labbe_data(result: MetaResult | MetaMHResult) -> dict[str, Any]:
+    """The points and lines of a L'Abbé plot on the analysis scale, as metafor's `labbe()`.
+
+    Returns the arm-level outcomes `x` (group 2) and `y` (group 1) of the studies plotted, their
+    point sizes `cex` (metafor's, from 0.5 to 3.5), their indices `ids` in `result.es`, and the
+    range `x_vals` of the effect line y = estimate + x.
+    """
+    es = result.es
+    measure = es.measure
+    if measure not in _LABBE_ARMS:
+        raise ValueError(
+            f'labbe_plot() needs a measure of "OR", "RR", "RD" or "IRR"; got {measure!r}.'
+        )
+    keys = ("x1i", "t1i", "x2i", "t2i") if measure == "IRR" else ("ai", "bi", "ci", "di")
+    if es.inputs is None or any(key not in es.inputs for key in keys):
+        raise ValueError(
+            "labbe_plot() needs the study counts, which an EffectSizeResult keeps when "
+            f"effect_size() computes the effects from {', '.join(keys)}."
+        )
+    if not np.isfinite(result.estimate):
+        raise ValueError("labbe_plot() needs a finite pooled estimate.")
+    add = es.cc or 0.0
+    y, vy = _labbe_arm(es.inputs[keys[0]], es.inputs[keys[1]], measure, add)
+    x, vx = _labbe_arm(es.inputs[keys[2]], es.inputs[keys[3]], measure, add)
+    vi = vx + vy
+    ok = ~np.isnan(es.yi) & np.isfinite(x) & np.isfinite(y) & np.isfinite(vi)
+    if not ok.any():
+        raise ValueError("labbe_plot() has no study with arm-level outcomes to plot.")
+    x, y, vi = x[ok], y[ok], vi[ok]
+
+    with np.errstate(divide="ignore", invalid="ignore"):
+        wi = np.sqrt(1.0 / vi)
+        rng = float(wi.max() - wi.min())
+        if not np.isfinite(rng) or rng <= np.sqrt(np.finfo(np.float64).eps):
+            cex = np.ones(len(wi))
+        else:
+            cex = (wi - wi.min()) / rng * 3.0 + 0.5
+
+    b = float(result.estimate)
+    lo = float(min(x.min(), y.min()))
+    hi = float(max(x.max(), y.max()))
+    span = hi - lo
+    if measure == "RD":
+        x_vals = (0.0 if b > 0 else -b, 1.0 - b if b > 0 else 1.0)
+    elif measure == "OR":
+        x_vals = (lo - span, hi + span)
+    else:  # RR, IRR
+        x_vals = (lo - span, -b if b > 0 else 0.0)
+    return {"x": x, "y": y, "cex": cex, "ids": np.flatnonzero(ok), "x_vals": x_vals}
+
 
 def labbe_plot(
-    data: Any,
+    result: MetaResult | MetaMHResult,
     *,
-    ai: str,
-    bi: str,
-    ci: str,
-    di: str,
-    labels: str | None = None,
-    measure: str | None = None,
+    back_transform: bool = False,
+    ci: bool = False,
+    pi: bool = False,
     width: int = 400,
     height: int = 400,
 ) -> Any:
-    """Render a L'Abbé plot for binary-outcome meta-analysis data.
+    """Render a L'Abbé plot of a meta-analysis of 2×2 tables or incidence rates.
 
-    Each study is plotted at (event rate group 2, event rate group 1). The diagonal line y = x marks
-    the null hypothesis of no group difference. Studies above the diagonal have higher event rates
-    in group 1. Those below have higher rates in group 2. Point area is proportional to total sample
-    size. Useful for spotting heterogeneity and effect modification before pooling.
+    Each study is a point at its outcome in group 2 (x) and in group 1 (y): the log odds of an
+    event for an odds-ratio analysis, the log risk for a risk ratio, the risk for a risk
+    difference, or the log incidence rate for an incidence rate ratio. The solid diagonal y = x
+    is no effect, and the dashed line y = estimate + x is the pooled effect, so that studies far
+    from it suggest heterogeneity. Points are sized by precision (1 / √(v₁ + v₂), the inverse
+    standard error of the difference of the two outcomes) and drawn largest first. This follows
+    metafor's `labbe()`, with the same continuity correction for zero counts as the effect
+    sizes (`effect_size(cc=)` or `meta_mh(cc=)`). Studies without both outcomes are left out.
 
     Parameters
     ----------
-    data : DataFrame-like
-        Study-level data. Accepts pandas, polars, PyArrow, or any
-        narwhals-compatible frame.
-    ai : str
-        Column name for events in group 1.
-    bi : str
-        Column name for non-events in group 1.
-    ci : str
-        Column name for events in group 2.
-    di : str
-        Column name for non-events in group 2.
-    labels : str, optional
-        Column name for study labels.
-    measure : str, optional
-        Effect-size measure code (e.g. `"OR"`, `"RR"`, `"RD"`). Used in
-        the footer only; does not affect the plot.
+    result : MetaResult or MetaMHResult
+        A model from `meta()` or `meta_mh()`, of effect sizes that `effect_size()` computed from
+        counts with measure `"OR"`, `"RR"`, `"RD"` or `"IRR"`.
+    back_transform : bool
+        Show the outcomes as probabilities, risks or rates instead of on the log scale (metafor's
+        `transf=`). The effect line is then a curve. Default `False`, as in metafor.
+    ci : bool
+        Shade the confidence band of the effect line. Default `False`.
+    pi : bool
+        Shade the prediction band of the effect line (the confidence band for a fixed-effects or
+        Mantel-Haenszel model). Default `False`.
     width : int
         Chart width in pixels. Default 400.
     height : int
@@ -3549,12 +3634,11 @@ def labbe_plot(
         "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
     })
     es = gd.effect_size(
-        bcg, measure="OR",
+        bcg, measure="RR",
         ai="tpos", bi="tneg", ci="cpos", di="cneg",
         labels="author",
     )
-    m = gd.meta(es)
-    m.labbe(bcg, ai="tpos", bi="tneg", ci="cpos", di="cneg", labels="author")
+    gd.labbe_plot(gd.meta(es), ci=True)
     ```
     """
     try:
@@ -3565,116 +3649,112 @@ def labbe_plot(
         ) from exc
 
     try:
-        import narwhals as nw  # pyright: ignore[reportMissingImports]
-    except ImportError as exc:  # pragma: no cover
-        raise ImportError(  # pragma: no cover
-            "narwhals is required for labbe_plot. Install it with `pip install narwhals`."
-        ) from exc
-
-    try:
         import pandas as pd  # pyright: ignore[reportMissingImports]
     except ImportError as exc:  # pragma: no cover
         raise ImportError(  # pragma: no cover
             "pandas is required for labbe_plot. Install it with `pip install pandas`."
         ) from exc
 
-    frame = nw.from_native(data, eager_only=True)
-    a = np.asarray(frame[ai], dtype=np.float64)
-    b = np.asarray(frame[bi], dtype=np.float64)
-    c = np.asarray(frame[ci], dtype=np.float64)
-    d = np.asarray(frame[di], dtype=np.float64)
+    from glassdelta._models import MetaMHResult, MetaResult
 
-    n1 = a + b
-    n2 = c + d
-    p1 = a / n1  # group 1 event rate (y-axis)
-    p2 = c / n2  # group 2 event rate (x-axis)
-    n_total = n1 + n2
-    k = len(a)
+    if not isinstance(result, (MetaResult, MetaMHResult)):
+        raise TypeError(
+            "labbe_plot() needs a MetaResult from meta() or a MetaMHResult from meta_mh(); got "
+            f"{type(result).__name__}."
+        )
+    data = _labbe_data(result)
+    es = result.es
+    measure = es.measure
+    raw_label, bt_label = _LABBE_ARMS[measure]
+    curved = back_transform and measure != "RD"
 
-    study_labels: list[str] = (
-        [str(v) for v in frame[labels]]
-        if labels is not None
-        else [f"Study {i + 1}" for i in range(k)]
-    )
+    def transf(v: Any) -> NDArray[np.float64]:
+        v = np.asarray(v, dtype=np.float64)
+        if not curved:
+            return v
+        return 1.0 / (1.0 + np.exp(-v)) if measure == "OR" else np.exp(v)
 
-    scatter_df = pd.DataFrame(
+    label = bt_label if back_transform else raw_label
+
+    b = float(result.estimate)
+    x_lo, x_hi = data["x_vals"]
+    xs = np.linspace(x_lo, x_hi, 101 if curved else 2)
+    labels = es.labels or [f"Study {i + 1}" for i in range(es.k)]
+    order = np.argsort(-data["cex"], kind="stable")  # largest first, as metafor draws them
+    points_df = pd.DataFrame(
         {
-            "x": p2,
-            "y": p1,
-            "label": study_labels,
-            "n_total": n_total,
+            "x": transf(data["x"])[order],
+            "y": transf(data["y"])[order],
+            "size": (7.0 * data["cex"][order]) ** 2,
+            "label": [labels[i] for i in data["ids"][order]],
         }
     )
+    lo = float(min(points_df["x"].min(), points_df["y"].min()))
+    hi = float(max(points_df["x"].max(), points_df["y"].max()))
+    pad = 0.04 * (hi - lo) if hi > lo else 0.04 * max(abs(hi), 1.0)  # R's default axis padding
+    scale = alt.Scale(domain=[lo - pad, hi + pad], nice=False, zero=False)
+    x_enc = alt.X("x:Q", scale=scale, axis=alt.Axis(title=f"{label} (Group 2)"))
+    y_enc = alt.Y("y:Q", scale=scale, axis=alt.Axis(title=f"{label} (Group 1)"))
 
-    # Null diagonal: y = x from 0 to slightly beyond data range
-    xy_max = float(max(p1.max(), p2.max())) * 1.05
-    xy_max = min(xy_max, 1.0)
-    null_df = pd.DataFrame({"x": [0.0, xy_max], "y": [0.0, xy_max]})
-
-    xy_scale = alt.Scale(domain=[0.0, xy_max], zero=True)
-    x_enc = alt.X(
-        "x:Q",
-        scale=xy_scale,
-        axis=alt.Axis(title="Event Rate (Group 2)", titleFontSize=11, labelFontSize=10),
+    layers = []
+    bands = []
+    if pi:
+        pi_low = getattr(result, "pred_low", None)
+        pi_high = getattr(result, "pred_high", None)
+        if pi_low is None or pi_high is None:
+            pi_low, pi_high = result.ci_low, result.ci_high
+        bands.append((pi_low, pi_high, 0.08))
+    if ci:
+        bands.append((result.ci_low, result.ci_high, 0.18))
+    for band_low, band_high, opacity in bands:
+        band_df = pd.DataFrame(
+            {"x": transf(xs), "y": transf(band_low + xs), "y2": transf(band_high + xs)}
+        )
+        layers.append(
+            alt.Chart(band_df)
+            .mark_area(color="#e07020", opacity=opacity, clip=True)
+            .encode(x=x_enc, y=y_enc, y2="y2:Q")
+        )
+    ends = transf(np.array(data["x_vals"]))
+    layers.append(
+        alt.Chart(pd.DataFrame({"x": ends, "y": ends}))
+        .mark_line(color="#333", strokeWidth=1, clip=True)
+        .encode(x=x_enc, y=y_enc)
     )
-    y_enc = alt.Y(
-        "y:Q",
-        scale=xy_scale,
-        axis=alt.Axis(title="Event Rate (Group 1)", titleFontSize=11, labelFontSize=10),
+    layers.append(
+        alt.Chart(pd.DataFrame({"x": transf(xs), "y": transf(b + xs)}))
+        .mark_line(color="#e07020", strokeDash=[4, 3], strokeWidth=1.5, clip=True)
+        .encode(x=x_enc, y=y_enc)
     )
-
-    null_line = alt.Chart(null_df).mark_line(color="#ccc", strokeWidth=1.5).encode(x=x_enc, y=y_enc)
-
-    pts = (
-        alt.Chart(scatter_df)
-        .mark_point(filled=True, color="#1f77b4", opacity=0.75)
+    layers.append(
+        alt.Chart(points_df)
+        .mark_circle(color="#1f77b4", opacity=0.75, stroke="white", strokeWidth=0.5)
         .encode(
-            x=alt.X("x:Q", scale=xy_scale),
-            y=alt.Y("y:Q", scale=xy_scale),
-            size=alt.Size(
-                "n_total:Q",
-                legend=None,
-                scale=alt.Scale(range=[30, 300]),
-            ),
+            x=x_enc,
+            y=y_enc,
+            size=alt.Size("size:Q", scale=None, legend=None),
+            order=alt.Order("size:Q", sort="descending"),
             tooltip=[
                 alt.Tooltip("label:N", title="Study"),
-                alt.Tooltip("x:Q", title="Rate Group 2", format=".4f"),
-                alt.Tooltip("y:Q", title="Rate Group 1", format=".4f"),
-                alt.Tooltip("n_total:Q", title="Total n", format=".0f"),
+                alt.Tooltip("x:Q", title=f"{label} (Group 2)", format=".4f"),
+                alt.Tooltip("y:Q", title=f"{label} (Group 1)", format=".4f"),
             ],
         )
     )
 
-    txt = (
-        alt.Chart(scatter_df)
-        .mark_text(align="left", dx=6, dy=-4, fontSize=10, color="#444")
-        .encode(
-            x=alt.X("x:Q", scale=xy_scale),
-            y=alt.Y("y:Q", scale=xy_scale),
-            text="label:N",
-        )
+    title = (
+        f"L'Abbé plot ({measure});  k={len(points_df)};  solid = no effect, "
+        f"dashed = pooled effect;  point size ∝ precision"
     )
-
-    measure_note = f" ({measure})" if measure else ""
-    footer = (
-        f"L'Abbé plot{measure_note};  k={k};  "
-        f"point area ∝ total n;  diagonal = null (no group difference)"
-    )
-
     return (
-        alt.layer(null_line, pts, txt)
+        alt.layer(*layers)
         .properties(
             width=width,
             height=height,
-            title=alt.TitleParams(
-                text=footer,
-                anchor="start",
-                fontSize=10,
-                color="#666",
-            ),
+            title=alt.TitleParams(text=title, anchor="start", fontSize=10, color="#666"),
         )
         .configure_view(strokeWidth=0)
-        .configure_axis(grid=False)
+        .configure_axis(grid=False, titleFontSize=11, labelFontSize=10)
     )
 
 
