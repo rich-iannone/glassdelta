@@ -163,9 +163,10 @@ def test_meta_bounds(method, hk, es):
     assert es.yi.min() - 1e-12 <= m.estimate <= es.yi.max() + 1e-12
     assert 0.0 <= m.i2 <= 100.0
     assert m.q >= 0.0
-    assert 0.0 <= m.q_pvalue <= 1.0
-    if m.se == 0.0:  # Hartung-Knapp with identical effects: p is NaN, as in metafor
-        assert hk and np.isnan(m.pval)
+    assert 0.0 <= m.q_pval <= 1.0
+    if m.se == 0.0:  # Hartung-Knapp with identical effects: z = ±Inf (p 0) or 0/0, as in metafor
+        assert hk
+        assert np.isnan(m.pval) if m.estimate == 0.0 else m.pval == 0.0
     else:
         assert 0.0 <= m.pval <= 1.0
     assert m.weights.sum() == pytest.approx(100.0)
@@ -388,9 +389,9 @@ def test_begg_order_invariant_and_reflects(es, seed):
     b = gd.begg_test(_permuted(es, seed)[1])
     c = gd.begg_test(_reflected(es))
     assert b.tau == pytest.approx(a.tau, abs=1e-12, nan_ok=True)
-    assert b.pvalue == pytest.approx(a.pvalue, nan_ok=True)
+    assert b.pval == pytest.approx(a.pval, nan_ok=True)
     assert c.tau == pytest.approx(-a.tau, abs=1e-12, nan_ok=True)
-    assert c.pvalue == pytest.approx(a.pvalue, nan_ok=True)
+    assert c.pval == pytest.approx(a.pval, nan_ok=True)
 
 
 # With tied effects (and unequal variances) trimfill depends on the input order, as in metafor.
@@ -577,7 +578,7 @@ def test_rve_order_invariant(model, data, seed):
     a = gd.rve(es, cluster, model=model)
     order, pes = _permuted(es, seed)
     b = gd.rve(pes, cluster[order], model=model)
-    np.testing.assert_allclose(b.coefficients, a.coefficients, rtol=1e-8, atol=1e-10)
+    np.testing.assert_allclose(b.coef, a.coef, rtol=1e-8, atol=1e-10)
     np.testing.assert_allclose(b.se, a.se, rtol=1e-7, atol=1e-10)
     assert b.tau2 == pytest.approx(a.tau2, rel=1e-8, abs=1e-12)
 
@@ -635,8 +636,8 @@ def test_mh_order_invariant_and_group_swap(measure, df, seed):
     order = np.random.default_rng(seed).permutation(len(df))
     b = gd.meta_mh(df.iloc[order].reset_index(drop=True), measure=measure, **_TABLE)
     c = gd.meta_mh(df, measure=measure, **_SWAPPED)
-    assert b.log_estimate == pytest.approx(a.log_estimate, rel=1e-9, abs=1e-12, nan_ok=True)
+    assert b.estimate == pytest.approx(a.estimate, rel=1e-9, abs=1e-12, nan_ok=True)
     assert b.q == pytest.approx(a.q, rel=1e-9, abs=1e-12, nan_ok=True)
-    assert c.log_estimate == pytest.approx(-a.log_estimate, rel=1e-9, abs=1e-12, nan_ok=True)
-    assert c.se_log == pytest.approx(a.se_log, rel=1e-9, nan_ok=True)
+    assert c.estimate == pytest.approx(-a.estimate, rel=1e-9, abs=1e-12, nan_ok=True)
+    assert c.se == pytest.approx(a.se, rel=1e-9, nan_ok=True)
     assert c.q == pytest.approx(a.q, rel=1e-9, abs=1e-12, nan_ok=True)
