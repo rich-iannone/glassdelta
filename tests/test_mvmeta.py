@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 import pytest
 from scipy.stats import norm
 
@@ -76,7 +77,9 @@ class TestMvmeta:
         assert isinstance(result, gd.MvmetaResult)
 
     def test_repr_contains_outcomes(self, mv_result):
-        assert "outcome" in repr(mv_result)
+        assert "outcome 1: est=" in repr(mv_result)
+        assert mv_result.outcomes == ["outcome 1", "outcome 2"]
+        assert mv_result.labels is None
 
     def test_repr_contains_tau(self, mv_result):
         r = repr(mv_result)
@@ -231,3 +234,143 @@ class TestMvmetaValidation:
         S[0, 0, 0] = np.inf
         with pytest.raises(ValueError, match="finite"):
             gd.mvmeta(_YI, S)
+
+
+# ── Data-frame form ───────────────────────────────────────────────────────────
+
+_DF = pd.DataFrame(
+    {
+        "study": [f"S{i}" for i in range(1, 9)],
+        "y1": _YI[:, 0],
+        "y2": _YI[:, 1],
+        "v1": _VI[:, 0],
+        "v2": _VI[:, 1],
+        "r": [0.2, 0.3, 0.4, 0.5, 0.2, 0.3, 0.4, 0.5],
+    }
+)
+_COLS = {"yi": ["y1", "y2"], "vi": ["v1", "v2"]}
+
+
+def _same_fit(a: gd.MvmetaResult, b: gd.MvmetaResult) -> None:
+    # Equal up to rounding: the covariance arrays can differ in memory layout.
+    np.testing.assert_allclose(a.estimates, b.estimates, rtol=1e-10, atol=1e-12)
+    np.testing.assert_allclose(a.T, b.T, rtol=1e-8, atol=1e-12)
+    assert a.loglik == pytest.approx(b.loglik, rel=1e-12)
+
+
+class TestMvmetaFrame:
+    def test_zero_correlation_matches_arrays(self):
+        res = gd.mvmeta(_DF, **_COLS, rho=0.0)
+        _same_fit(res, gd.mvmeta(_YI, _S))
+        assert res.outcomes == ["y1", "y2"]
+        assert "y1: est=" in repr(res)
+
+    def test_rho_matches_cov(self):
+        df = _DF.assign(c12=0.5 * np.sqrt(_DF["v1"] * _DF["v2"]))
+        by_rho = gd.mvmeta(_DF, **_COLS, rho=0.5)
+        _same_fit(by_rho, gd.mvmeta(df, **_COLS, cov=["c12"]))
+        S = np.array([_cov2(_VI[i], 0.5) for i in range(8)])
+        _same_fit(by_rho, gd.mvmeta(_YI, S))
+
+    def test_rho_column(self):
+        S = np.array([_cov2(_VI[i], _DF["r"][i]) for i in range(8)])
+        _same_fit(gd.mvmeta(_DF, **_COLS, rho="r"), gd.mvmeta(_YI, S))
+        _same_fit(gd.mvmeta(_DF, **_COLS, rho=["r"]), gd.mvmeta(_YI, S))
+
+    def test_three_outcomes_pair_order(self):
+        df = _DF.assign(y3=_YI[:, 0] + 0.1, v3=0.04, c12=0.005, c13=0.0, c23=-0.004)
+        cols = {"yi": ["y1", "y2", "y3"], "vi": ["v1", "v2", "v3"]}
+        res = gd.mvmeta(df, **cols, cov=["c12", "c13", "c23"])
+        S = np.zeros((8, 3, 3))
+        S[:, range(3), range(3)] = df[["v1", "v2", "v3"]].to_numpy()
+        S[:, 0, 1] = S[:, 1, 0] = 0.005
+        S[:, 1, 2] = S[:, 2, 1] = -0.004
+        _same_fit(res, gd.mvmeta(df[["y1", "y2", "y3"]].to_numpy(), S))
+        by_rho = gd.mvmeta(df, **cols, rho=[0.0, "r", 0.1])
+        assert by_rho.p == 3
+
+    def test_one_outcome_needs_no_correlation(self):
+        res = gd.mvmeta(_DF, yi=["y1"], vi=["v1"])
+        assert res.p == 1 and res.outcomes == ["y1"]
+
+    def test_labels_and_outcomes(self):
+        res = gd.mvmeta(_DF, **_COLS, rho=0.0, labels="study", outcomes=["a", "b"])
+        assert res.labels == list(_DF["study"])
+        assert res.outcomes == ["a", "b"]
+        arr = gd.mvmeta(_YI, _S, labels=list("abcdefgh"), outcomes=["x", "y"])
+        assert arr.labels == list("abcdefgh") and "x: est=" in repr(arr)
+
+    def test_polars(self):
+        pl = pytest.importorskip("polars")
+        _same_fit(
+            gd.mvmeta(pl.from_pandas(_DF), **_COLS, rho="r"), gd.mvmeta(_DF, **_COLS, rho="r")
+        )
+
+
+class TestMvmetaFrameValidation:
+    def test_S_with_columns(self):
+        with pytest.raises(ValueError, match="takes `S` with an array"):
+            gd.mvmeta(_DF, _S, **_COLS, rho=0.0)
+
+    def test_columns_without_yi(self):
+        with pytest.raises(ValueError, match="needs `yi` as well"):
+            gd.mvmeta(_YI, _S, rho=0.5)
+
+    def test_no_S(self):
+        with pytest.raises(ValueError, match="needs `S` with an array"):
+            gd.mvmeta(_YI)
+
+    def test_string_columns(self):
+        with pytest.raises(ValueError, match="list of column names"):
+            gd.mvmeta(_DF, yi="y1", vi=["v1"])
+
+    def test_vi_per_yi(self):
+        with pytest.raises(ValueError, match="a `vi` column for each"):
+            gd.mvmeta(_DF, yi=["y1", "y2"], vi=["v1"], rho=0.0)
+        with pytest.raises(ValueError, match="a `vi` column for each"):
+            gd.mvmeta(_DF, yi=["y1", "y2"], rho=0.0)
+
+    def test_missing_values(self):
+        df = _DF.copy()
+        df.loc[3, "v2"] = np.nan
+        with pytest.raises(ValueError, match="complete data"):
+            gd.mvmeta(df, **_COLS, rho=0.0)
+
+    def test_nonpositive_vi(self):
+        with pytest.raises(ValueError, match="must be positive"):
+            gd.mvmeta(_DF.assign(v1=0.0), **_COLS, rho=0.0)
+
+    def test_cov_and_rho(self):
+        with pytest.raises(ValueError, match="not both"):
+            gd.mvmeta(_DF.assign(c=0.0), **_COLS, cov=["c"], rho=0.0)
+
+    def test_neither_cov_nor_rho(self):
+        with pytest.raises(ValueError, match="needs the within-study covariances"):
+            gd.mvmeta(_DF, **_COLS)
+
+    def test_cov_count(self):
+        with pytest.raises(ValueError, match="`cov` must name 1 column"):
+            gd.mvmeta(_DF.assign(c=0.0), **_COLS, cov=["c", "c"])
+        with pytest.raises(ValueError, match="`cov` must name 1 column"):
+            gd.mvmeta(_DF.assign(c=0.0), **_COLS, cov="c")
+
+    def test_rho_count(self):
+        with pytest.raises(ValueError, match="one value or column per pair of outcomes \\(1\\)"):
+            gd.mvmeta(_DF, **_COLS, rho=[0.1, 0.2])
+
+    @pytest.mark.parametrize("rho", [1.5, "big"])
+    def test_rho_range(self, rho):
+        with pytest.raises(ValueError, match="in \\[-1, 1\\]"):
+            gd.mvmeta(_DF.assign(big=-1.2), **_COLS, rho=rho)
+
+    def test_labels_column_needs_frame(self):
+        with pytest.raises(ValueError, match="names a column only with a data frame"):
+            gd.mvmeta(_YI, _S, labels="study")
+
+    def test_labels_length(self):
+        with pytest.raises(ValueError, match="one entry per study \\(8\\); got 2"):
+            gd.mvmeta(_YI, _S, labels=["a", "b"])
+
+    def test_outcomes_length(self):
+        with pytest.raises(ValueError, match="name each of the 2 outcomes"):
+            gd.mvmeta(_YI, _S, outcomes=["a"])
