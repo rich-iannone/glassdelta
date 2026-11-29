@@ -51,17 +51,17 @@ class TestEquivTest:
     def test_equivalent_with_very_wide_bounds(self, bcg_es, bcg_result):
         out = equiv_test(bcg_result, lower=-5.0, upper=5.0)
         assert out.equivalent
-        assert out.p_tost < 0.05
+        assert out.pval < 0.05
 
     def test_p_tost_is_max(self, bcg_es, bcg_result):
         out = equiv_test(bcg_result, lower=-np.log(2), upper=np.log(2))
-        assert 0.0 <= out.p_lower <= 1.0
-        assert 0.0 <= out.p_upper <= 1.0
-        assert out.p_tost == max(out.p_lower, out.p_upper)
+        assert 0.0 <= out.pval_lower <= 1.0
+        assert 0.0 <= out.pval_upper <= 1.0
+        assert out.pval == max(out.pval_lower, out.pval_upper)
 
     def test_ci_level_is_one_minus_2alpha(self, bcg_es, bcg_result):
         out = equiv_test(bcg_result, lower=-1.0, upper=1.0, alpha=0.025)
-        assert out.ci_level == pytest.approx(0.95)
+        assert out.conf_level == pytest.approx(0.95)
         refit = gd.meta(bcg_es, conf_level=0.95)
         assert out.ci_low == pytest.approx(refit.ci_low, rel=1e-12)
         assert out.ci_high == pytest.approx(refit.ci_high, rel=1e-12)
@@ -77,7 +77,7 @@ class TestEquivTest:
         assert out.df is None
         stat = (bcg_result.estimate + 1.0) / bcg_result.se
         assert out.stat_lower == pytest.approx(stat, rel=1e-12)
-        assert out.p_lower == pytest.approx(norm.sf(stat), rel=1e-12)
+        assert out.pval_lower == pytest.approx(norm.sf(stat), rel=1e-12)
 
 
 class TestHartungKnapp:
@@ -87,8 +87,8 @@ class TestHartungKnapp:
         assert out.se == bcg_hk.se
         stat_lo = (bcg_hk.estimate + 1.0) / bcg_hk.se
         stat_hi = bcg_hk.estimate / bcg_hk.se
-        assert out.p_lower == pytest.approx(t_dist.sf(stat_lo, 12), rel=1e-12)
-        assert out.p_upper == pytest.approx(t_dist.cdf(stat_hi, 12), rel=1e-12)
+        assert out.pval_lower == pytest.approx(t_dist.sf(stat_lo, 12), rel=1e-12)
+        assert out.pval_upper == pytest.approx(t_dist.cdf(stat_hi, 12), rel=1e-12)
         crit = t_dist.isf(0.05, 12)
         assert out.ci_low == pytest.approx(bcg_hk.estimate - crit * bcg_hk.se, rel=1e-12)
 
@@ -107,8 +107,8 @@ class TestHartungKnapp:
         out = equiv_test(gd.meta(es, method="DL", hartung_knapp=True), lower=-0.2, upper=0.2)
         assert out.df == 4
         # The old code used the HK SE with normal quantiles.
-        assert out.p_lower > norm.sf(out.stat_lower)
-        assert out.p_upper > norm.cdf(out.stat_upper)
+        assert out.pval_lower > norm.sf(out.stat_lower)
+        assert out.pval_upper > norm.cdf(out.stat_upper)
         assert out.ci_high - out.ci_low > 2 * norm.isf(0.05) * out.se
 
     def test_fe_uses_hk(self, bcg_es):
