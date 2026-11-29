@@ -734,6 +734,30 @@ for (d in setdiff(names(tau2_data), "bimodal")) {  # see the tau2_mods cases
     }
   }
 }
+
+# Case metareg_factor|levels|method: BCG log odds ratios on ~ ablat + alloc, with `alloc` a
+# character vector ("sorted": factor() sorts the levels, so "alternate" is the reference) or a
+# factor with the levels c("systematic", "random", "alternate") ("declared"). name{j} is the
+# coefficient name.
+bcg_alloc <- escalc("OR", ai = tpos, bi = tneg, ci = cpos, di = cneg, data = dat.bcg)
+alloc_data <- list(
+  sorted = bcg_alloc,
+  declared = transform(bcg_alloc, alloc = factor(alloc, levels = c("systematic", "random",
+                                                                   "alternate")))
+)
+for (lev in names(alloc_data)) {
+  for (meth in c("FE", "REML")) {
+    fit <- rma(yi, vi, mods = ~ ablat + alloc, data = alloc_data[[lev]], method = meth,
+               control = TIGHT)
+    vals <- list(tau2 = fit$tau2, QM = fit$QM, QE = fit$QE)
+    for (j in seq_along(fit$beta)) {
+      vals[[paste0("name", j - 1)]] <- rownames(fit$beta)[j]
+      vals[[paste0("b", j - 1)]] <- fit$beta[j]
+      vals[[paste0("se", j - 1)]] <- fit$se[j]
+    }
+    do.call(add, c(list(paste("metareg_factor", lev, meth, sep = "|")), vals))
+  }
+}
 write_fixture("metareg")
 
 # ── Subgroups: test of subgroup differences ──────────────────────────────────
