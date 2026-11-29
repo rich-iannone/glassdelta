@@ -2,7 +2,9 @@
   "$schema": "https://vega.github.io/schema/vega-lite/v6.4.1.json",
   "config": {
     "axis": {
-      "grid": false
+      "grid": false,
+      "labelFontSize": 10,
+      "titleFontSize": 11
     },
     "view": {
       "continuousHeight": 300,
@@ -13,92 +15,114 @@
   "datasets": {
     "data-0": [
       {
-        "x": 0.0,
-        "y": 0.0
+        "x": -11.95832796,
+        "y": -13.0252256,
+        "y2": -12.320495
       },
       {
-        "x": 0.2691936595,
-        "y": 0.2691936595
+        "x": 0.0,
+        "y": -1.066897639,
+        "y2": -0.3621670455
       }
     ],
     "data-1": [
       {
-        "label": "Trial 1",
-        "n_total": 262.0,
-        "x": 0.07913669065,
-        "y": 0.0325203252
+        "x": -11.95832796,
+        "y": -11.95832796
       },
       {
-        "label": "Trial 2",
-        "n_total": 609.0,
-        "x": 0.09570957096,
-        "y": 0.01960784314
+        "x": 0.0,
+        "y": 0.0
+      }
+    ],
+    "data-2": [
+      {
+        "x": -11.95832796,
+        "y": -12.6728603
       },
       {
-        "label": "Trial 3",
-        "n_total": 451.0,
-        "x": 0.05,
-        "y": 0.01298701299
-      },
+        "x": 0.0,
+        "y": -0.7145323422
+      }
+    ],
+    "data-3": [
       {
-        "label": "Trial 4",
-        "n_total": 26465.0,
-        "x": 0.01927411207,
-        "y": 0.004559494043
-      },
-      {
-        "label": "Trial 5",
-        "n_total": 10877.0,
-        "x": 0.008092286501,
-        "y": 0.006510159795
+        "label": "Trial 8",
+        "size": 600.25,
+        "x": -5.176919338,
+        "y": -5.164967004
       },
       {
         "label": "Trial 6",
-        "n_total": 2992.0,
-        "x": 0.2563749139,
-        "y": 0.116807268
-      },
-      {
-        "label": "Trial 7",
-        "n_total": 3174.0,
-        "x": 0.01589825119,
-        "y": 0.003143418468
-      },
-      {
-        "label": "Trial 8",
-        "n_total": 176782.0,
-        "x": 0.005645371135,
-        "y": 0.005713251349
-      },
-      {
-        "label": "Trial 9",
-        "n_total": 14776.0,
-        "x": 0.006183866978,
-        "y": 0.003867182291
-      },
-      {
-        "label": "Trial 10",
-        "n_total": 3381.0,
-        "x": 0.03903903904,
-        "y": 0.009906759907
+        "size": 358.1481617,
+        "x": -1.361114399,
+        "y": -2.147229984
       },
       {
         "label": "Trial 11",
-        "n_total": 77972.0,
-        "x": 0.00515765601,
-        "y": 0.003673421021
+        "size": 210.2948081,
+        "x": -5.267273064,
+        "y": -5.606631893
       },
       {
-        "label": "Trial 12",
-        "n_total": 4839.0,
-        "x": 0.001281503631,
-        "y": 0.002001601281
+        "label": "Trial 4",
+        "size": 137.9136308,
+        "x": -3.948992427,
+        "y": -5.390543617
+      },
+      {
+        "label": "Trial 5",
+        "size": 62.56655293,
+        "x": -4.816843955,
+        "y": -5.034391277
+      },
+      {
+        "label": "Trial 9",
+        "size": 57.8643353,
+        "x": -5.085811479,
+        "y": -5.555229127
       },
       {
         "label": "Trial 13",
-        "n_total": 34767.0,
-        "x": 0.001624285874,
-        "y": 0.001596405132
+        "size": 48.03936394,
+        "x": -6.422687022,
+        "y": -6.44000097
+      },
+      {
+        "label": "Trial 10",
+        "size": 47.20592018,
+        "x": -3.243193133,
+        "y": -4.614537936
+      },
+      {
+        "label": "Trial 2",
+        "size": 23.01109169,
+        "x": -2.346436976,
+        "y": -3.931825633
+      },
+      {
+        "label": "Trial 7",
+        "size": 20.98370679,
+        "x": -4.141546164,
+        "y": -5.762444387
+      },
+      {
+        "label": "Trial 1",
+        "size": 16.42535373,
+        "x": -2.53657866,
+        "y": -3.425889994
+      },
+      {
+        "label": "Trial 3",
+        "size": 14.15395293,
+        "x": -2.995732274,
+        "y": -4.343805422
+      },
+      {
+        "label": "Trial 12",
+        "size": 12.25,
+        "x": -6.659721179,
+        "y": -6.213807778
       }
     ]
   },
@@ -111,41 +135,43 @@
       "encoding": {
         "x": {
           "axis": {
-            "labelFontSize": 10,
-            "title": "Event Rate (Group 2)",
-            "titleFontSize": 11
+            "title": "Log Risk (Group 2)"
           },
           "field": "x",
           "scale": {
             "domain": [
-              0.0,
-              0.2691936595
+              -6.87166545,
+              -1.149170127
             ],
-            "zero": true
+            "nice": false,
+            "zero": false
           },
           "type": "quantitative"
         },
         "y": {
           "axis": {
-            "labelFontSize": 10,
-            "title": "Event Rate (Group 1)",
-            "titleFontSize": 11
+            "title": "Log Risk (Group 1)"
           },
           "field": "y",
           "scale": {
             "domain": [
-              0.0,
-              0.2691936595
+              -6.87166545,
+              -1.149170127
             ],
-            "zero": true
+            "nice": false,
+            "zero": false
           },
           "type": "quantitative"
+        },
+        "y2": {
+          "field": "y2"
         }
       },
       "mark": {
-        "color": "#ccc",
-        "strokeWidth": 1.5,
-        "type": "line"
+        "clip": true,
+        "color": "#e07020",
+        "opacity": 0.18,
+        "type": "area"
       }
     },
     {
@@ -153,15 +179,105 @@
         "name": "data-1"
       },
       "encoding": {
-        "size": {
-          "field": "n_total",
-          "legend": null,
-          "scale": {
-            "range": [
-              30,
-              300
-            ]
+        "x": {
+          "axis": {
+            "title": "Log Risk (Group 2)"
           },
+          "field": "x",
+          "scale": {
+            "domain": [
+              -6.87166545,
+              -1.149170127
+            ],
+            "nice": false,
+            "zero": false
+          },
+          "type": "quantitative"
+        },
+        "y": {
+          "axis": {
+            "title": "Log Risk (Group 1)"
+          },
+          "field": "y",
+          "scale": {
+            "domain": [
+              -6.87166545,
+              -1.149170127
+            ],
+            "nice": false,
+            "zero": false
+          },
+          "type": "quantitative"
+        }
+      },
+      "mark": {
+        "clip": true,
+        "color": "#333",
+        "strokeWidth": 1,
+        "type": "line"
+      }
+    },
+    {
+      "data": {
+        "name": "data-2"
+      },
+      "encoding": {
+        "x": {
+          "axis": {
+            "title": "Log Risk (Group 2)"
+          },
+          "field": "x",
+          "scale": {
+            "domain": [
+              -6.87166545,
+              -1.149170127
+            ],
+            "nice": false,
+            "zero": false
+          },
+          "type": "quantitative"
+        },
+        "y": {
+          "axis": {
+            "title": "Log Risk (Group 1)"
+          },
+          "field": "y",
+          "scale": {
+            "domain": [
+              -6.87166545,
+              -1.149170127
+            ],
+            "nice": false,
+            "zero": false
+          },
+          "type": "quantitative"
+        }
+      },
+      "mark": {
+        "clip": true,
+        "color": "#e07020",
+        "strokeDash": [
+          4,
+          3
+        ],
+        "strokeWidth": 1.5,
+        "type": "line"
+      }
+    },
+    {
+      "data": {
+        "name": "data-3"
+      },
+      "encoding": {
+        "order": {
+          "field": "size",
+          "sort": "descending",
+          "type": "quantitative"
+        },
+        "size": {
+          "field": "size",
+          "legend": null,
+          "scale": null,
           "type": "quantitative"
         },
         "tooltip": [
@@ -173,91 +289,53 @@
           {
             "field": "x",
             "format": ".4f",
-            "title": "Rate Group 2",
+            "title": "Log Risk (Group 2)",
             "type": "quantitative"
           },
           {
             "field": "y",
             "format": ".4f",
-            "title": "Rate Group 1",
-            "type": "quantitative"
-          },
-          {
-            "field": "n_total",
-            "format": ".0f",
-            "title": "Total n",
+            "title": "Log Risk (Group 1)",
             "type": "quantitative"
           }
         ],
         "x": {
+          "axis": {
+            "title": "Log Risk (Group 2)"
+          },
           "field": "x",
           "scale": {
             "domain": [
-              0.0,
-              0.2691936595
+              -6.87166545,
+              -1.149170127
             ],
-            "zero": true
+            "nice": false,
+            "zero": false
           },
           "type": "quantitative"
         },
         "y": {
+          "axis": {
+            "title": "Log Risk (Group 1)"
+          },
           "field": "y",
           "scale": {
             "domain": [
-              0.0,
-              0.2691936595
+              -6.87166545,
+              -1.149170127
             ],
-            "zero": true
+            "nice": false,
+            "zero": false
           },
           "type": "quantitative"
         }
       },
       "mark": {
         "color": "#1f77b4",
-        "filled": true,
         "opacity": 0.75,
-        "type": "point"
-      }
-    },
-    {
-      "data": {
-        "name": "data-1"
-      },
-      "encoding": {
-        "text": {
-          "field": "label",
-          "type": "nominal"
-        },
-        "x": {
-          "field": "x",
-          "scale": {
-            "domain": [
-              0.0,
-              0.2691936595
-            ],
-            "zero": true
-          },
-          "type": "quantitative"
-        },
-        "y": {
-          "field": "y",
-          "scale": {
-            "domain": [
-              0.0,
-              0.2691936595
-            ],
-            "zero": true
-          },
-          "type": "quantitative"
-        }
-      },
-      "mark": {
-        "align": "left",
-        "color": "#444",
-        "dx": 6,
-        "dy": -4,
-        "fontSize": 10,
-        "type": "text"
+        "stroke": "white",
+        "strokeWidth": 0.5,
+        "type": "circle"
       }
     }
   ],
@@ -265,7 +343,7 @@
     "anchor": "start",
     "color": "#666",
     "fontSize": 10,
-    "text": "L'Abbé plot (RR);  k=13;  point area ∝ total n;  diagonal = null (no group difference)"
+    "text": "L'Abbé plot (RR);  k=13;  solid = no effect, dashed = pooled effect;  point size ∝ precision"
   },
   "width": 400
 }
