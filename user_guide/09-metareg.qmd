@@ -111,7 +111,8 @@ is in percent, as in `MetaResult`.
 ## Categorical moderators
 
 Pass a string-valued array as a moderator; GlassDelta dummy-codes it
-automatically, dropping the first category as the reference.
+automatically, as R's `factor()` and metafor do: the levels are sorted, and the
+first one is the reference.
 
 ```{python}
 mr_cat = gd.metareg(m, {"alloc": bcg["alloc"]})
@@ -119,7 +120,27 @@ mr_cat
 ```
 
 The predictor names show which category each dummy represents, e.g.,
-`alloc[random]`. The reference category (here `"alternate"`) is implicit.
+`alloc[random]`. The reference category (here `"alternate"`, which sorts first)
+is implicit.
+
+To choose the reference, declare the levels with a pandas `Categorical` or a
+polars `Enum`. Their order is kept, so the first declared level is the
+reference. Levels that no study has are dropped.
+
+```{python}
+alloc = pd.Categorical(bcg["alloc"], categories=["random", "alternate", "systematic"])
+gd.metareg(m, {"alloc": alloc})
+```
+
+## Moderators from a data frame
+
+The moderators can also come as a data frame, whose column names become the
+predictor names. Any frame that `effect_size()` takes will do (pandas, polars,
+PyArrow, a lazy frame, …):
+
+```{python}
+gd.metareg(m, bcg[["ablat", "alloc"]])
+```
 
 ## Multiple moderators
 
