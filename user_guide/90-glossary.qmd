@@ -75,9 +75,13 @@ same estimate (as in metafor).
 **EffectSizeResult**
 The return type of `effect_size()`. Holds per-study effect-size estimates `yi`, sampling variances
 `vi`, the measure code, optional study labels, the study sample sizes `ni` (as metafor's
-`escalc()` records them), and derived properties `sei` and `k`. `effect_size()` raises a
+`escalc()` records them), and derived properties `sei` and `k`. Effects computed from study data
+also keep those data as `inputs` (the counts, means, … before any continuity correction) and the
+continuity correction `cc`, which `meta_mh()` and `labbe_plot()` use. `effect_size()` raises a
 `ValueError` for impossible inputs, as `escalc()` does, and sets undefined or infinite values to
-`nan` (see **Missing data**).
+`nan` (see **Missing data**). It also takes precomputed effects, `effect_size(df, yi=..., vi=...)`
+(or `sei=`), as metafor's `escalc(yi=, vi=)` does. Their measure is `"GEN"` (generic) unless one
+is named, and they have no `inputs`.
 
 **Fixed effects**
 A pooling model that assumes a single shared true effect. τ² = 0 and weights are $1/v_i$.
@@ -152,6 +156,13 @@ or numerically by comparing LOO estimates to the full-data estimate.
 The pooling principle: each study is weighted by the reciprocal of its total variance. Under fixed
 effects the weight is $1/v_i$ and under random effects it is $1/(v_i + \tau^2)$.
 
+**L'Abbé plot**
+A plot of the two arms of each study of 2×2 tables or incidence rates against each other: the
+outcome in group 2 on the x-axis and in group 1 on the y-axis, on the scale of the measure (the
+log odds, log risk, risk or log rate). The diagonal is no effect and a parallel line is the pooled
+effect, so the scatter around that line shows heterogeneity. Drawn by `labbe_plot()` (or
+`.labbe()`) from a `meta()` or `meta_mh()` model, following metafor's `labbe()`.
+
 **Maximum likelihood (ML)**
 A τ² estimator that maximizes the full log-likelihood (without the REML correction for fixed
 effects). Biased downward relative to REML. Useful for likelihood ratio tests comparing models with
@@ -160,10 +171,11 @@ different fixed parts.
 **Mantel-Haenszel (MH) method**
 A fixed-effects pooling of 2×2 tables that works from the raw cell counts rather than from
 per-study estimates, so it needs no continuity correction and suits sparse data. Implemented by
-`meta_mh()`, following metafor's `rma.mh()`. Its `MetaMHResult` holds the estimate on the
+`meta_mh()`, following metafor's `rma.mh()`, from a data frame of counts or from the
+`EffectSizeResult` of a 2×2 measure. Its `MetaMHResult` holds the estimate on the
 analysis scale (the log OR or log RR, or the RD), like `MetaResult`, and also Cochran's Q around
 the MH estimate and, for the odds ratio, the Cochran-Mantel-Haenszel test and Tarone's test for
-heterogeneity.
+heterogeneity. Its `es` holds the per-study effects behind Q.
 
 **Missing data**
 A study whose `yi` or `vi` is `nan`, from a missing input or from an effect size that is undefined
@@ -200,15 +212,13 @@ k−1. Solved by root-finding (`brentq`). Generally comparable to REML.
 
 **Plot functions and methods**
 Every plot is a function exported from `glassdelta` whose name ends in `_plot` (`forest_plot()`,
-`loo_plot()`, `influence_plot()`, …). Each takes a result as its first argument, except
-`labbe_plot()`, which takes the 2×2 counts. A method that draws a plot is a thin wrapper around one
+`loo_plot()`, `influence_plot()`, …), and each takes a result as its first argument. A method
+that draws a plot is a thin wrapper around one
 of these functions, with the same keyword arguments and defaults: `m.forest()` is `forest_plot(m)`
 and `inf.plot()` is `influence_plot(inf)`. On `LooResult`, `CumulativeResult` and
 `SubgroupResult`, `.forest()` always draws the forest-plot layout (labels, intervals, and
 statistics columns) and `.plot()` draws the result's compact summary chart, the split metafor makes
-between `forest()` and `plot()` on its `cumul()` results. `MetaResult.labbe()` is the one method
-that is not a plain wrapper: it takes the counts, which a `MetaResult` does not keep, and supplies
-the model's measure.
+between `forest()` and `plot()` on its `cumul()` results.
 
 **Publication bias**
 The tendency for studies with statistically significant or positive results to be more likely to be
@@ -264,14 +274,15 @@ its own. Implemented by `cumulative()`, following metafor's `cumul()`, and visua
 Joint pooling of p correlated outcomes per study: $y_i \sim \text{MVN}(\mu, S_i + T)$, with
 known within-study covariance matrices $S_i$ and an unstructured between-study covariance
 matrix T estimated by REML or ML. Implemented by `mvmeta()`, following metafor's
-`rma.mv(struct = "UN")`. T can be singular: a between-study variance of 0 or a correlation of
-±1.
+`rma.mv(struct = "UN")`, from arrays of effects and covariance matrices or from the columns of a
+data frame (`yi`, `vi`, and `rho` or `cov`). T can be singular: a between-study variance of 0 or a
+correlation of ±1.
 
 **MvmetaResult**
 The return type of `mvmeta()`. Holds the pooled `estimates` with their `se`, `zval`, `pval` and
 CIs, the between-study covariance matrix `T` with its variances `tau2` and correlations `rho`,
-the covariance of the estimates `cov_mu`, the heterogeneity test `q`, the omnibus test `qm`, and
-the log-likelihood `loglik`.
+the covariance of the estimates `cov_mu`, the heterogeneity test `q`, the omnibus test `qm`, the
+log-likelihood `loglik`, the outcome names `outcomes` and the study `labels`.
 
 **MetaRegResult**
 The return type of `metareg()`. Holds regression coefficients, standard errors, test statistics
