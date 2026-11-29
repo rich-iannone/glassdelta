@@ -924,6 +924,50 @@ def test_meta_mh(case: str) -> None:
         assert np.isnan(res.cmh) and np.isnan(res.tarone)
 
 
+# ── L'Abbé plot ───────────────────────────────────────────────────────────────
+
+LABBE = _load("labbe")
+_LABBE_RATES = {"hart": ES["IRR|hart"], "rate_zeros": ES["IRR|zeros"]}
+
+
+def _labbe_model(dname: str, measure: str, model: str) -> Any:
+    if measure == "IRR":
+        cols = {"x1i": "x1i", "t1i": "t1i", "x2i": "x2i", "t2i": "t2i"}
+        tab = _LABBE_RATES[dname]
+    else:
+        cols = _TWO_BY_TWO
+        tab = MH_DATA[dname]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        if model.startswith("MH"):
+            return gd.meta_mh(tab, measure=measure, cc=None if model == "MH0" else 0.5, **cols)
+        es = gd.effect_size(tab, measure=measure, **cols)
+        return gd.meta(es, method="FE" if model == "EE" else model)
+
+
+@pytest.mark.parametrize("case", _cases("labbe", LABBE))
+def test_labbe(case: str) -> None:
+    from glassdelta._render_gt import _labbe_data
+
+    _, dname, measure, model = case.split("|")
+    m = _labbe_model(dname, measure, model)
+    if "error" in LABBE[case]:
+        with pytest.raises(ValueError, match="finite pooled estimate"):
+            _labbe_data(m)
+        return
+    _check(case, "est", m.estimate, TOL_ITER, LABBE)
+    data = _labbe_data(m)
+    n = int(float(LABBE[case]["n"]))
+    assert len(data["x"]) == n
+    for i in range(n):
+        _check(case, f"x_{i + 1}", data["x"][i], TOL_EXACT, LABBE)
+        _check(case, f"y_{i + 1}", data["y"][i], TOL_EXACT, LABBE)
+        _check(case, f"cex_{i + 1}", data["cex"][i], TOL_ITER, LABBE)
+        assert data["ids"][i] + 1 == int(float(LABBE[case][f"id_{i + 1}"]))
+    _check(case, "xlo", data["x_vals"][0], TOL_ITER, LABBE)
+    _check(case, "xhi", data["x_vals"][1], TOL_ITER, LABBE)
+
+
 # ── Three-level model ─────────────────────────────────────────────────────────
 
 
