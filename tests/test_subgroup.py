@@ -89,12 +89,12 @@ class TestSubgroup:
 
     def test_q_between_pvalue_in_range(self) -> None:
         sg = _sg()
-        assert 0.0 <= sg.q_between_pvalue <= 1.0
+        assert 0.0 <= sg.q_between_pval <= 1.0
 
     def test_q_between_pvalue_matches_chi2(self) -> None:
         sg = _sg()
         expected = float(chi2.sf(sg.q_between, df=sg.q_between_df))
-        assert sg.q_between_pvalue == pytest.approx(expected, rel=1e-10)
+        assert sg.q_between_pval == pytest.approx(expected, rel=1e-10)
 
     def test_q_between_fe_is_q_decomposition(self) -> None:
         # With fixed effects, Q_between = Q_total − Σ Q_within.
@@ -128,7 +128,7 @@ class TestSubgroup:
         es = EffectSizeResult(yi=yi, vi=VI.copy(), measure="SMD")
         sg = subgroup(meta(es, method="FE", hartung_knapp=True), GROUPS)
         assert sg.results["A"].se == 0.0
-        assert np.isnan(sg.q_between) and np.isnan(sg.q_between_pvalue)
+        assert np.isnan(sg.q_between) and np.isnan(sg.q_between_pval)
 
     def test_homogeneous_groups_low_q_between(self) -> None:
         # Identical effects per group → Q_between near 0
