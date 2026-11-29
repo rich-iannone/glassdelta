@@ -114,7 +114,7 @@ class TestMeta3:
         mu = np.sum(w * _YI) / np.sum(w)
         assert r.q == pytest.approx(np.sum(w * (_YI - mu) ** 2))
         assert r.q_df == 11
-        assert r.q_pvalue == pytest.approx(stats.chi2.sf(r.q, 11))
+        assert r.q_pval == pytest.approx(stats.chi2.sf(r.q, 11))
 
     def test_i2_uses_p_matrix(self) -> None:
         # Viechtbauer's multilevel I²: σ²/(Σσ² + (k − 1)/tr(P)), P = W − W1(1'W1)⁻¹1'W.
