@@ -9,7 +9,8 @@ table of a pooled meta-analysis result. It displays the pooled estimate section 
 heterogeneity section in a clean two-group layout.
 
 When `great_tables` is installed the table is rendered as a styled `GT` object. Otherwise a plain
-`pandas.DataFrame` is returned with a `Section` column that groups the rows.
+data frame is returned (pandas, or polars or PyArrow when pandas isn't installed), with a
+`Section` column that groups the rows.
 
 ## Basic usage
 
