@@ -109,6 +109,9 @@ reg
 `reg.df` holds the Satterthwaite df of each coefficient. They are well below the 28 (studies
 minus coefficients) of the uncorrected test.
 
+`X` can also be a data frame (pandas, polars, PyArrow, …), whose column names then name the
+coefficients unless `predictor_names` is given.
+
 ## Hierarchical weights
 
 When the effect sizes in a study come from independent samples, use `model="HIER"`:
