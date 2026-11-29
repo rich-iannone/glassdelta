@@ -88,7 +88,12 @@ def _plots() -> dict[str, Callable[[], Any]]:
         "influence": lambda: R.influence_plot(gd.influence(m)),
         "influence__cook_d": lambda: R.influence_plot(gd.influence(m), stat="cook_d"),
         "radial": lambda: R.radial_plot(m),
-        "labbe": lambda: R.labbe_plot(BCG, **TABLE, labels="trial", measure="RR"),
+        "labbe": lambda: R.labbe_plot(m, ci=True),
+        "labbe__mh_or_back": lambda: R.labbe_plot(
+            gd.meta_mh(gd.effect_size(BCG, measure="OR", **TABLE, labels="trial")),
+            back_transform=True,
+            pi=True,
+        ),
         "doi": lambda: R.doi_plot(gd.doi(m)),
         "gosh": lambda: R.gosh_plot(gd.gosh(gd.meta(six))),
     }
