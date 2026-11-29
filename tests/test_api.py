@@ -49,6 +49,8 @@ _PLOT_METHODS: list[tuple[str, str, str, Callable[[], Any]]] = [
     ("MetaResult", "forest", "forest_plot", _meta),
     ("MetaResult", "funnel", "funnel_plot", _meta),
     ("MetaResult", "radial", "radial_plot", _meta),
+    ("MetaResult", "labbe", "labbe_plot", _meta),
+    ("MetaMHResult", "labbe", "labbe_plot", lambda: gd.meta_mh(_es())),
     ("LooResult", "plot", "loo_plot", lambda: gd.loo(_meta())),
     ("LooResult", "forest", "loo_forest_plot", lambda: gd.loo(_meta())),
     ("SubgroupResult", "plot", "subgroup_plot", lambda: gd.subgroup(_meta(), _GROUPS)),
@@ -67,10 +69,9 @@ _PLOT_METHODS: list[tuple[str, str, str, Callable[[], Any]]] = [
 ]
 _IDS = [f"{cls}.{method}" for cls, method, _, _ in _PLOT_METHODS]
 
-# Methods named like a plot that aren't thin wrappers. `MetaResult.labbe()` takes the raw 2×2
-# counts, which a `MetaResult` doesn't keep, and supplies its measure.
-_NOT_WRAPPERS = {("MetaResult", "labbe")}
-_PLOT_METHOD_NAMES = {"plot", "forest", "funnel", "radial", "bubble", "residual_plot", "qq_plot"}
+_PLOT_METHOD_NAMES = {
+    "plot", "forest", "funnel", "radial", "labbe", "bubble", "residual_plot", "qq_plot"
+}  # fmt: skip
 
 
 def _keywords(func: Callable[..., Any], skip: int) -> dict[str, Any]:
@@ -107,10 +108,10 @@ def test_every_plot_method_is_listed() -> None:
         (cls_name, name)
         for cls_name, cls in inspect.getmembers(_models, inspect.isclass)
         if cls.__module__ == _models.__name__
-        for name in _PLOT_METHOD_NAMES | {"labbe"}
+        for name in _PLOT_METHOD_NAMES
         if name in cls.__dict__
     }
-    assert found == {(cls, method) for cls, method, _, _ in _PLOT_METHODS} | _NOT_WRAPPERS
+    assert found == {(cls, method) for cls, method, _, _ in _PLOT_METHODS}
 
 
 @pytest.mark.parametrize(("cls", "method", "function", "build"), _PLOT_METHODS, ids=_IDS)
