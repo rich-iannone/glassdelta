@@ -49,6 +49,14 @@ Confidence level for the pooled estimate's interval. Default is 0.95 (95% CI). C
 Addition of 0.5 to zero cells in a 2×2 table to keep the log odds or log risk ratio defined.
 Applied row-wise. Only rows with at least one zero cell are corrected.
 
+**Data frames**
+GlassDelta reads data frames through Narwhals, so the functions that take one (`effect_size()`,
+`meta_mh()`, `mvmeta()`, the moderators of `metareg()` and the `X` of `rve()`) accept pandas,
+polars, PyArrow or any other Narwhals-compatible frame, with the same results. A lazy frame (a
+polars `LazyFrame`, a DuckDB relation, …) is collected first. Per-study arguments such as groups,
+clusters and moderators may be lists, NumPy arrays or series of any of these libraries. No
+data-frame library is required: the plots and tables work without pandas.
+
 **DerSimonian-Laird (DL)**
 A moment estimator of τ²: $\max(0,\,(Q - (k-1)) / c)$, where $c = \sum w_i - \sum w_i^2 / \sum w_i$.
 Fast and closed-form but can be biased downward when k is small.
@@ -292,8 +300,11 @@ from.
 
 **Meta-regression**
 A weighted least-squares regression of effect sizes on study-level moderators. Numeric moderators
-are used as-is; categorical moderators are dummy-coded. The residual τ² is estimated with the
-pooled result's method. Implemented by `metareg()` and visualized by `MetaRegResult.plot()`.
+are used as-is; string and categorical moderators are dummy-coded as R's `factor()` codes them,
+with sorted levels (or the declared levels of a pandas `Categorical` or polars `Enum`) and the
+first level as the reference. The moderators are a dict of arrays or a data frame. The residual
+τ² is estimated with the pooled result's method. Implemented by `metareg()` and visualized by
+`MetaRegResult.plot()`.
 
 **Mixed model**
 A meta-regression model that includes both fixed-effect moderators and a random-effects residual τ².
