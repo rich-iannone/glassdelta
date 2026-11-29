@@ -12,7 +12,8 @@ gd.enable_tbl_preview(n_head=8, n_tail=3)
 ```
 
 The `effect_size()` function is GlassDelta's entry point. It converts raw study-level summary
-statistics into a standardized effect estimate `yi` and a sampling variance `vi` for each study. The
+statistics into a standardized effect estimate `yi` and a sampling variance `vi` for each study, or
+takes effects that were computed elsewhere (see [Precomputed effects](#precomputed-effects)). The
 resulting `EffectSizeResult` can then be passed to `meta()` for pooling.
 
 ```{python}
@@ -233,6 +234,44 @@ es_irr = gd.effect_size(
 )
 es_irr
 ```
+
+## Precomputed effects
+
+Effects that were computed elsewhere, such as log hazard ratios read off published Cox models or
+estimates from another program, go in as they are. Pass the column of effects as `yi`, and either
+their sampling variances as `vi` or their standard errors as `sei`, as with metafor's
+`escalc(yi=, vi=)`:
+
+```{python}
+hr = pd.DataFrame({
+    "trial":  ["ALPHA", "BRAVO", "CHARLIE", "DELTA", "ECHO"],
+    "loghr":  [-0.22, -0.35, -0.05, -0.41, -0.18],
+    "se":     [0.11, 0.18, 0.09, 0.21, 0.14],
+    "n":      [820, 410, 1150, 300, 640],
+})
+es_hr = gd.effect_size(hr, yi="loghr", sei="se", ni="n", labels="trial")
+es_hr
+```
+
+The optional `ni` holds the sample sizes, for the functions that use them (such as
+`egger_test(predictor="ni")`). Without a `measure` the effects are generic (`"GEN"`), and results
+are shown on the scale they were given, here the log hazard ratio:
+
+```{python}
+import numpy as np
+
+m_hr = gd.meta(es_hr)
+float(np.exp(m_hr.estimate))  # the pooled hazard ratio
+```
+
+Naming a measure, as in `effect_size(df, yi="logor", vi="v", measure="OR")` for log odds ratios,
+only records what the effects are, so that the summaries and plots can back-transform them.
+Nothing is recomputed.
+
+An infinite effect or variance and a negative variance or standard error are set to `nan` with a
+warning, so that `meta()` leaves those studies out, as metafor does. Precomputed effects carry no
+study counts, so the analyses that need the 2×2 tables (`meta_mh()` and `labbe_plot()`) need
+effects computed from the counts.
 
 ## Missing and invalid data
 
