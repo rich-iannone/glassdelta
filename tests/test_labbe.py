@@ -1,14 +1,21 @@
-"""Tests for labbe_plot() (glassdelta._render_gt)."""
+"""Tests for labbe_plot() (glassdelta._render_gt).
+
+The plotted values are checked against metafor's `labbe()` in tests/test_rparity.py.
+"""
 
 from __future__ import annotations
+
+from typing import Any
 
 import numpy as np
 import pandas as pd
 import pytest
 
+import glassdelta as gd
 from glassdelta._effect_sizes import EffectSizeResult
-from glassdelta._models import meta
-from glassdelta._render_gt import labbe_plot
+from glassdelta._render_gt import _labbe_data, labbe_plot
+
+alt = pytest.importorskip("altair")
 
 # ── Shared fixtures ───────────────────────────────────────────────────────────
 
@@ -21,6 +28,19 @@ _DATA = pd.DataFrame(
         "author": ["A", "B", "C", "D", "E"],
     }
 )
+_COUNTS = {"ai": "ai", "bi": "bi", "ci": "ci", "di": "di"}
+_RATES = pd.DataFrame(
+    {"x1i": [3.0, 8.0, 12.0], "t1i": [100.0, 250.0, 300.0], "x2i": [6.0, 9.0, 20.0],
+     "t2i": [110.0, 240.0, 310.0]}
+)  # fmt: skip
+
+
+def _es(measure: str = "RR", **kwargs: Any) -> EffectSizeResult:
+    return gd.effect_size(_DATA, measure=measure, **_COUNTS, **kwargs)
+
+
+def _marks(chart: Any) -> list[str]:
+    return [layer["mark"]["type"] for layer in chart.to_dict()["layer"]]
 
 
 # ── labbe_plot() ──────────────────────────────────────────────────────────────
@@ -28,95 +48,151 @@ _DATA = pd.DataFrame(
 
 class TestLabbePlot:
     def test_returns_layer_chart(self) -> None:
-        alt = pytest.importorskip("altair")
-        chart = labbe_plot(_DATA, ai="ai", bi="bi", ci="ci", di="di")
+        chart = labbe_plot(gd.meta(_es()))
         assert isinstance(chart, alt.LayerChart)
+        assert _marks(chart) == ["line", "line", "circle"]
 
-    def test_labbe_method_on_meta_result(self) -> None:
-        pytest.importorskip("altair")
-        es = EffectSizeResult(
-            yi=np.array([0.1, 0.2, 0.3, 0.4, 0.5]),
-            vi=np.array([0.01, 0.02, 0.015, 0.025, 0.012]),
-            measure="OR",
+    def test_top_level(self) -> None:
+        assert gd.labbe_plot is labbe_plot
+
+    def test_title_has_measure_and_k(self) -> None:
+        spec = str(labbe_plot(gd.meta(_es("OR"))).to_dict())
+        assert "L'Abbé plot (OR)" in spec
+        assert "k=5" in spec
+
+    def test_width_height(self) -> None:
+        spec = labbe_plot(gd.meta(_es()), width=500, height=300).to_dict()
+        assert (spec["width"], spec["height"]) == (500, 300)
+
+    def test_study_labels_in_tooltips(self) -> None:
+        spec = str(labbe_plot(gd.meta(_es(labels="author"))).to_dict())
+        for label in ["A", "B", "C", "D", "E"]:
+            assert f"'{label}'" in spec
+
+    def test_default_labels(self) -> None:
+        assert "Study 1" in str(labbe_plot(gd.meta(_es())).to_dict())
+
+    @pytest.mark.parametrize(
+        ("measure", "raw", "back"),
+        [("OR", "Log Odds", "Probability"), ("RR", "Log Risk", "Risk"), ("RD", "Risk", "Risk")],
+    )
+    def test_axis_titles(self, measure: str, raw: str, back: str) -> None:
+        m = gd.meta(_es(measure))
+        spec = str(labbe_plot(m).to_dict())
+        assert f"{raw} (Group 1)" in spec and f"{raw} (Group 2)" in spec
+        spec = str(labbe_plot(m, back_transform=True).to_dict())
+        assert f"{back} (Group 1)" in spec
+
+    def test_points_sorted_largest_first(self) -> None:
+        m = gd.meta(_es(labels="author"))
+        df = labbe_plot(m).layer[-1].data
+        assert list(df["size"]) == sorted(df["size"], reverse=True)
+        data = _labbe_data(m)
+        assert df["label"].iloc[0] == "ABCDE"[int(data["ids"][np.argmax(data["cex"])])]
+
+    def test_back_transform_values(self) -> None:
+        m = gd.meta(_es("OR"))
+        data = _labbe_data(m)
+        df = labbe_plot(m, back_transform=True).layer[-1].data
+        expit = 1.0 / (1.0 + np.exp(-data["x"]))
+        np.testing.assert_allclose(np.sort(df["x"]), np.sort(expit))
+        # The effect line is a curve when back-transformed.
+        assert len(labbe_plot(m, back_transform=True).layer[1].data) == 101
+        assert len(labbe_plot(m).layer[1].data) == 2
+
+    def test_rd_back_transform_is_straight(self) -> None:
+        m = gd.meta(_es("RD"))
+        chart = labbe_plot(m, back_transform=True)
+        assert len(chart.layer[1].data) == 2
+        np.testing.assert_allclose(np.sort(chart.layer[-1].data["x"]), np.sort(_labbe_data(m)["x"]))
+
+    def test_irr(self) -> None:
+        es = gd.effect_size(_RATES, measure="IRR", x1i="x1i", t1i="t1i", x2i="x2i", t2i="t2i")
+        m = gd.meta(es)
+        spec = str(labbe_plot(m).to_dict())
+        assert "Log Rate (Group 1)" in spec
+        df = labbe_plot(m, back_transform=True).layer[-1].data
+        np.testing.assert_allclose(
+            np.sort(df["y"]), np.sort(_RATES["x1i"] / _RATES["t1i"]), rtol=1e-12
         )
-        m = meta(es)
-        chart = m.labbe(_DATA, ai="ai", bi="bi", ci="ci", di="di")
-        assert chart is not None
 
-    def test_spec_has_layer(self) -> None:
-        pytest.importorskip("altair")
-        spec = labbe_plot(_DATA, ai="ai", bi="bi", ci="ci", di="di").to_dict()
-        assert "layer" in spec
+    def test_ci_and_pi_bands(self) -> None:
+        m = gd.meta(_es())
+        assert _marks(labbe_plot(m, ci=True)) == ["area", "line", "line", "circle"]
+        assert _marks(labbe_plot(m, ci=True, pi=True)) == ["area", "area", "line", "line", "circle"]
+        chart = labbe_plot(m, pi=True)
+        band = chart.layer[0].data
+        assert m.pred_low is not None and m.pred_high is not None
+        x = np.asarray(band["x"])
+        np.testing.assert_allclose(band["y"], m.pred_low + x)
+        np.testing.assert_allclose(band["y2"], m.pred_high + x)
 
-    def test_footer_has_k(self) -> None:
-        pytest.importorskip("altair")
-        spec_str = str(labbe_plot(_DATA, ai="ai", bi="bi", ci="ci", di="di").to_dict())
-        assert "k=5" in spec_str
+    def test_band_back_transformed(self) -> None:
+        m = gd.meta(_es())
+        band = labbe_plot(m, ci=True, back_transform=True).layer[0].data
+        x = np.log(np.asarray(band["x"]))
+        np.testing.assert_allclose(band["y"], np.exp(m.ci_low + x))
 
-    def test_footer_has_measure_when_provided(self) -> None:
-        pytest.importorskip("altair")
-        spec_str = str(
-            labbe_plot(_DATA, ai="ai", bi="bi", ci="ci", di="di", measure="OR").to_dict()
-        )
-        assert "OR" in spec_str
+    def test_method_is_wrapper(self) -> None:
+        m = gd.meta(_es())
+        assert m.labbe(ci=True).to_dict() == labbe_plot(m, ci=True).to_dict()
 
-    def test_footer_no_measure_when_omitted(self) -> None:
-        pytest.importorskip("altair")
-        spec_str = str(labbe_plot(_DATA, ai="ai", bi="bi", ci="ci", di="di").to_dict())
-        assert "L’Abb\xe9" in spec_str or "L'Abb" in spec_str
+    def test_mantel_haenszel(self) -> None:
+        mh = gd.meta_mh(_es("OR"))
+        chart = mh.labbe(pi=True)
+        assert chart.to_dict() == labbe_plot(mh, pi=True).to_dict()
+        # No prediction interval for a Mantel-Haenszel model, so the band is the CI.
+        band = chart.layer[0].data
+        np.testing.assert_allclose(band["y"], mh.ci_low + np.asarray(band["x"]))
 
-    def test_study_labels_appear(self) -> None:
-        pytest.importorskip("altair")
-        spec_str = str(
-            labbe_plot(_DATA, ai="ai", bi="bi", ci="ci", di="di", labels="author").to_dict()
-        )
-        for lbl in ["A", "B", "C", "D", "E"]:
-            assert lbl in spec_str
+    def test_omitted_studies(self) -> None:
+        data = _DATA.copy()
+        data.loc[1, "ai"] = np.nan
+        with pytest.warns(UserWarning, match="omitted"):
+            m = gd.meta(gd.effect_size(data, measure="RR", labels="author", **_COUNTS))
+        assert m.es.inputs is not None and len(m.es.inputs["ai"]) == 4
+        df = labbe_plot(m).layer[-1].data
+        assert sorted(df["label"]) == ["A", "C", "D", "E"]
 
-    def test_default_labels_when_none(self) -> None:
-        pytest.importorskip("altair")
-        spec_str = str(labbe_plot(_DATA, ai="ai", bi="bi", ci="ci", di="di").to_dict())
-        assert "Study 1" in spec_str
-
-    def test_null_diagonal_present(self) -> None:
-        pytest.importorskip("altair")
-        spec_str = str(labbe_plot(_DATA, ai="ai", bi="bi", ci="ci", di="di").to_dict())
-        assert "diagonal" in spec_str or "#ccc" in spec_str
-
-    def test_custom_width_height(self) -> None:
-        pytest.importorskip("altair")
-        spec = labbe_plot(
-            _DATA, ai="ai", bi="bi", ci="ci", di="di", width=500, height=500
-        ).to_dict()
-        assert spec["width"] == 500
-        assert spec["height"] == 500
-
-    def test_event_rate_axis_titles(self) -> None:
-        pytest.importorskip("altair")
-        spec_str = str(labbe_plot(_DATA, ai="ai", bi="bi", ci="ci", di="di").to_dict())
-        assert "Event Rate" in spec_str
-
-    def test_measure_passed_from_meta_result(self) -> None:
-        pytest.importorskip("altair")
-        es = EffectSizeResult(
-            yi=np.array([0.1, 0.2, 0.3, 0.4, 0.5]),
-            vi=np.array([0.01, 0.02, 0.015, 0.025, 0.012]),
-            measure="RR",
-        )
-        m = meta(es)
-        spec_str = str(m.labbe(_DATA, ai="ai", bi="bi", ci="ci", di="di").to_dict())
-        assert "RR" in spec_str
-
-    def test_accessible_from_top_level(self) -> None:
-        pytest.importorskip("altair")
-        import glassdelta as gd
-
-        chart = gd.labbe_plot(_DATA, ai="ai", bi="bi", ci="ci", di="di")
-        assert chart is not None
+    def test_equal_precision(self) -> None:
+        es = gd.effect_size(_DATA.iloc[[0, 0]], measure="RR", **_COUNTS)
+        np.testing.assert_array_equal(_labbe_data(gd.meta(es, method="FE"))["cex"], [1.0, 1.0])
 
     def test_polars_input(self) -> None:
         polars = pytest.importorskip("polars")
-        pytest.importorskip("altair")
-        df_pl = polars.from_pandas(_DATA)
-        chart = labbe_plot(df_pl, ai="ai", bi="bi", ci="ci", di="di")
-        assert chart is not None
+        es = gd.effect_size(polars.from_pandas(_DATA), measure="RR", **_COUNTS)
+        assert isinstance(labbe_plot(gd.meta(es)), alt.LayerChart)
+
+
+class TestLabbeErrors:
+    def test_not_a_model(self) -> None:
+        with pytest.raises(TypeError, match="MetaResult"):
+            labbe_plot(_DATA)  # type: ignore[arg-type]
+
+    def test_measure(self) -> None:
+        es = gd.effect_size(
+            pd.DataFrame({"xi": [3, 5, 8], "ni": [20, 30, 40]}), measure="PLO", xi="xi", ni="ni"
+        )
+        with pytest.raises(ValueError, match='"OR", "RR", "RD" or "IRR"'):
+            labbe_plot(gd.meta(es))
+
+    def test_precomputed(self) -> None:
+        es = _es("OR")
+        byo = gd.effect_size(pd.DataFrame({"y": es.yi, "v": es.vi}), yi="y", vi="v", measure="OR")
+        with pytest.raises(ValueError, match="study counts"):
+            labbe_plot(gd.meta(byo))
+
+    def test_no_finite_estimate(self) -> None:
+        tab = pd.DataFrame({"ai": [3, 1, 4], "bi": [47, 49, 46], "ci": [0, 0, 0], "di": [50] * 3})
+        mh = gd.meta_mh(tab, **_COUNTS)
+        with pytest.raises(ValueError, match="finite pooled estimate"):
+            labbe_plot(mh)
+
+    def test_nothing_to_plot(self) -> None:
+        # Every table has a zero cell, so with no continuity correction no arm has a finite log
+        # odds; the Mantel-Haenszel odds ratio is still 1.
+        tab = pd.DataFrame({"ai": [0, 5], "bi": [10, 0], "ci": [5, 10], "di": [10, 10]})
+        mh = gd.meta_mh(tab, cc=None, **_COUNTS)
+        assert mh.estimate == pytest.approx(0.0)
+        with pytest.raises(ValueError, match="no study"):
+            labbe_plot(mh)
