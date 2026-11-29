@@ -84,7 +84,7 @@ class TestEggerTest:
             egger_test(_es(), model="glm")
 
     def test_unsupported_method_raises(self) -> None:
-        with pytest.raises(ValueError, match="Unsupported method"):
+        with pytest.raises(ValueError, match="Unknown method 'HS'"):
             egger_test(_es(), method="HS")
 
     def test_pval_in_range(self) -> None:
@@ -405,11 +405,11 @@ class TestBeggTest:
 
     def test_pvalue_in_range(self) -> None:
         bg = begg_test(_es6())
-        assert 0.0 <= bg.pvalue <= 1.0
+        assert 0.0 <= bg.pval <= 1.0
 
     def test_z_is_float(self) -> None:
         bg = begg_test(_es6())
-        assert isinstance(bg.z, float)
+        assert isinstance(bg.zval, float)
 
     def test_symmetric_data_tau_near_zero(self) -> None:
         # Slight symmetric perturbation around 0.3 so there are no ties in z_std
@@ -428,7 +428,7 @@ class TestBeggTest:
         # metafor's ranktest() gives tau = ±1 and the exact p-value 1 for two studies.
         es2 = EffectSizeResult(yi=np.array([-0.3, 0.4]), vi=np.array([0.05, 0.02]), measure="SMD")
         bg = begg_test(es2)
-        assert (bg.tau, bg.pvalue, bg.k) == (pytest.approx(-1.0), pytest.approx(1.0), 2)
+        assert (bg.tau, bg.pval, bg.k) == (pytest.approx(-1.0), pytest.approx(1.0), 2)
 
     def test_exact_without_ties_and_normal_with_ties(self) -> None:
         # As R's cor.test(exact = TRUE): exact for 40 untied studies (scipy's "auto" would use
@@ -440,12 +440,12 @@ class TestBeggTest:
         bg = begg_test(EffectSizeResult(yi=yi, vi=vi, measure="SMD"))
         w = 1 / vi
         zs = (yi - np.sum(w * yi) / w.sum()) / np.sqrt(vi - 1 / w.sum())
-        assert bg.pvalue == pytest.approx(kendalltau(zs, vi, method="exact").pvalue)
+        assert bg.pval == pytest.approx(kendalltau(zs, vi, method="exact").pvalue)
         vi_tied = np.round(vi, 2)
         bg = begg_test(EffectSizeResult(yi=yi, vi=vi_tied, measure="SMD"))
         w = 1 / vi_tied
         zs = (yi - np.sum(w * yi) / w.sum()) / np.sqrt(vi_tied - 1 / w.sum())
-        assert bg.pvalue == pytest.approx(kendalltau(zs, vi_tied, method="asymptotic").pvalue)
+        assert bg.pval == pytest.approx(kendalltau(zs, vi_tied, method="asymptotic").pvalue)
 
     def test_accessible_from_top_level(self) -> None:
         import glassdelta as gd
@@ -464,7 +464,7 @@ class TestBeggTest:
     def test_repr_contains_pvalue(self) -> None:
         bg = begg_test(_es6())
         r = repr(bg)
-        assert "pvalue" in r or "p=" in r
+        assert "pval" in r or "p=" in r
 
     @pytest.mark.parametrize("method", ["FE", "DL", "REML", "ML", "PM", "EB"])
     def test_all_re_methods_es_passes_begg_test(self, method: str) -> None:
@@ -475,7 +475,7 @@ class TestBeggTest:
     def test_pvalue_always_in_0_1(self) -> None:
         for _ in range(3):
             bg = begg_test(_es6())
-            assert 0.0 <= bg.pvalue <= 1.0
+            assert 0.0 <= bg.pval <= 1.0
 
     def test_tau_same_regardless_of_re_method(self) -> None:
         es = _es6()
