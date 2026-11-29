@@ -18,7 +18,7 @@ from scipy.stats import f as f_dist
 from scipy.stats import kendalltau as _kendalltau
 from scipy.stats import t as t_dist
 
-from glassdelta._effect_sizes import EffectSizeResult
+from glassdelta._effect_sizes import EffectSizeResult, _to_frame
 from glassdelta._effect_sizes import _compute as _compute_effects
 
 __all__ = [
@@ -718,9 +718,9 @@ class MetaResult:
         Parameters
         ----------
         moderators : dict[str, array-like] or DataFrame
-            Moderator variables. Dict keys (or DataFrame column names) become
-            predictor names. Numeric arrays are included as-is; string arrays
-            are dummy-coded with the first category as reference.
+            Moderator variables, as for `metareg()`: a dict of arrays or a data
+            frame. String and categorical moderators are dummy-coded, with the
+            first level (sorted, or as declared for a categorical) as reference.
 
         Returns
         -------
@@ -2266,45 +2266,70 @@ def _build_design_matrix(
     `keep` drops the moderator values of the studies that `_omit_missing()` dropped, before the
     string moderators are dummy-coded.
     """
-    # Normalize to dict
-    mod_dict: dict[str, Any]
-    try:
-        import pandas as pd  # pyright: ignore[reportMissingImports]
-
-        if isinstance(moderators, pd.DataFrame):
-            mod_dict = {c: moderators[c].to_numpy() for c in moderators.columns}
-        else:
-            raise TypeError
-    except (ImportError, TypeError):
-        if isinstance(moderators, dict):
-            mod_dict = moderators
-        elif hasattr(moderators, "__len__"):
-            arr = np.asarray(moderators)
-            if arr.ndim == 1:
-                mod_dict = {"x": arr}
-            else:
-                raise ValueError("Pass a dict[str, array] or DataFrame for multiple moderators.")
-        else:  # pragma: no cover
-            mod_dict = {"x": np.asarray(moderators)}
-
     cols: list[NDArray[_F64]] = [np.ones(k, dtype=float)]
     names: list[str] = ["intercept"]
 
-    for name, values in mod_dict.items():
-        arr = _keep_rows(np.asarray(values), keep)
+    for name, values in _moderator_columns(moderators).items():
+        arr, levels = _moderator_values(values, keep)
         if arr.shape[0] != k:
             raise ValueError(f"Moderator {name!r} has length {arr.shape[0]}, expected {k}.")
-        if arr.dtype.kind in ("U", "S", "O"):  # string/categorical -> dummies
-            cats = list(dict.fromkeys(str(v) for v in arr))  # first-appearance order
-            for cat in cats[1:]:  # drop first as reference
-                dummy = (arr.astype(str) == cat).astype(float)
-                cols.append(dummy)
-                names.append(f"{name}[{cat}]")
-        else:
+        if levels is None:
             cols.append(arr.astype(float))
             names.append(name)
+            continue
+        for level in levels[1:]:  # the first level is the reference
+            cols.append((arr == level).astype(float))
+            names.append(f"{name}[{level}]")
 
     return np.column_stack(cols), names
+
+
+def _moderator_columns(moderators: Any) -> dict[str, Any]:
+    """The moderators by name, from a dict, a data frame (eager or lazy) or a single array."""
+    if isinstance(moderators, dict):
+        return moderators
+    frame = nw.from_native(moderators, allow_series=True, pass_through=True)
+    if isinstance(frame, nw.LazyFrame):
+        frame = frame.collect()
+    if isinstance(frame, nw.DataFrame):
+        return {name: frame[name] for name in frame.columns}
+    if isinstance(frame, nw.Series) or np.ndim(moderators) == 1:
+        return {"x": moderators}
+    raise ValueError("Pass a dict[str, array] or DataFrame for multiple moderators.")
+
+
+def _moderator_values(
+    values: Any, keep: NDArray[np.bool_] | None
+) -> tuple[NDArray[Any], list[str] | None]:
+    """The values of one moderator, as strings with their levels if it is categorical.
+
+    A string or categorical moderator has the levels that its kept studies take, in the declared
+    order of a pandas `Categorical` or a polars `Enum` and otherwise sorted, as R's `factor()`
+    orders them (values outside the declared levels, such as a missing value, come last). The
+    levels are `None` for a numeric moderator.
+    """
+    series = nw.from_native(values, series_only=True, pass_through=True)
+    declared: list[str] | None = None
+    if isinstance(series, nw.Series):
+        dtype = series.dtype
+        if isinstance(dtype, nw.Enum):
+            declared = [str(level) for level in dtype.categories]
+        elif isinstance(dtype, nw.Categorical) and series.implementation.is_pandas_like():
+            declared = [str(level) for level in series.cat.get_categories()]
+        arr = series.to_numpy()
+    elif hasattr(values, "categories") and hasattr(values, "codes"):  # a pandas Categorical
+        declared = [str(level) for level in values.categories]
+        arr = np.asarray(values)
+    else:
+        arr = np.asarray(values)
+    arr = _keep_rows(arr, keep)
+    if declared is None and arr.dtype.kind not in ("U", "S", "O"):
+        return arr, None
+    arr = arr.astype(str)
+    present = set(arr.tolist())
+    if declared is None:
+        return arr, sorted(present)
+    return arr, [v for v in declared if v in present] + sorted(present.difference(declared))
 
 
 class MetaRegResult:
@@ -2593,11 +2618,14 @@ def metareg(
         Original pooled result from `meta()`. Provides the studies, the method, conf_level and
         hartung_knapp settings, and the τ² of the intercept-only model for R².
     moderators : dict[str, array-like] or DataFrame
-        Moderator variables. Dict keys or DataFrame column names become predictor names. Numeric
-        arrays are used as-is; string/categorical arrays are dummy-coded with the first category as
-        reference. An empty dict gives the model without moderators (metafor's `mods = ~ 1`).
-        Each moderator has a value per study, or one for every study given to `meta()`, including
-        any it omitted.
+        Moderator variables: a dict of arrays or series, a data frame (pandas, polars, pyarrow or
+        any Narwhals-compatible frame, lazy frames included), or a single array named `x`. Dict
+        keys or column names become predictor names. Numeric moderators are used as-is; string
+        and categorical moderators are dummy-coded, as R's `factor()` does: the levels are those
+        of a pandas `Categorical` or polars `Enum` in their declared order, and otherwise the
+        sorted values, and the first level is the reference. An empty dict gives the model
+        without moderators (metafor's `mods = ~ 1`). Each moderator has a value per study, or one
+        for every study given to `meta()`, including any it omitted.
 
     Returns
     -------
@@ -5510,8 +5538,8 @@ def mvmeta(
     ----------
     data : array-like, shape (k, p), or DataFrame-like
         Observed effect sizes, k studies by p outcomes, with `S`. Or a data frame (pandas,
-        polars, PyArrow, or any Narwhals-compatible frame) with the columns named by `yi`, `vi`
-        and `cov` or `rho`.
+        polars, PyArrow, or any Narwhals-compatible frame, lazy frames included) with the columns
+        named by `yi`, `vi` and `cov` or `rho`.
     S : array-like, shape (k, p, p) or list of k arrays (p, p)
         Within-study covariance matrices (symmetric and positive definite), with an array of
         effects. If you only have standard errors (not correlations), pass diagonal matrices:
@@ -5586,7 +5614,7 @@ def mvmeta(
     _check_conf_level(conf_level)
     frame = None
     if yi is not None:
-        frame = nw.from_native(data, eager_only=True)
+        frame = _to_frame(data)
         if S is not None:
             raise ValueError("mvmeta() takes `S` with an array of effects, not with `yi` columns.")
         yi_mat, S = _mvmeta_frame(frame, yi, vi, cov, rho)
@@ -6618,9 +6646,10 @@ def rve(
         Effect sizes and sampling variances from `effect_size()`.
     cluster : array-like
         Cluster (study) label of each effect size, in the order of `es`.
-    X : array-like, shape (k, p), optional
-        Design matrix, including the intercept column. If `None`, a column of ones (an
-        intercept-only model, the pooled estimate).
+    X : array-like, shape (k, p), or DataFrame-like, optional
+        Design matrix, including the intercept column: an array or a data frame (pandas, polars,
+        PyArrow, or any Narwhals-compatible frame, lazy frames included). If `None`, a column of
+        ones (an intercept-only model, the pooled estimate).
     model : str
         Working model for the weights. `"CORR"` (correlated effects, the default, as in
         robumeta) gives effect i in study j the weight 1/(k_j(v̄_j + τ²)), where k_j is the
@@ -6640,7 +6669,8 @@ def rve(
     conf_level : float
         Confidence level for the coefficient CIs. Default 0.95.
     predictor_names : list of str, optional
-        Names for the coefficients. Defaults to `['intercept', 'x1', ...]`.
+        Names for the coefficients. Defaults to the column names of a data frame `X`, and
+        otherwise to `['intercept', 'x1', ...]`.
 
     Returns
     -------
@@ -6699,6 +6729,11 @@ def rve(
     if X is None:
         X_mat = np.ones((k, 1))
     else:
+        if isinstance(nw.from_native(X, pass_through=True), (nw.DataFrame, nw.LazyFrame)):
+            frame = _to_frame(X)
+            if predictor_names is None:
+                predictor_names = list(frame.columns)
+            X = frame.to_numpy()
         X_mat = np.asarray(X, dtype=float)
         if X_mat.ndim == 1:
             X_mat = X_mat.reshape(-1, 1)
@@ -7034,9 +7069,9 @@ def meta_mh(
     ----------
     data : DataFrame-like or EffectSizeResult
         Study-level data with one row per study. Accepts pandas, polars, PyArrow, or any
-        Narwhals-compatible frame. Or the effect sizes `effect_size()` computed from 2×2 tables,
-        whose counts, labels and measure are used (and then `ai`, `bi`, `ci`, `di` and `labels`
-        are not given). Studies with a missing (NaN) count are omitted with a warning, as in
+        Narwhals-compatible frame, lazy frames included. Or the effect sizes `effect_size()`
+        computed from 2×2 tables, whose counts, labels and measure are used (and then `ai`, `bi`,
+        `ci`, `di` and `labels` are not given). Studies with a missing (NaN) count are omitted with a warning, as in
         metafor.
     ai : str
         Column name for events in group 1 (e.g. treatment). Required with a data frame.
@@ -7118,9 +7153,11 @@ def meta_mh(
             )
         if measure is None:
             measure = "OR"
-        frame = nw.from_native(data, eager_only=True)
+        frame = _to_frame(data)
         a, b, c, d = (
-            np.asarray(frame[col].to_numpy(), dtype=np.float64) for col in columns.values()
+            np.asarray(frame[col].to_numpy(), dtype=np.float64)
+            for col in columns.values()
+            if col is not None
         )
         if labels is None:
             names = None
