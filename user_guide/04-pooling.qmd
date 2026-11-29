@@ -104,7 +104,7 @@ as in metafor: from τ² for random-effects models, and from Q for fixed effects
 ```{python}
 m = gd.meta(es, method="REML")
 
-print(f"Q({m.q_df}) = {m.q:.2f},  p = {m.q_pvalue:.4f}")
+print(f"Q({m.q_df}) = {m.q:.2f},  p = {m.q_pval:.4f}")
 print(f"I²  = {m.i2:.1f}%")
 print(f"H²  = {m.h2:.2f}")
 print(f"τ²  = {m.tau2:.4f}  (REML)")
