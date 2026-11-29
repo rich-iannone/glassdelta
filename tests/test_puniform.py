@@ -69,8 +69,8 @@ class TestResult:
     @pytest.mark.parametrize("method", METHODS)
     def test_p_values_in_unit_interval(self, sel_es, sel_meta, method):
         pu = puniform(sel_meta, method=method)
-        assert 0.0 <= pu.p_effect <= 1.0
-        assert 0.0 <= pu.p_bias <= 1.0
+        assert 0.0 <= pu.effect_pval <= 1.0
+        assert 0.0 <= pu.bias_pval <= 1.0
 
     def test_counts(self, sel_es, sel_meta):
         pu = puniform(sel_meta)
@@ -145,7 +145,7 @@ class TestSide:
         assert left.ci_high == pytest.approx(-right.ci_low, abs=1e-12)
         assert left.fe_estimate == pytest.approx(-right.fe_estimate, abs=1e-12)
         assert left.fe_ci_low == pytest.approx(-right.fe_ci_high, abs=1e-12)
-        for attr in ("effect_stat", "p_effect", "bias_stat", "p_bias", "fe_se"):
+        for attr in ("effect_stat", "effect_pval", "bias_stat", "bias_pval", "fe_se"):
             assert getattr(left, attr) == pytest.approx(getattr(right, attr), abs=1e-12)
 
     def test_only_selected_side_counts(self):
@@ -168,15 +168,15 @@ class TestTests:
         pu = puniform(meta(es), side="right", method=method)
         assert pu.fe_estimate == pytest.approx(0.0, abs=1e-15)
         assert pu.bias_stat == pytest.approx(pu.effect_stat, abs=1e-12)
-        assert pu.p_bias == pytest.approx(1.0 - pu.p_effect, abs=1e-12)
+        assert pu.bias_pval == pytest.approx(1.0 - pu.effect_pval, abs=1e-12)
 
     def test_ml_tests_are_likelihood_ratios(self, sel_es, sel_meta):
         pu = puniform(sel_meta, method="ML")
         assert pu.effect_stat >= 0.0 and pu.bias_stat >= 0.0
         from scipy.stats import chi2
 
-        assert pu.p_effect == pytest.approx(chi2.sf(pu.effect_stat, 1), abs=1e-15)
-        assert pu.p_bias == pytest.approx(chi2.sf(pu.bias_stat, 1), abs=1e-15)
+        assert pu.effect_pval == pytest.approx(chi2.sf(pu.effect_stat, 1), abs=1e-15)
+        assert pu.bias_pval == pytest.approx(chi2.sf(pu.bias_stat, 1), abs=1e-15)
 
     def test_ml_ci_has_lr_at_critical_value(self, sel_es, sel_meta):
         pu = puniform(sel_meta, method="ML")
@@ -217,7 +217,7 @@ class TestEdgeCases:
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             pu = puniform(meta(_es(yi, vi)), method=method)
-        assert np.isfinite([pu.estimate, pu.ci_low, pu.ci_high, pu.p_effect, pu.p_bias]).all()
+        assert np.isfinite([pu.estimate, pu.ci_low, pu.ci_high, pu.effect_pval, pu.bias_pval]).all()
         assert pu.estimate == pytest.approx(np.mean(yi), abs=0.2)
 
     def test_studies_just_past_threshold(self):
@@ -293,12 +293,12 @@ class TestValidation:
         with pytest.raises(ValueError, match="right side"):
             puniform(bcg_meta, side="right")
 
-    @pytest.mark.parametrize("side", ["both", "Right", ""])
+    @pytest.mark.parametrize("side", ["both", "up", ""])
     def test_bad_side(self, sel_es, sel_meta, side):
         with pytest.raises(ValueError, match="Unknown side"):
             puniform(sel_meta, side=side)
 
-    @pytest.mark.parametrize("method", ["KS", "AD", "p", "REML"])
+    @pytest.mark.parametrize("method", ["KS", "AD", "PL", "REML"])
     def test_bad_method(self, sel_es, sel_meta, method):
         with pytest.raises(ValueError, match="Unknown method"):
             puniform(sel_meta, method=method)
