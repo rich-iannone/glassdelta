@@ -359,3 +359,14 @@ pl_data = pl.DataFrame({
 
 gd.effect_size(pl_data, measure="COR", ri="r", ni="n")
 ```
+
+A lazy frame, such as a polars `LazyFrame` or a DuckDB relation, is collected first:
+
+```{python}
+gd.effect_size(pl_data.lazy(), measure="COR", ri="r", ni="n")
+```
+
+The other functions that read a data frame (`meta_mh()`, `mvmeta()`, the moderators of
+`metareg()` and the `X` of `rve()`) take the same frames, and per-study arguments such as
+subgroups and clusters may be series of any of these libraries. pandas itself is optional: the
+plots and `summary_table()` don't need it.
