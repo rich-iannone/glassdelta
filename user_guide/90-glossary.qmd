@@ -12,8 +12,8 @@ missing. Less sensitive to heterogeneity than Egger's test but also lower power.
 exact without ties and uses the tie-corrected normal approximation otherwise.
 
 **BeggResult**
-The return type of `begg_test()`. Holds Kendall's `tau` (tau-b), an approximate `z` statistic
-(which metafor does not report), the two-sided `pvalue`, and the study count `k`.
+The return type of `begg_test()`. Holds Kendall's `tau` (tau-b), an approximate `zval` statistic
+(which metafor does not report), the two-sided `pval`, and the study count `k`.
 
 **Baujat plot**
 A diagnostic scatter that shows each study's contribution to the heterogeneity (x-axis, its
@@ -160,8 +160,9 @@ different fixed parts.
 **Mantel-Haenszel (MH) method**
 A fixed-effects pooling of 2×2 tables that works from the raw cell counts rather than from
 per-study estimates, so it needs no continuity correction and suits sparse data. Implemented by
-`meta_mh()`, following metafor's `rma.mh()`. Its `MetaMHResult` also holds Cochran's Q around the
-MH estimate and, for the odds ratio, the Cochran-Mantel-Haenszel test and Tarone's test for
+`meta_mh()`, following metafor's `rma.mh()`. Its `MetaMHResult` holds the estimate on the
+analysis scale (the log OR or log RR, or the RD), like `MetaResult`, and also Cochran's Q around
+the MH estimate and, for the odds ratio, the Cochran-Mantel-Haenszel test and Tarone's test for
 heterogeneity.
 
 **Missing data**
@@ -180,6 +181,18 @@ flag, plus the studies it was fitted to as `es`. Also provides `zval`, `pval`, a
 `forest()`, `funnel()`, `loo()` and `trimfill()`. Because the result carries its studies, the
 functions that take it (`gd.loo(m)`, `gd.subgroup(m, groups)`, `gd.metareg(m, moderators)`, the
 plots, …) need no `EffectSizeResult`.
+
+**Naming conventions**
+The fields and arguments use the same names everywhere, following metafor where it has one. A
+result's main test has its p-value in `pval` and any other test in `<test>_pval` (`q_pval`,
+`cmh_pval`, `bias_pval`). The test statistic is `zval`, as in metafor (also under Hartung-Knapp,
+where it follows a t distribution), except in `EggerResult`, `MetaRegResult`, `RveResult` and
+`EquivResult`, which call their t or z statistic `stat` (`stat_lower` and `stat_upper` for the two
+TOST tests). Estimates, standard errors and CIs (`estimate`, `se`, `ci_low`,
+`ci_high`) are on the analysis scale. `conf_level` is the coverage of a confidence interval, while
+`alpha` is the significance level of a test (`failsafe()`, `puniform()`, `meta_power()`,
+`equiv_test()`). The Hartung-Knapp switch is `hartung_knapp`. Choice arguments such as `method`,
+`measure` or `side` ignore case, and the result holds the canonical spelling.
 
 **Paule-Mandel (PM)**
 A τ² estimator that finds the value of τ² for which the weighted Q statistic equals its expectation
