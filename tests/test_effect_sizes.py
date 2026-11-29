@@ -1212,3 +1212,130 @@ class TestEffectSizeAPIMNCVRVR:
         assert es.measure == "VR"
         assert es.k == 2
         np.testing.assert_allclose(es.yi, np.log([0.5, 0.5]))
+
+
+# ── Precomputed effects ───────────────────────────────────────────────────────
+
+_BYO = pd.DataFrame(
+    {"study": ["A", "B", "C"], "y": [0.2, -0.1, 0.4], "v": [0.04, 0.09, 0.01],
+     "se": [0.2, 0.3, 0.1], "n": [50, 30, 120]}
+)  # fmt: skip
+
+
+class TestPrecomputed:
+    def test_generic_by_default(self) -> None:
+        es = effect_size(_BYO, yi="y", vi="v")
+        assert es.measure == "GEN"
+        np.testing.assert_array_equal(es.yi, _BYO["y"])
+        np.testing.assert_array_equal(es.vi, _BYO["v"])
+        assert es.ni is None and es.labels is None
+        assert es.inputs is None and es.cc is None
+
+    def test_named_measure(self) -> None:
+        es = effect_size(_BYO, yi="y", vi="v", measure="or", labels="study")
+        assert es.measure == "OR"
+        assert es.labels == ["A", "B", "C"]
+
+    def test_standard_errors(self) -> None:
+        es = effect_size(_BYO, yi="y", sei="se", ni="n")
+        np.testing.assert_allclose(es.vi, _BYO["se"] ** 2)
+        assert es.ni is not None
+        np.testing.assert_array_equal(es.ni, [50.0, 30.0, 120.0])
+
+    def test_matches_computed(self) -> None:
+        df = pd.DataFrame({"ai": [4, 6], "bi": [119, 300], "ci": [11, 29], "di": [128, 274]})
+        es = effect_size(df, measure="OR", ai="ai", bi="bi", ci="ci", di="di")
+        byo = effect_size(pd.DataFrame({"y": es.yi, "v": es.vi}), yi="y", vi="v", measure="OR")
+        np.testing.assert_array_equal(byo.yi, es.yi)
+        np.testing.assert_array_equal(byo.vi, es.vi)
+
+    def test_polars(self) -> None:
+        pl = pytest.importorskip("polars")
+        es = effect_size(pl.from_pandas(_BYO), yi="y", vi="v", labels="study")
+        np.testing.assert_array_equal(es.yi, _BYO["y"])
+        assert es.labels == ["A", "B", "C"]
+
+    def test_infinite_is_nan(self) -> None:
+        df = _BYO.assign(y=[np.inf, -0.1, 0.4], v=[0.04, np.inf, 0.01])
+        with pytest.warns(UserWarning, match="Infinite yi or vi, set to NaN.*A, B"):
+            es = effect_size(df, yi="y", vi="v", labels="study")
+        assert np.isnan(es.yi[:2]).all() and np.isnan(es.vi[:2]).all()
+        assert es.yi[2] == 0.4
+
+    @pytest.mark.parametrize("col", ["v", "se"])
+    def test_negative_is_nan(self, col: str) -> None:
+        df = _BYO.copy()
+        df.loc[1, col] = -0.09
+        kind = "vi" if col == "v" else "sei"
+        with pytest.warns(UserWarning, match="Negative sampling variances.*Study 2"):
+            es = effect_size(df, yi="y", **{kind: col})
+        assert np.isnan(es.vi[1])
+        assert es.yi[1] == -0.1  # metafor keeps yi; meta() omits the study for its NaN vi
+
+    def test_zero_variance_warns(self) -> None:
+        with pytest.warns(UserWarning, match="Zero or negative sampling variances"):
+            effect_size(_BYO.assign(v=[0.0, 0.09, 0.01]), yi="y", vi="v")
+
+    def test_missing_values_are_nan(self) -> None:
+        es = effect_size(_BYO.assign(y=[0.2, np.nan, 0.4]), yi="y", vi="v")
+        assert np.isnan(es.yi[1])
+
+    def test_meta(self) -> None:
+        import glassdelta as gd
+
+        m = gd.meta(effect_size(_BYO, yi="y", vi="v", labels="study"), method="FE")
+        w = 1.0 / _BYO["v"]
+        assert m.estimate == pytest.approx(float((w * _BYO["y"]).sum() / w.sum()), rel=1e-12)
+
+    def test_vi_and_sei(self) -> None:
+        with pytest.raises(ValueError, match="one of `vi` and `sei` \\(not both\\)"):
+            effect_size(_BYO, yi="y", vi="v", sei="se")
+
+    def test_neither_vi_nor_sei(self) -> None:
+        with pytest.raises(ValueError, match="one of `vi` and `sei`"):
+            effect_size(_BYO, yi="y")
+
+    def test_other_column_args(self) -> None:
+        with pytest.raises(ValueError, match="got ai"):
+            effect_size(_BYO, yi="y", vi="v", ai="n")
+
+    def test_unknown_measure(self) -> None:
+        with pytest.raises(ValueError, match="Unknown measure 'XYZ'.*\"GEN\""):
+            effect_size(_BYO, yi="y", vi="v", measure="xyz")
+
+    def test_no_measure_without_yi(self) -> None:
+        with pytest.raises(ValueError, match="needs a `measure`, or `yi`"):
+            effect_size(_BYO, vi="v")
+
+    def test_gen_without_yi(self) -> None:
+        with pytest.raises(ValueError, match='measure="GEN" is for precomputed effects'):
+            effect_size(_BYO, measure="GEN", vi="v")
+
+
+class TestInputsKept:
+    def test_inputs_and_cc(self) -> None:
+        df = pd.DataFrame({"ai": [0, 6], "bi": [10, 300], "ci": [3, 29], "di": [12, 274]})
+        es = effect_size(df, measure="OR", ai="ai", bi="bi", ci="ci", di="di", cc=0.25)
+        assert es.cc == 0.25
+        assert es.inputs is not None
+        # The counts as given, before the continuity correction.
+        np.testing.assert_array_equal(es.inputs["ai"], [0.0, 6.0])
+        np.testing.assert_array_equal(es.inputs["di"], [12.0, 274.0])
+
+    def test_subset_keeps_inputs(self) -> None:
+        df = pd.DataFrame({"xi": [3, 5, 8], "ni": [20, 30, 40], "s": ["a", "b", "c"]})
+        es = effect_size(df, measure="PLO", xi="xi", ni="ni", labels="s")
+        sub = es._subset(np.array([True, False, True]))
+        assert sub.labels == ["a", "c"] and sub.measure == "PLO" and sub.cc == 0.5
+        assert sub.inputs is not None
+        np.testing.assert_array_equal(sub.inputs["xi"], [3.0, 8.0])
+        np.testing.assert_array_equal(sub.yi, es.yi[[0, 2]])
+
+    def test_inputs_length_checked(self) -> None:
+        with pytest.raises(ValueError, match="inputs"):
+            EffectSizeResult(
+                yi=_arr(0.1, 0.2), vi=_arr(0.01, 0.02), inputs={"ai": _arr(1.0, 2.0, 3.0)}
+            )
+
+    def test_default_measure(self) -> None:
+        assert EffectSizeResult(yi=_arr(0.1), vi=_arr(0.01)).measure == "GEN"
