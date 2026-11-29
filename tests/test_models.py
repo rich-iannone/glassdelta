@@ -300,7 +300,7 @@ class TestMetaFE:
         m = meta(_make_es(), method="FE")
         expected_p = float(chi2.sf(Q_FE, df=K - 1))
 
-        assert m.q_pvalue == pytest.approx(expected_p, rel=1e-8)
+        assert m.q_pval == pytest.approx(expected_p, rel=1e-8)
 
     def test_i2_range(self) -> None:
         m = meta(_make_es(), method="FE")
