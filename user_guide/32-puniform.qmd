@@ -97,7 +97,7 @@ rows = []
 for method in ["P", "LNP", "LN1MINP", "ML"]:
     r = gd.puniform(m, method=method)
     rows.append({"method": method, "estimate": r.estimate, "ci_low": r.ci_low,
-                 "ci_high": r.ci_high, "p_effect": r.p_effect, "p_bias": r.p_bias})
+                 "ci_high": r.ci_high, "effect_pval": r.effect_pval, "bias_pval": r.bias_pval})
 pd.DataFrame(rows)
 ```
 
@@ -109,17 +109,17 @@ at face value.
 
 The **effect test** evaluates the statistic at δ = 0: if the true effect were
 0, the conditional p-values there would be uniform. Its p-value is
-`pu.p_effect`.
+`pu.effect_pval`.
 
 The **publication-bias test** evaluates the statistic at the fixed-effect
 estimate of all studies. If selection has inflated that estimate, the
 conditional p-values at it are too large, as studies cluster just past the
-threshold. Its one-sided p-value is `pu.p_bias`:
+threshold. Its one-sided p-value is `pu.bias_pval`:
 
 ```{python}
 pu = gd.puniform(m)
-print(f"Effect test: L = {pu.effect_stat:.4f}, p = {pu.p_effect:.4f}")
-print(f"Bias test:   L = {pu.bias_stat:.4f}, p = {pu.p_bias:.4f}")
+print(f"Effect test: L = {pu.effect_stat:.4f}, p = {pu.effect_pval:.4f}")
+print(f"Bias test:   L = {pu.bias_stat:.4f}, p = {pu.bias_pval:.4f}")
 ```
 
 For `method="ML"` the two tests are likelihood-ratio tests, and so two-sided.
