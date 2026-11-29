@@ -57,7 +57,7 @@ class TestResult:
 
     def test_shapes(self) -> None:
         result = rve(_es(), _CLUSTER, X=_X)
-        for attr in ("coefficients", "se", "ci_low", "ci_high", "t_stats", "p_values", "df"):
+        for attr in ("coef", "se", "ci_low", "ci_high", "stat", "pval", "df"):
             assert getattr(result, attr).shape == (2,)
         assert result.V_robust.shape == (2, 2)
         assert result.weights.shape == (_K,)
@@ -69,11 +69,11 @@ class TestResult:
 
         r = rve(_es2(), _CL2, X=_X2, model=model, small_sample=small, conf_level=0.9)
         assert np.allclose(r.se, np.sqrt(np.diag(r.V_robust)))
-        assert np.allclose(r.t_stats, r.coefficients / r.se)
-        assert np.allclose(r.p_values, 2 * t.sf(np.abs(r.t_stats), r.df))
+        assert np.allclose(r.stat, r.coef / r.se)
+        assert np.allclose(r.pval, 2 * t.sf(np.abs(r.stat), r.df))
         half = t.ppf(0.95, r.df) * r.se
-        assert np.allclose(r.ci_low, r.coefficients - half)
-        assert np.allclose(r.ci_high, r.coefficients + half)
+        assert np.allclose(r.ci_low, r.coef - half)
+        assert np.allclose(r.ci_high, r.coef + half)
 
     def test_no_small_sample_df(self) -> None:
         r = rve(_es2(), _CL2, X=_X2, small_sample=False)
@@ -87,18 +87,18 @@ class TestResult:
     def test_cr2_vs_cr1_differ(self) -> None:
         cr2 = rve(_es(), _CLUSTER, small_sample=True)
         cr1 = rve(_es(), _CLUSTER, small_sample=False)
-        assert cr2.coefficients == pytest.approx(cr1.coefficients, abs=1e-14)
+        assert cr2.coef == pytest.approx(cr1.coef, abs=1e-14)
         assert not np.allclose(cr2.se, cr1.se)
 
     def test_coef_names(self) -> None:
-        assert rve(_es(), _CLUSTER, X=_X).coef_names == ["intercept", "x1"]
-        result = rve(_es(), _CLUSTER, coef_names=["mu"])
-        assert result.coef_names == ["mu"]
+        assert rve(_es(), _CLUSTER, X=_X).predictor_names == ["intercept", "x1"]
+        result = rve(_es(), _CLUSTER, predictor_names=["mu"])
+        assert result.predictor_names == ["mu"]
         assert "mu" in repr(result)
 
     def test_1d_x_reshaped(self) -> None:
         result = rve(_es(), _CLUSTER, X=_MOD)
-        assert len(result.coefficients) == 1
+        assert len(result.coef) == 1
 
     def test_string_cluster_labels(self) -> None:
         labels = np.array([f"study {c}" for c in _CL2])
@@ -132,14 +132,14 @@ class TestWeights:
         k_j = np.bincount(_CL2)[_CL2]
         vbar = (np.bincount(_CL2, _VI2) / np.bincount(_CL2))[_CL2]
         assert np.allclose(r.weights, 1 / (k_j * (vbar + r.tau2)), rtol=1e-14)
-        assert np.allclose(r.coefficients, _wls(_X2, _YI2, r.weights), rtol=1e-12)
+        assert np.allclose(r.coef, _wls(_X2, _YI2, r.weights), rtol=1e-12)
         assert np.isnan(r.omega2)
         assert 0.0 <= r.i2 <= 100.0
 
     def test_hier_weights(self) -> None:
         r = rve(_es2(), _CL2, X=_X2, model="HIER")
         assert np.allclose(r.weights, 1 / (_VI2 + r.tau2 + r.omega2), rtol=1e-14)
-        assert np.allclose(r.coefficients, _wls(_X2, _YI2, r.weights), rtol=1e-12)
+        assert np.allclose(r.coef, _wls(_X2, _YI2, r.weights), rtol=1e-12)
         assert r.tau2 >= 0 and r.omega2 >= 0
         assert np.isnan(r.i2)
 
@@ -185,8 +185,8 @@ class TestWeights:
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             r = rve(_es2(yi=np.zeros(_K2)), _CL2, model=model)
-        assert r.coefficients[0] == 0.0 and r.se[0] == 0.0
-        assert np.isnan(r.t_stats[0])
+        assert r.coef[0] == 0.0 and r.se[0] == 0.0
+        assert np.isnan(r.stat[0])
         assert r.tau2 == 0.0
         if model == "CORR":
             assert r.i2 == 0.0
@@ -213,7 +213,7 @@ class TestInvariance:
         b = rve(
             _es2(_YI2[perm], _VI2[perm]), _CL2[perm], X=_X2[perm], model=model, small_sample=small
         )
-        for attr in ("coefficients", "se", "df", "p_values"):
+        for attr in ("coef", "se", "df", "pval"):
             assert np.allclose(getattr(a, attr), getattr(b, attr), rtol=1e-11)
         assert a.tau2 == pytest.approx(b.tau2, rel=1e-11)
 
@@ -222,7 +222,7 @@ class TestInvariance:
         c = 3.0
         a = rve(_es2(), _CL2, X=_X2, model=model)
         b = rve(_es2(c * _YI2, c**2 * _VI2), _CL2, X=_X2, model=model)
-        assert np.allclose(b.coefficients, c * a.coefficients, rtol=1e-11)
+        assert np.allclose(b.coef, c * a.coef, rtol=1e-11)
         assert np.allclose(b.se, c * a.se, rtol=1e-11)
         assert np.allclose(b.df, a.df, rtol=1e-11)
         assert b.tau2 == pytest.approx(c**2 * a.tau2, rel=1e-11)
@@ -233,7 +233,7 @@ class TestInvariance:
         X_shift = _X2.copy()
         X_shift[:, 1] += 5.0
         b = rve(_es2(), _CL2, X=X_shift)
-        assert b.coefficients[1] == pytest.approx(a.coefficients[1], rel=1e-10)
+        assert b.coef[1] == pytest.approx(a.coef[1], rel=1e-10)
         assert b.se[1] == pytest.approx(a.se[1], rel=1e-10)
         assert b.df[1] == pytest.approx(a.df[1], rel=1e-10)
 
@@ -267,7 +267,7 @@ class TestWarnings:
 class TestValidation:
     def test_bad_model(self) -> None:
         with pytest.raises(ValueError, match="Unknown model"):
-            rve(_es(), _CLUSTER, model="corr")
+            rve(_es(), _CLUSTER, model="CR2")
 
     @pytest.mark.parametrize("rho", [-0.1, 1.1])
     def test_bad_rho(self, rho) -> None:
@@ -320,8 +320,8 @@ class TestValidation:
             rve(_es(), _CLUSTER, X=X)
 
     def test_coef_names_length(self) -> None:
-        with pytest.raises(ValueError, match="coef_names"):
-            rve(_es(), _CLUSTER, X=_X, coef_names=["mu"])
+        with pytest.raises(ValueError, match="predictor_names"):
+            rve(_es(), _CLUSTER, X=_X, predictor_names=["mu"])
 
     def test_nonpositive_variance(self) -> None:
         vi = _VI.copy()
@@ -345,5 +345,5 @@ class TestValidation:
         expected = rve(
             EffectSizeResult(yi=_YI[1:], vi=_VI[1:], measure="SMD"), _CLUSTER[1:], X=x[1:]
         )
-        np.testing.assert_array_equal(res.coefficients, expected.coefficients)
+        np.testing.assert_array_equal(res.coef, expected.coef)
         np.testing.assert_array_equal(res.se, expected.se)
