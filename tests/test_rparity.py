@@ -751,6 +751,46 @@ def test_metareg(case: str) -> None:
             _check(case, f"{key}{j}", value, TOL_ITER, METAREG)
 
 
+_BCG_ABLAT = np.array([44, 55, 42, 52, 13, 44, 19, 13, 27, 42, 18, 33, 33], dtype=float)
+_BCG_ALLOC = ["random"] * 4 + ["alternate"] * 2 + ["random"] * 3 + ["systematic"] * 4
+_DECLARED = ["systematic", "random", "alternate"]
+
+
+def _alloc(levels: str, backend: str) -> Any:
+    """BCG's `alloc` as plain strings ("sorted") or as a categorical with `_DECLARED` levels."""
+    if backend == "numpy":
+        return np.array(_BCG_ALLOC)
+    if backend == "pandas":
+        dtype = pd.CategoricalDtype(_DECLARED) if levels == "declared" else None
+        return pd.Series(_BCG_ALLOC, dtype=dtype)
+    pl = pytest.importorskip("polars")
+    return pl.Series(_BCG_ALLOC, dtype=pl.Enum(_DECLARED) if levels == "declared" else None)
+
+
+@pytest.mark.parametrize(
+    ("case", "backend"),
+    [
+        (case, backend)
+        for case in _cases("metareg_factor", METAREG)
+        for backend in ["numpy", "pandas", "polars"]
+        if not (backend == "numpy" and "|declared|" in case)  # NumPy has no declared levels
+    ],
+)
+def test_metareg_factor_levels(case: str, backend: str) -> None:
+    # The levels are sorted as R's factor() sorts them, or in the declared order of a pandas
+    # Categorical or polars Enum, and the first level is the reference.
+    _, levels, method = case.split("|")
+    m = gd.meta(_dataset("bcg_or"), method=method)
+    mr = gd.metareg(m, {"ablat": _BCG_ABLAT, "alloc": _alloc(levels, backend)})
+    for key, value in [("tau2", mr.tau2), ("QM", mr.q_model), ("QE", mr.q_residual)]:
+        _check(case, key, value, TOL_ITER, METAREG)
+    for j, name in enumerate(mr.predictor_names):
+        expected = METAREG[case][f"name{j}"]
+        assert name.replace("[", "").replace("]", "") == expected.replace("intrcpt", "intercept")
+        _check(case, f"b{j}", mr.coef[name], TOL_ITER, METAREG)
+        _check(case, f"se{j}", mr.se[name], TOL_ITER, METAREG)
+
+
 # ── Subgroups ─────────────────────────────────────────────────────────────────
 
 
@@ -1170,6 +1210,7 @@ def test_fixture_is_complete() -> None:
     assert len(_cases("gosh", GOSH)) == 4 * 3
     assert METAREG["meta"]["metafor_version"]
     assert len(_cases("metareg", METAREG)) == 5 * 6 * 2 * 3
+    assert len(_cases("metareg_factor", METAREG)) == 2 * 2
     assert SUBGROUP["meta"]["metafor_version"]
     assert SUBGROUP["meta"]["meta_version"]
     assert len(_cases("subgroup", SUBGROUP)) == (6 + 5) * 4 * 2
