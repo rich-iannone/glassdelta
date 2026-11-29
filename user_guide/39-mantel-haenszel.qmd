@@ -40,6 +40,16 @@ result_or = gd.meta_mh(bcg, ai="tpos", bi="tneg", ci="cpos", di="cneg", measure=
 result_or
 ```
 
+As in metafor's `rma.mh()` and in `meta()`, `estimate`, `se`, `ci_low` and `ci_high` are on the
+analysis scale, here the log odds ratio; the repr also shows them back-transformed. Use `np.exp()`
+for the odds ratio itself:
+
+```{python}
+import numpy as np
+
+print(f"MH-OR = {np.exp(result_or.estimate):.4f}")
+```
+
 The pooled MH-OR is below 1, indicating that BCG vaccination reduces the risk of tuberculosis.
 The confidence interval excludes 1 and the p-value is very small, confirming a statistically
 significant effect.
@@ -54,8 +64,8 @@ odds ratio, the result also has two tests on the 2×2 tables:
   df, an alternative to Q that works from the counts expected under the MH odds ratio.
 
 ```{python}
-print(f"CMH = {result_or.cmh:.2f}, p = {result_or.cmh_pvalue:.2g}")
-print(f"Tarone({result_or.tarone_df}) = {result_or.tarone:.2f}, p = {result_or.tarone_pvalue:.2g}")
+print(f"CMH = {result_or.cmh:.2f}, p = {result_or.cmh_pval:.2g}")
+print(f"Tarone({result_or.tarone_df}) = {result_or.tarone:.2f}, p = {result_or.tarone_pval:.2g}")
 ```
 
 ---
@@ -109,7 +119,7 @@ cols = dict(ai="ai", bi="bi", ci="ci", di="di")
 
 for cc in (0.5, None):
     res = gd.meta_mh(sparse, **cols, cc=cc)
-    print(f"cc={cc}: MH-OR = {res.estimate:.4f}, Q({res.q_df}) = {res.q:.4f}")
+    print(f"cc={cc}: MH-OR = {np.exp(res.estimate):.4f}, Q({res.q_df}) = {res.q:.4f}")
 ```
 
 The MH-OR is the same both ways. Only Q changes, and it has 3 df with the correction (the fourth
@@ -127,8 +137,9 @@ meaningfully.
 es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
 result_iv = gd.meta(es, method="FE")
 
-print(f"MH-OR  = {result_or.estimate:.4f}  95% CI [{result_or.ci_low:.4f}, {result_or.ci_high:.4f}]")
-print(f"IV-OR  = {round(result_iv.estimate, 4):.4f}  95% CI [{result_iv.ci_low:.4f}, {result_iv.ci_high:.4f}]")
+for name, res in [("MH", result_or), ("IV", result_iv)]:
+    est, lo, hi = np.exp([res.estimate, res.ci_low, res.ci_high])
+    print(f"{name}-OR = {est:.4f}  95% CI [{lo:.4f}, {hi:.4f}]")
 ```
 
 For the BCG dataset the two methods agree closely. In sparse-data scenarios the MH estimate is
