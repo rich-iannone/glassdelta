@@ -18,7 +18,8 @@ from scipy.stats import f as f_dist
 from scipy.stats import kendalltau as _kendalltau
 from scipy.stats import t as t_dist
 
-from glassdelta._effect_sizes import EffectSizeResult, effect_size
+from glassdelta._effect_sizes import EffectSizeResult
+from glassdelta._effect_sizes import _compute as _compute_effects
 
 __all__ = [
     "BaujatResult",
@@ -120,13 +121,8 @@ def _omit_missing(
         f"{', '.join(labels[i] for i in dropped)}.",
         stacklevel=stacklevel,
     )
-    complete = EffectSizeResult(
-        yi=yi[keep],
-        vi=vi[keep],
-        measure=es.measure,
-        labels=[labels[i] for i in np.flatnonzero(keep)],
-        ni=None if es.ni is None else es.ni[keep],
-    )
+    complete = es._subset(keep)
+    complete.labels = [labels[i] for i in np.flatnonzero(keep)]
     return complete, keep
 
 
@@ -874,36 +870,26 @@ class MetaResult:
 
     def labbe(
         self,
-        data: Any,
         *,
-        ai: str,
-        bi: str,
-        ci: str,
-        di: str,
-        labels: str | None = None,
+        back_transform: bool = False,
+        ci: bool = False,
+        pi: bool = False,
         width: int = 400,
         height: int = 400,
     ) -> Any:
-        """Render a L'Abbé plot for binary-outcome data.
+        """Render a L'Abbé plot of this model.
 
-        Plots event rate group 1 (y) against event rate group 2 (x) for each
-        study, with a null diagonal line. Point area is proportional to total
-        sample size.
+        See `labbe_plot()`. The effect sizes must have been computed from counts, with measure
+        `"OR"`, `"RR"`, `"RD"` or `"IRR"`.
 
         Parameters
         ----------
-        data : DataFrame-like
-            Study-level data containing the four 2×2 table columns.
-        ai : str
-            Column name for events in group 1.
-        bi : str
-            Column name for non-events in group 1.
-        ci : str
-            Column name for events in group 2.
-        di : str
-            Column name for non-events in group 2.
-        labels : str, optional
-            Column name for study labels.
+        back_transform : bool
+            Show probabilities, risks or rates instead of the log scale. Default `False`.
+        ci : bool
+            Shade the confidence band of the effect line. Default `False`.
+        pi : bool
+            Shade the prediction band of the effect line. Default `False`.
         width : int
             Chart width in pixels. Default 400.
         height : int
@@ -916,15 +902,7 @@ class MetaResult:
         from glassdelta._render_gt import labbe_plot
 
         return labbe_plot(
-            data,
-            ai=ai,
-            bi=bi,
-            ci=ci,
-            di=di,
-            labels=labels,
-            measure=self.measure,
-            width=width,
-            height=height,
+            self, back_transform=back_transform, ci=ci, pi=pi, width=width, height=height
         )
 
     def doi(self) -> Any:
@@ -5422,6 +5400,11 @@ class MvmetaResult:
         Confidence level.
     converged : bool
         Whether the optimizer converged.
+    outcomes : list[str]
+        Outcome names, in the order of `estimates`: the `yi` columns of a data frame, or
+        `"outcome 1"`, `"outcome 2"`, … by default.
+    labels : list[str] or None
+        Study labels, if given.
     """
 
     def __init__(
@@ -5449,6 +5432,8 @@ class MvmetaResult:
         method: str,
         conf_level: float,
         converged: bool,
+        outcomes: list[str],
+        labels: list[str] | None = None,
     ) -> None:
         self.estimates = estimates
         self.se = se
@@ -5472,6 +5457,8 @@ class MvmetaResult:
         self.method = method
         self.conf_level = conf_level
         self.converged = converged
+        self.outcomes = outcomes
+        self.labels = labels
 
     def __repr__(self) -> str:
         def fmt_p(pv: float) -> str:
@@ -5482,7 +5469,7 @@ class MvmetaResult:
         lines = [f"MvmetaResult(method={self.method!r}, k={self.k}, p={self.p}){conv}"]
         for j in range(self.p):
             lines.append(
-                f"  outcome {j + 1}: est={self.estimates[j]:.4f}  "
+                f"  {self.outcomes[j]}: est={self.estimates[j]:.4f}  "
                 f"{pct}% CI [{self.ci_low[j]:.4f}, {self.ci_high[j]:.4f}]  "
                 f"SE={self.se[j]:.4f}  z={self.zval[j]:.4f}  p {fmt_p(float(self.pval[j]))}"
             )
@@ -5496,9 +5483,15 @@ class MvmetaResult:
 
 
 def mvmeta(
-    yi: Any,
-    S: Any,
+    data: Any,
+    S: Any = None,
     *,
+    yi: Sequence[str] | None = None,
+    vi: Sequence[str] | None = None,
+    cov: Sequence[str] | None = None,
+    rho: float | str | Sequence[float | str] | None = None,
+    labels: str | Sequence[str] | None = None,
+    outcomes: Sequence[str] | None = None,
     method: str = "REML",
     conf_level: float = 0.95,
 ) -> MvmetaResult:
@@ -5509,14 +5502,37 @@ def mvmeta(
     estimating the between-study covariance matrix T. It is the model of metafor's
     `rma.mv(yi, V, mods = ~ outcome - 1, random = ~ outcome | study, struct = "UN")`.
 
+    The effects are given either as arrays, `mvmeta(yi, S)`, or as columns of a data frame with
+    one row per study, `mvmeta(df, yi=[...], vi=[...], rho=...)`, from which the within-study
+    covariance matrices are built.
+
     Parameters
     ----------
-    yi : array-like, shape (k, p)
-        Observed effect sizes: k studies, p outcomes.
+    data : array-like, shape (k, p), or DataFrame-like
+        Observed effect sizes, k studies by p outcomes, with `S`. Or a data frame (pandas,
+        polars, PyArrow, or any Narwhals-compatible frame) with the columns named by `yi`, `vi`
+        and `cov` or `rho`.
     S : array-like, shape (k, p, p) or list of k arrays (p, p)
-        Within-study covariance matrices (symmetric and positive definite). If you only have
-        standard errors (not correlations), pass diagonal matrices:
+        Within-study covariance matrices (symmetric and positive definite), with an array of
+        effects. If you only have standard errors (not correlations), pass diagonal matrices:
         `[np.diag(vi[i]) for i in range(k)]`.
+    yi : list of str
+        With a data frame: the columns of the p effects, which name the outcomes.
+    vi : list of str
+        With a data frame: the columns of their sampling variances, in the same order.
+    cov : list of str
+        With a data frame: the columns of the within-study covariances of each pair of outcomes,
+        in the order (1, 2), (1, 3), …, (1, p), (2, 3), …, (p − 1, p). Give this or `rho` when
+        p > 1.
+    rho : float, str, or list of float or str
+        With a data frame: the within-study correlations, from which the covariances are
+        ρ √(v₁ v₂). One value for every pair and study, or a column name, or one of either per
+        pair in the order of `cov`.
+    labels : str or list of str, optional
+        Study labels: a column name of the data frame, or one label per study.
+    outcomes : list of str, optional
+        Outcome names. Default: the `yi` columns, or `"outcome 1"`, `"outcome 2"`, … with an
+        array of effects.
     method : str
         `'REML'` (default) or `'ML'`.
     conf_level : float
@@ -5555,10 +5571,36 @@ def mvmeta(
     S = [np.diag(vi[i]) for i in range(len(vi))]
     gd.mvmeta(yi, S)
     ```
+
+    The same studies as a data frame, here with a within-study correlation of 0.5 between the
+    two outcomes:
+
+    ```{python}
+    import pandas as pd
+
+    df = pd.DataFrame({"y1": yi[:, 0], "y2": yi[:, 1], "v1": vi[:, 0], "v2": vi[:, 1]})
+    gd.mvmeta(df, yi=["y1", "y2"], vi=["v1", "v2"], rho=0.5)
+    ```
     """
     method = _check_choice("method", method, ("REML", "ML"))
     _check_conf_level(conf_level)
-    yi_mat = np.asarray(yi, dtype=np.float64)
+    frame = None
+    if yi is not None:
+        frame = nw.from_native(data, eager_only=True)
+        if S is not None:
+            raise ValueError("mvmeta() takes `S` with an array of effects, not with `yi` columns.")
+        yi_mat, S = _mvmeta_frame(frame, yi, vi, cov, rho)
+    else:
+        if vi is not None or cov is not None or rho is not None:
+            raise ValueError(
+                "`vi`, `cov` and `rho` name columns of a data frame, which needs `yi` as well."
+            )
+        if S is None:
+            raise ValueError(
+                "mvmeta() needs `S` with an array of effects, or `yi` and `vi` columns of a data "
+                "frame."
+            )
+        yi_mat = np.asarray(data, dtype=np.float64)
     if yi_mat.ndim != 2:
         raise ValueError("`yi` must be 2-D (k studies × p outcomes).")
     k, p = yi_mat.shape
@@ -5566,6 +5608,22 @@ def mvmeta(
         raise ValueError(f"mvmeta() needs at least 2 studies and 1 outcome; got k={k}, p={p}.")
     if not np.all(np.isfinite(yi_mat)):
         raise ValueError("`yi` must be finite; mvmeta() needs complete data.")
+    if outcomes is None:
+        outcomes = list(yi) if yi is not None else [f"outcome {j + 1}" for j in range(p)]
+    outcomes = [str(name) for name in outcomes]
+    if len(outcomes) != p:
+        raise ValueError(f"`outcomes` must name each of the {p} outcomes; got {len(outcomes)}.")
+    study_labels: list[str] | None = None
+    if isinstance(labels, str):
+        if frame is None:
+            raise ValueError("`labels` names a column only with a data frame; pass a list.")
+        study_labels = [str(v) for v in frame[labels]]
+    elif labels is not None:
+        study_labels = [str(v) for v in labels]
+        if len(study_labels) != k:
+            raise ValueError(
+                f"`labels` must have one entry per study ({k}); got {len(study_labels)}."
+            )
     S_arr = np.asarray(S, dtype=np.float64)
     if S_arr.shape != (k, p, p):
         raise ValueError(
@@ -5626,8 +5684,8 @@ def mvmeta(
     tau2 = np.diag(T).copy()
     tau = np.sqrt(tau2)
     with np.errstate(divide="ignore", invalid="ignore"):
-        rho = np.where(np.outer(tau, tau) > 0.0, T / np.outer(tau, tau), np.nan)
-    np.fill_diagonal(rho, 1.0)
+        rho_mat = np.where(np.outer(tau, tau) > 0.0, T / np.outer(tau, tau), np.nan)
+    np.fill_diagonal(rho_mat, 1.0)
 
     # Log-likelihood with metafor's constants (for REML, metafor adds ½ log|XᵀX| = ½ p log k).
     r = yi_mat - mu
@@ -5658,7 +5716,7 @@ def mvmeta(
         pval=2.0 * norm.sf(np.abs(zval)),
         T=T,
         tau2=tau2,
-        rho=rho,
+        rho=rho_mat,
         cov_mu=cov_mu,
         q=q,
         q_df=q_df,
@@ -5672,7 +5730,63 @@ def mvmeta(
         method=method,
         conf_level=conf_level,
         converged=converged,
+        outcomes=outcomes,
+        labels=study_labels,
     )
+
+
+def _mvmeta_frame(
+    frame: Any,
+    yi: Sequence[str],
+    vi: Sequence[str] | None,
+    cov: Sequence[str] | None,
+    rho: float | str | Sequence[float | str] | None,
+) -> tuple[NDArray[_F64], NDArray[_F64]]:
+    """The effects (k, p) and within-study covariance matrices (k, p, p) in `frame`'s columns."""
+    if isinstance(yi, str) or isinstance(vi, str):
+        raise ValueError("`yi` and `vi` take a list of column names, one per outcome.")
+    if vi is None or len(vi) != len(yi):
+        raise ValueError("mvmeta() needs a `vi` column for each `yi` column.")
+    p = len(yi)
+    y = np.column_stack([np.asarray(frame[col], dtype=_F64) for col in yi])
+    v = np.column_stack([np.asarray(frame[col], dtype=_F64) for col in vi])
+    if not (np.all(np.isfinite(y)) and np.all(np.isfinite(v))):
+        raise ValueError("The `yi` and `vi` columns must be finite; mvmeta() needs complete data.")
+    if np.any(v <= 0):
+        raise ValueError("The `vi` columns must be positive.")
+    k = len(y)
+    S = np.zeros((k, p, p))
+    S[:, range(p), range(p)] = v
+    pairs = [(i, j) for i in range(p) for j in range(i + 1, p)]
+    if cov is not None and rho is not None:
+        raise ValueError("Give the within-study covariances `cov` or correlations `rho`, not both.")
+    if pairs and cov is None and rho is None:
+        raise ValueError(
+            f"With {p} outcomes, mvmeta() needs the within-study covariances `cov` or "
+            "correlations `rho`."
+        )
+    if cov is not None:
+        if isinstance(cov, str) or len(cov) != len(pairs):
+            raise ValueError(
+                f"`cov` must name {len(pairs)} column(s), one per pair of outcomes; got {cov!r}."
+            )
+        for (i, j), col in zip(pairs, cov, strict=True):
+            S[:, i, j] = S[:, j, i] = np.asarray(frame[col], dtype=_F64)
+    elif rho is not None:
+        rhos: list[float | str] = (
+            [rho] * len(pairs) if isinstance(rho, (str, int, float)) else list(rho)
+        )
+        if len(rhos) != len(pairs):
+            raise ValueError(
+                f"`rho` must have one value or column per pair of outcomes ({len(pairs)}); got "
+                f"{len(rhos)}."
+            )
+        for (i, j), r in zip(pairs, rhos, strict=True):
+            r_ij = np.asarray(frame[r], dtype=_F64) if isinstance(r, str) else float(r)
+            if np.any(np.abs(r_ij) > 1):
+                raise ValueError("Within-study correlations `rho` must be in [-1, 1].")
+            S[:, i, j] = S[:, j, i] = r_ij * np.sqrt(v[:, i] * v[:, j])
+    return y, S
 
 
 # ── Power analysis ────────────────────────────────────────────────────────────
@@ -6772,11 +6886,16 @@ class MetaMHResult:
         Effect-size measure: `'OR'`, `'RR'`, or `'RD'`.
     conf_level : float
         Confidence level.
+    es : EffectSizeResult
+        The per-study effects behind Q, with the counts (`es.inputs`) and labels of the k
+        studies. As metafor's, `yi` and `vi` are NaN for a study left out of Q: one whose effect
+        is undefined, or that has no events (or only events) in both groups, with `drop00`.
     """
 
     def __init__(
         self,
         *,
+        es: EffectSizeResult,
         estimate: float,
         ci_low: float,
         ci_high: float,
@@ -6797,6 +6916,7 @@ class MetaMHResult:
         measure: str,
         conf_level: float,
     ) -> None:
+        self.es = es
         self.estimate = estimate
         self.ci_low = ci_low
         self.ci_high = ci_high
@@ -6845,15 +6965,52 @@ class MetaMHResult:
             )
         return "\n".join(lines)
 
+    def labbe(
+        self,
+        *,
+        back_transform: bool = False,
+        ci: bool = False,
+        pi: bool = False,
+        width: int = 400,
+        height: int = 400,
+    ) -> Any:
+        """Render a L'Abbé plot of this model.
+
+        See `labbe_plot()`.
+
+        Parameters
+        ----------
+        back_transform : bool
+            Show probabilities or risks instead of the log scale. Default `False`.
+        ci : bool
+            Shade the confidence band of the effect line. Default `False`.
+        pi : bool
+            Shade the prediction band of the effect line, which for this fixed-effects model is
+            the confidence band. Default `False`.
+        width : int
+            Chart width in pixels. Default 400.
+        height : int
+            Chart height in pixels. Default 400.
+
+        Returns
+        -------
+        altair.Chart
+        """
+        from glassdelta._render_gt import labbe_plot
+
+        return labbe_plot(
+            self, back_transform=back_transform, ci=ci, pi=pi, width=width, height=height
+        )
+
 
 def meta_mh(
     data: Any,
     *,
-    ai: str,
-    bi: str,
-    ci: str,
-    di: str,
-    measure: str = "OR",
+    ai: str | None = None,
+    bi: str | None = None,
+    ci: str | None = None,
+    di: str | None = None,
+    measure: str | None = None,
     cc: float | None = 0.5,
     drop00: bool = True,
     correct: bool = True,
@@ -6875,20 +7032,23 @@ def meta_mh(
 
     Parameters
     ----------
-    data : DataFrame-like
+    data : DataFrame-like or EffectSizeResult
         Study-level data with one row per study. Accepts pandas, polars, PyArrow, or any
-        Narwhals-compatible frame. Studies with a missing (NaN) count are omitted with a
-        warning, as in metafor.
+        Narwhals-compatible frame. Or the effect sizes `effect_size()` computed from 2×2 tables,
+        whose counts, labels and measure are used (and then `ai`, `bi`, `ci`, `di` and `labels`
+        are not given). Studies with a missing (NaN) count are omitted with a warning, as in
+        metafor.
     ai : str
-        Column name for events in the treatment group.
+        Column name for events in group 1 (e.g. treatment). Required with a data frame.
     bi : str
-        Column name for non-events in the treatment group.
+        Column name for non-events in group 1. Required with a data frame.
     ci : str
-        Column name for events in the control group.
+        Column name for events in group 2 (e.g. control). Required with a data frame.
     di : str
-        Column name for non-events in the control group.
-    measure : str
-        Effect-size measure: `'OR'` (default), `'RR'`, or `'RD'`.
+        Column name for non-events in group 2. Required with a data frame.
+    measure : str, optional
+        Effect-size measure: `'OR'`, `'RR'`, or `'RD'`. Defaults to `'OR'` with a data frame, and
+        to the measure of an `EffectSizeResult`.
     cc : float or None
         Continuity correction added to all four cells of a study with a zero cell, for the
         per-study estimates behind Q only (metafor's `add=1/2, to="only0"`). The MH estimate
@@ -6903,7 +7063,7 @@ def meta_mh(
     conf_level : float
         Confidence level. Default 0.95.
     labels : str or list of str, optional
-        Study labels. If a string, treated as a column name in `data`.
+        Study labels: a column name in `data`, or one label per row.
 
     Returns
     -------
@@ -6923,29 +7083,82 @@ def meta_mh(
     })
     gd.meta_mh(bcg, ai="tpos", bi="tneg", ci="cpos", di="cneg", measure="OR")
     ```
+
+    The effect sizes of the same tables give the same result:
+
+    ```{python}
+    es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+    gd.meta_mh(es)
+    ```
     """
+    columns = {"ai": ai, "bi": bi, "ci": ci, "di": di}
+    names: list[str] | None
+    if isinstance(data, EffectSizeResult):
+        if any(col is not None for col in columns.values()) or labels is not None:
+            raise ValueError(
+                "meta_mh() takes the counts and labels of an EffectSizeResult from it; don't "
+                "pass `ai`, `bi`, `ci`, `di` or `labels` as well."
+            )
+        if data.inputs is None or any(key not in data.inputs for key in columns):
+            raise ValueError(
+                f"meta_mh() needs 2×2 counts, which this EffectSizeResult (measure "
+                f"{data.measure!r}) doesn't have; compute it with effect_size() from ai, bi, ci "
+                "and di."
+            )
+        if measure is None:
+            measure = data.measure
+        a, b, c, d = (data.inputs[key] for key in columns)
+        names = data.labels
+    else:
+        absent = [key for key, col in columns.items() if col is None]
+        if absent:
+            raise ValueError(
+                f"meta_mh() needs the column argument(s) {', '.join(absent)} with a data frame "
+                "(or an EffectSizeResult with the counts)."
+            )
+        if measure is None:
+            measure = "OR"
+        frame = nw.from_native(data, eager_only=True)
+        a, b, c, d = (
+            np.asarray(frame[col].to_numpy(), dtype=np.float64) for col in columns.values()
+        )
+        if labels is None:
+            names = None
+        else:
+            names = [str(v) for v in (frame[labels] if isinstance(labels, str) else labels)]
+            if len(names) != len(a):
+                raise ValueError(
+                    f"`labels` must have one entry per study ({len(a)}); got {len(names)}."
+                )
     measure = _check_choice("measure", measure, ("OR", "RR", "RD"))
     _check_conf_level(conf_level)
 
-    frame = nw.from_native(data, eager_only=True)
-    a, b, c, d = (np.asarray(frame[col].to_numpy(), dtype=np.float64) for col in (ai, bi, ci, di))
     missing = np.isnan(a) | np.isnan(b) | np.isnan(c) | np.isnan(d)
     if missing.any():  # metafor omits these studies, with a warning
-        if labels is None:
-            names = [f"Study {i + 1}" for i in range(len(a))]
-        else:
-            names = [str(v) for v in (frame[labels] if isinstance(labels, str) else labels)]
+        shown = names if names is not None else [f"Study {i + 1}" for i in range(len(a))]
         dropped = np.flatnonzero(missing)
         n_dropped = len(dropped)
         warnings.warn(
             f"{n_dropped} {'study' if n_dropped == 1 else 'studies'} with NaN counts omitted "
-            f"from meta_mh(): {', '.join(names[i] for i in dropped)}.",
+            f"from meta_mh(): {', '.join(shown[i] for i in dropped)}.",
             stacklevel=2,
         )
-        frame = frame[np.flatnonzero(~missing).tolist()]
-        a, b, c, d = a[~missing], b[~missing], c[~missing], d[~missing]
-        if len(a) == 0:
+        if n_dropped == len(a):
             raise ValueError("meta_mh() needs at least one study without NaN counts.")
+        a, b, c, d = a[~missing], b[~missing], c[~missing], d[~missing]
+        names = [shown[i] for i in np.flatnonzero(~missing)]
+
+    # The per-study estimates behind Q (escalc's, with `drop00` and Inf/NaN as NA).
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # undefined estimates are left out of Q below
+        es = _compute_effects(
+            measure, {"ai": a, "bi": b, "ci": c, "di": d}, names, cc, stacklevel=2
+        )
+    keep = np.isfinite(es.yi) & np.isfinite(es.vi)
+    if drop00:
+        keep &= ~(((a == 0) & (c == 0)) | ((b == 0) & (d == 0)))
+    es.yi = np.where(keep, es.yi, np.nan)
+    es.vi = np.where(keep, es.vi, np.nan)
     k = len(a)
     n1 = a + b
     n2 = c + d
@@ -7042,13 +7255,7 @@ def meta_mh(
         z_stat = beta / se
     p_val = float(2.0 * norm.sf(abs(z_stat))) if not np.isnan(z_stat) else nan
 
-    # Heterogeneity, from the per-study estimates (escalc's, with `drop00` and Inf/NaN as NA).
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")  # undefined estimates are left out of Q below
-        es = effect_size(frame, measure=measure, cc=cc, ai=ai, bi=bi, ci=ci, di=di)
-    keep = np.isfinite(es.yi) & np.isfinite(es.vi)
-    if drop00:
-        keep &= ~(((a == 0) & (c == 0)) | ((b == 0) & (d == 0)))
+    # Heterogeneity, around the MH estimate.
     yi, vi = es.yi[keep], es.vi[keep]
     k_yi = len(yi)
     if k_yi > 1:
@@ -7061,6 +7268,7 @@ def meta_mh(
         q_stat, q_df, q_pval, i2, h2 = 0.0, 0, 1.0, 0.0, 1.0
 
     return MetaMHResult(
+        es=es,
         estimate=beta,
         ci_low=beta - z_crit * se,
         ci_high=beta + z_crit * se,
