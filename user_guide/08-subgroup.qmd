@@ -91,7 +91,7 @@ GlassDelta matches both numerically. With fixed effects it is Cochran's
 Q_total − Σ Q_within, the part of the total Q that lies between the groups.
 
 ```{python}
-print(f"Q_between({sg.q_between_df}) = {sg.q_between:.3f},  p = {sg.q_between_pvalue:.3f}")
+print(f"Q_between({sg.q_between_df}) = {sg.q_between:.3f},  p = {sg.q_between_pval:.3f}")
 ```
 
 For the BCG data, trials at high latitude show stronger protective effects than
@@ -138,7 +138,7 @@ Under the Hartung-Knapp adjustment, Q_between uses the adjusted SEs of the
 subgroup estimates, so it is smaller here:
 
 ```{python}
-print(f"Q_between({sg_hk.q_between_df}) = {sg_hk.q_between:.3f},  p = {sg_hk.q_between_pvalue:.3f}")
+print(f"Q_between({sg_hk.q_between_df}) = {sg_hk.q_between:.3f},  p = {sg_hk.q_between_pval:.3f}")
 ```
 
 ## Groups as any sequence
