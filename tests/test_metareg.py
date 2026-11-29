@@ -72,14 +72,14 @@ class TestMetareg:
         assert mr.q_model_df == mr.p - 1
 
     def test_q_model_pvalue_in_range(self) -> None:
-        assert 0.0 <= _mr().q_model_pvalue <= 1.0
+        assert 0.0 <= _mr().q_model_pval <= 1.0
 
     def test_q_residual_df_equals_k_minus_p(self) -> None:
         mr = _mr()
         assert mr.q_residual_df == mr.k - mr.p
 
     def test_q_residual_pvalue_in_range(self) -> None:
-        assert 0.0 <= _mr().q_residual_pvalue <= 1.0
+        assert 0.0 <= _mr().q_residual_pval <= 1.0
 
     def test_coef_keys_match_predictor_names(self) -> None:
         mr = _mr()
@@ -136,7 +136,7 @@ class TestMetareg:
             assert mr.pval[name] == pytest.approx(2 * norm.sf(abs(mr.stat[name])), rel=1e-12)
             assert mr.ci_high[name] == pytest.approx(mr.coef[name] + z * mr.se[name], rel=1e-14)
         assert mr.q_model == pytest.approx(mr.stat["x"] ** 2, rel=1e-12)
-        assert mr.q_model_pvalue == pytest.approx(chi2.sf(mr.q_model, 1), rel=1e-12)
+        assert mr.q_model_pval == pytest.approx(chi2.sf(mr.q_model, 1), rel=1e-12)
 
     @pytest.mark.parametrize("method", ["REML", "FE"])
     def test_hartung_knapp(self, method: str) -> None:
@@ -160,15 +160,15 @@ class TestMetareg:
             assert mr.pval[name] == pytest.approx(2 * t.sf(abs(mr.stat[name]), K - 2), rel=1e-12)
             assert mr.ci_low[name] == pytest.approx(mr.coef[name] - crit * mr.se[name], rel=1e-12)
         assert mr.q_model == pytest.approx(mr.stat["x"] ** 2, rel=1e-12)  # F(1, k − p)
-        assert mr.q_model_pvalue == pytest.approx(f.sf(mr.q_model, 1, K - 2), rel=1e-12)
-        assert mr.q_model_pvalue == pytest.approx(mr.pval["x"], rel=1e-12)
+        assert mr.q_model_pval == pytest.approx(f.sf(mr.q_model, 1, K - 2), rel=1e-12)
+        assert mr.q_model_pval == pytest.approx(mr.pval["x"], rel=1e-12)
 
     def test_hartung_knapp_zero_residuals(self) -> None:
         es = _es()  # YI = 0.2 · X_MOD − 0.1 exactly
         mr = metareg(meta(es, method="FE", hartung_knapp=True), {"x": X_MOD})
         assert mr.se["x"] == 0.0
         assert mr.pval["x"] == 0.0
-        assert np.isnan(mr.q_model) and np.isnan(mr.q_model_pvalue)
+        assert np.isnan(mr.q_model) and np.isnan(mr.q_model_pval)
 
     @pytest.mark.parametrize("method", ["DL", "REML", "ML", "PM", "SJ"])
     def test_tau2_uses_result_method(self, method: str) -> None:
@@ -332,10 +332,10 @@ class TestMetareg:
         assert mr.q_model_df == 1
         assert mr.q_model == pytest.approx((m.estimate / m.se) ** 2, rel=1e-12)
         if hk:
-            assert mr.q_model_pvalue == pytest.approx(f.sf(mr.q_model, 1, K - 1), rel=1e-12)
+            assert mr.q_model_pval == pytest.approx(f.sf(mr.q_model, 1, K - 1), rel=1e-12)
         else:
-            assert mr.q_model_pvalue == pytest.approx(chi2.sf(mr.q_model, 1), rel=1e-12)
-        assert mr.q_model_pvalue == pytest.approx(mr.pval["intercept"], rel=1e-10)
+            assert mr.q_model_pval == pytest.approx(chi2.sf(mr.q_model, 1), rel=1e-12)
+        assert mr.q_model_pval == pytest.approx(mr.pval["intercept"], rel=1e-10)
         assert np.isnan(mr.r2)
         assert "R²" not in repr(mr)
 
