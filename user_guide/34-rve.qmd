@@ -102,7 +102,7 @@ moderators:
 
 ```{python}
 X = np.column_stack([np.ones(k), dose])
-reg = gd.rve(es, study, X=X, coef_names=["intercept", "dose"])
+reg = gd.rve(es, study, X=X, predictor_names=["intercept", "dose"])
 reg
 ```
 
@@ -114,7 +114,7 @@ minus coefficients) of the uncorrected test.
 When the effect sizes in a study come from independent samples, use `model="HIER"`:
 
 ```{python}
-gd.rve(es, study, X=X, coef_names=["intercept", "dose"], model="HIER")
+gd.rve(es, study, X=X, predictor_names=["intercept", "dose"], model="HIER")
 ```
 
 Here ω² is estimated at 0. That is expected, because the simulated data have no variation
@@ -128,7 +128,7 @@ checking that the results don't depend on it:
 ```{python}
 for rho in (0.0, 0.2, 0.5, 0.8, 1.0):
     r = gd.rve(es, study, X=X, rho=rho)
-    print(f"rho={rho:.1f}  tau2={r.tau2:.4f}  dose={r.coefficients[1]:.4f}  SE={r.se[1]:.4f}")
+    print(f"rho={rho:.1f}  tau2={r.tau2:.4f}  dose={r.coef[1]:.4f}  SE={r.se[1]:.4f}")
 ```
 
 The estimates barely move, which is typical. You can also fix τ² yourself with `tau2=`.
@@ -140,7 +140,7 @@ The sandwich is scaled by N/(N − p), where N is the number of studies and p th
 coefficients, and every coefficient is tested on N − p df:
 
 ```{python}
-gd.rve(es, study, X=X, coef_names=["intercept", "dose"], small_sample=False)
+gd.rve(es, study, X=X, predictor_names=["intercept", "dose"], small_sample=False)
 ```
 
 This is reasonable with many studies. With few, it gives tests that are too liberal, so keep
