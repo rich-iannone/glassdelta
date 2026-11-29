@@ -103,7 +103,7 @@ class TestRosenthal:
     def test_p_value_is_one_sided_stouffer(self) -> None:
         es = _bcg_es()
         z_avg = abs(np.sum(es.yi / np.sqrt(es.vi))) / np.sqrt(es.k)
-        assert failsafe(es).p_rosenthal == pytest.approx(norm.sf(z_avg), rel=1e-12)
+        assert failsafe(es).rosenthal_pval == pytest.approx(norm.sf(z_avg), rel=1e-12)
 
     def test_does_not_depend_on_sign(self) -> None:
         es = _positive_es()
@@ -198,7 +198,7 @@ class TestRosenberg:
         es = _bcg_es()
         w = 1.0 / es.vi
         z = np.sum(w * es.yi) / np.sqrt(np.sum(w))
-        assert failsafe(es).p_rosenberg == pytest.approx(2 * norm.sf(abs(z)), rel=1e-12)
+        assert failsafe(es).rosenberg_pval == pytest.approx(2 * norm.sf(abs(z)), rel=1e-12)
 
 
 # ── Rounding ──────────────────────────────────────────────────────────────────
