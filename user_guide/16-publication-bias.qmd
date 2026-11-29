@@ -120,5 +120,5 @@ are screening tools, not definitive evidence of bias.
 
 ```{python}
 print(f"Egger p = {eg.pval:.3f}, bias = {eg.bias:.3f}")
-print(f"Begg  p = {bg.pvalue:.3f}, tau = {bg.tau:.4f}")
+print(f"Begg  p = {bg.pval:.3f}, tau = {bg.tau:.4f}")
 ```
