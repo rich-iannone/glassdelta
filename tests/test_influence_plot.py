@@ -73,7 +73,7 @@ class TestInfluencePlot:
 class TestValidation:
     def test_unknown_stat(self, inf) -> None:
         pytest.importorskip("altair")
-        with pytest.raises(ValueError, match="stat='bogus' is not available.*cook_d"):
+        with pytest.raises(ValueError, match="Unknown stat 'bogus'.*cook_d"):
             influence_plot(inf, stat="bogus")
 
     @pytest.mark.parametrize("stat", [None, "cook_d"])
