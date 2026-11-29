@@ -936,6 +936,71 @@ mh_rows <- do.call(rbind, lapply(names(mh_data), function(d) cbind(dataset = d, 
 write.csv(mh_rows, "tests/fixtures/metafor_mh_data.csv", row.names = FALSE)
 cat("Wrote", nrow(mh_rows), "rows to tests/fixtures/metafor_mh_data.csv\n")
 
+# ── L'Abbé plot: labbe() ─────────────────────────────────────────────────────
+#
+# Case labbe|dataset|measure|model, for rma() (REML or EE, from the counts), rma.mh() or
+# rma.mh(add = 0) (MH0; 2×2 tables only). Keys x_i, y_i, cex_i and id_i (1-based) are
+# labbe()'s return for the i-th study plotted, n the number plotted, est the pooled estimate,
+# and xlo/xhi the ends of the effect line (labbe()'s x.vals, which it does not return). The
+# 2×2 tables are those of metafor_mh_data.csv; the IRR data are the IRR|hart and IRR|zeros
+# cases of metafor_es.csv. A model whose estimate is NA has key `error`.
+
+add("meta", metafor_version = as.character(packageVersion("metafor")))
+
+labbe_sets <- c(
+  lapply(mh_data, function(tab) list(data = tab, measures = c("OR", "RR", "RD"))),
+  list(
+    hart = list(data = with(dat.hart1999, data.frame(x1i, t1i, x2i, t2i)), measures = "IRR"),
+    rate_zeros = list(data = data.frame(x1i = c(0, 4, 9), t1i = c(100, 120, 90),
+                                        x2i = c(3, 0, 6), t2i = c(110, 100, 95)),
+                      measures = "IRR")
+  )
+)
+labbe_fit <- function(tab, meas, model) {
+  counts <- if (meas == "IRR") tab[c("x1i", "t1i", "x2i", "t2i")] else tab[c("ai", "bi", "ci", "di")]
+  args <- c(as.list(counts), list(measure = meas))
+  if (model %in% c("REML", "EE")) {
+    do.call(rma, c(args, list(method = model, control = TIGHT)))
+  } else {
+    do.call(rma.mh, c(args, if (model == "MH0") list(add = 0)))
+  }
+}
+for (d in names(labbe_sets)) {
+  tab <- labbe_sets[[d]]$data
+  for (meas in labbe_sets[[d]]$measures) {
+    # glassdelta's meta_mh() takes 2×2 tables only, so the IRR data have no MH cases.
+    models <- if (meas == "IRR") c("REML", "EE") else c("REML", "EE", "MH", "MH0")
+    for (model in models) {
+      case <- paste("labbe", d, meas, model, sep = "|")
+      fit <- suppressWarnings(labbe_fit(tab, meas, model))
+      b <- fit$beta[1]
+      if (is.na(b)) {
+        add(case, error = "NA estimate")
+        next
+      }
+      pdf(NULL)
+      sav <- suppressWarnings(labbe(fit))
+      dev.off()
+      lo <- min(c(sav$x, sav$y))
+      hi <- max(c(sav$x, sav$y))
+      xv <- switch(meas,
+        RD = c(ifelse(b > 0, 0, -b), ifelse(b > 0, 1 - b, 1)),
+        OR = c(lo - (hi - lo), hi + (hi - lo)),
+        c(lo - (hi - lo), ifelse(b > 0, -b, 0))
+      )
+      vals <- list(est = b, n = nrow(sav), xlo = xv[1], xhi = xv[2])
+      for (i in seq_len(nrow(sav))) {
+        vals[[paste0("x_", i)]] <- sav$x[i]
+        vals[[paste0("y_", i)]] <- sav$y[i]
+        vals[[paste0("cex_", i)]] <- sav$cex[i]
+        vals[[paste0("id_", i)]] <- sav$ids[i]
+      }
+      do.call(add, c(list(case), vals))
+    }
+  }
+}
+write_fixture("labbe")
+
 # ── Three-level model: rma.mv(random = ~ 1 | cluster/obs) ────────────────────
 #
 # Case meta3|dataset|method|test, with test z or knha. nlminb optimizes the variance components
