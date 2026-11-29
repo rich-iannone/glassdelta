@@ -392,7 +392,7 @@ def test_meta_mh_omits_nan_counts() -> None:
         res = gd.meta_mh(_TABLE, labels="study", **cols)
     ref = gd.meta_mh(_TABLE.iloc[:5], labels="study", **cols)
     assert res.k == ref.k == 5
-    assert res.log_estimate == ref.log_estimate
+    assert res.estimate == ref.estimate
     assert res.q == ref.q
     all_nan = _TABLE.assign(ai=np.nan)
     with (
