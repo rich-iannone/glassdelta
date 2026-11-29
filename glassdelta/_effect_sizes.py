@@ -26,6 +26,14 @@ def _arr(x: Any) -> NDArray[_F64]:
     return np.asarray(x, dtype=_F64)
 
 
+def _to_frame(data: Any) -> nw.DataFrame[Any]:
+    """`data` as an eager Narwhals frame, collecting a lazy one (a polars LazyFrame, DuckDB, …)."""
+    frame = nw.from_native(data)
+    if isinstance(frame, nw.LazyFrame):
+        return frame.collect()
+    return frame
+
+
 def _hedges_j(df: NDArray[_F64]) -> NDArray[_F64]:
     """Exact small-sample correction J(m) = Γ(m/2) / (√(m/2) Γ((m − 1)/2)).
 
@@ -630,7 +638,8 @@ def effect_size(
     Parameters
     ----------
     data : DataFrame-like
-        Study-level data. Accepts pandas, polars, PyArrow, or any Narwhals-compatible frame.
+        Study-level data. Accepts pandas, polars, PyArrow, or any Narwhals-compatible frame. A
+        lazy frame (a polars `LazyFrame`, a DuckDB relation, …) is collected first.
     measure : str, optional
         Effect-size measure. One of:
 
@@ -740,7 +749,7 @@ def effect_size(
     ```
     """
     if "yi" in col_args:
-        frame = nw.from_native(data, eager_only=True)
+        frame = _to_frame(data)
         return _precomputed(frame, measure, _frame_labels(frame, labels), col_args)
     if measure is None:
         raise ValueError(
@@ -758,7 +767,7 @@ def effect_size(
     if missing:
         raise ValueError(f"measure={measure!r} requires column argument(s): {', '.join(missing)}.")
 
-    frame = nw.from_native(data, eager_only=True)
+    frame = _to_frame(data)
     cols: dict[str, NDArray[_F64]] = {key: _arr(frame[col_args[key]]) for key in required}
     return _compute(measure, cols, _frame_labels(frame, labels), cc, stacklevel=3)
 
