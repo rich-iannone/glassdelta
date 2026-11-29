@@ -43,6 +43,11 @@ def _marks(chart: Any) -> list[str]:
     return [layer["mark"]["type"] for layer in chart.to_dict()["layer"]]
 
 
+def _layer_data(chart: Any, i: int) -> pd.DataFrame:
+    """The rows that layer `i` of `chart` draws."""
+    return pd.DataFrame(chart.layer[i].data.values)
+
+
 # ── labbe_plot() ──────────────────────────────────────────────────────────────
 
 
@@ -85,7 +90,7 @@ class TestLabbePlot:
 
     def test_points_sorted_largest_first(self) -> None:
         m = gd.meta(_es(labels="author"))
-        df = labbe_plot(m).layer[-1].data
+        df = _layer_data(labbe_plot(m), -1)
         assert list(df["size"]) == sorted(df["size"], reverse=True)
         data = _labbe_data(m)
         assert df["label"].iloc[0] == "ABCDE"[int(data["ids"][np.argmax(data["cex"])])]
@@ -93,25 +98,27 @@ class TestLabbePlot:
     def test_back_transform_values(self) -> None:
         m = gd.meta(_es("OR"))
         data = _labbe_data(m)
-        df = labbe_plot(m, back_transform=True).layer[-1].data
+        df = _layer_data(labbe_plot(m, back_transform=True), -1)
         expit = 1.0 / (1.0 + np.exp(-data["x"]))
         np.testing.assert_allclose(np.sort(df["x"]), np.sort(expit))
         # The effect line is a curve when back-transformed.
-        assert len(labbe_plot(m, back_transform=True).layer[1].data) == 101
-        assert len(labbe_plot(m).layer[1].data) == 2
+        assert len(_layer_data(labbe_plot(m, back_transform=True), 1)) == 101
+        assert len(_layer_data(labbe_plot(m), 1)) == 2
 
     def test_rd_back_transform_is_straight(self) -> None:
         m = gd.meta(_es("RD"))
         chart = labbe_plot(m, back_transform=True)
-        assert len(chart.layer[1].data) == 2
-        np.testing.assert_allclose(np.sort(chart.layer[-1].data["x"]), np.sort(_labbe_data(m)["x"]))
+        assert len(_layer_data(chart, 1)) == 2
+        np.testing.assert_allclose(
+            np.sort(_layer_data(chart, -1)["x"]), np.sort(_labbe_data(m)["x"])
+        )
 
     def test_irr(self) -> None:
         es = gd.effect_size(_RATES, measure="IRR", x1i="x1i", t1i="t1i", x2i="x2i", t2i="t2i")
         m = gd.meta(es)
         spec = str(labbe_plot(m).to_dict())
         assert "Log Rate (Group 1)" in spec
-        df = labbe_plot(m, back_transform=True).layer[-1].data
+        df = _layer_data(labbe_plot(m, back_transform=True), -1)
         np.testing.assert_allclose(
             np.sort(df["y"]), np.sort(_RATES["x1i"] / _RATES["t1i"]), rtol=1e-12
         )
@@ -121,7 +128,7 @@ class TestLabbePlot:
         assert _marks(labbe_plot(m, ci=True)) == ["area", "line", "line", "circle"]
         assert _marks(labbe_plot(m, ci=True, pi=True)) == ["area", "area", "line", "line", "circle"]
         chart = labbe_plot(m, pi=True)
-        band = chart.layer[0].data
+        band = _layer_data(chart, 0)
         assert m.pred_low is not None and m.pred_high is not None
         x = np.asarray(band["x"])
         np.testing.assert_allclose(band["y"], m.pred_low + x)
@@ -129,7 +136,7 @@ class TestLabbePlot:
 
     def test_band_back_transformed(self) -> None:
         m = gd.meta(_es())
-        band = labbe_plot(m, ci=True, back_transform=True).layer[0].data
+        band = _layer_data(labbe_plot(m, ci=True, back_transform=True), 0)
         x = np.log(np.asarray(band["x"]))
         np.testing.assert_allclose(band["y"], np.exp(m.ci_low + x))
 
@@ -142,7 +149,7 @@ class TestLabbePlot:
         chart = mh.labbe(pi=True)
         assert chart.to_dict() == labbe_plot(mh, pi=True).to_dict()
         # No prediction interval for a Mantel-Haenszel model, so the band is the CI.
-        band = chart.layer[0].data
+        band = _layer_data(chart, 0)
         np.testing.assert_allclose(band["y"], mh.ci_low + np.asarray(band["x"]))
 
     def test_omitted_studies(self) -> None:
@@ -151,7 +158,7 @@ class TestLabbePlot:
         with pytest.warns(UserWarning, match="omitted"):
             m = gd.meta(gd.effect_size(data, measure="RR", labels="author", **_COUNTS))
         assert m.es.inputs is not None and len(m.es.inputs["ai"]) == 4
-        df = labbe_plot(m).layer[-1].data
+        df = _layer_data(labbe_plot(m), -1)
         assert sorted(df["label"]) == ["A", "C", "D", "E"]
 
     def test_equal_precision(self) -> None:
