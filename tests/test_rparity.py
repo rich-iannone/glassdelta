@@ -396,9 +396,9 @@ _PU_KEYS = {
     "ci_lb": "ci_low",
     "ci_ub": "ci_high",
     "L0": "effect_stat",
-    "pval0": "p_effect",
+    "pval0": "effect_pval",
     "Lpb": "bias_stat",
-    "pvalpb": "p_bias",
+    "pvalpb": "bias_pval",
     "est_fe": "fe_estimate",
     "se_fe": "fe_se",
     "ci_lb_fe": "fe_ci_low",
@@ -441,7 +441,7 @@ def test_rve(case: str) -> None:
         )
 
     ref = RVE[case]
-    assert len(res.coefficients) == int(ref["p"])
+    assert len(res.coef) == int(ref["p"])
     assert res.n_clusters == int(ref["n_clusters"])
     assert res.k == int(ref["k"])
     _check(case, "tau2", res.tau2, TOL_EXACT, RVE)
@@ -449,12 +449,12 @@ def test_rve(case: str) -> None:
         _check(case, "omega2", res.omega2, TOL_EXACT, RVE)
     else:
         _check(case, "i2", res.i2, TOL_EXACT, RVE)
-    for j in range(len(res.coefficients)):
+    for j in range(len(res.coef)):
         for key, values in [
-            ("b", res.coefficients),
+            ("b", res.coef),
             ("se", res.se),
             ("df", res.df),
-            ("pval", res.p_values),
+            ("pval", res.pval),
             ("ci_lb", res.ci_low),
             ("ci_ub", res.ci_high),
         ]:
@@ -495,10 +495,10 @@ def test_fsn(case: str) -> None:
     fs = gd.failsafe(es, alpha=float(variant))
     if prefix == "fsn_rosenthal":
         assert fs.n_rosenthal == int(ref["fsnum"])
-        _check(case, "pval", fs.p_rosenthal, TOL_EXACT, FSN)
+        _check(case, "pval", fs.rosenthal_pval, TOL_EXACT, FSN)
     else:
         assert fs.n_rosenberg == int(ref["fsnum"])
-        _check(case, "pval", fs.p_rosenberg, TOL_EXACT, FSN)
+        _check(case, "pval", fs.rosenberg_pval, TOL_EXACT, FSN)
 
 
 # ── Equivalence (TOST) ──────────────────────────────────────────────────────
@@ -520,8 +520,8 @@ def test_equiv(case: str) -> None:
         ("se", eq.se),
         ("stat_lo", eq.stat_lower),
         ("stat_hi", eq.stat_upper),
-        ("p_lo", eq.p_lower),
-        ("p_hi", eq.p_upper),
+        ("p_lo", eq.pval_lower),
+        ("p_hi", eq.pval_upper),
         ("ci_lb", eq.ci_low),
         ("ci_ub", eq.ci_high),
     ]:
@@ -667,11 +667,11 @@ def test_pubbias_na() -> None:
     with pytest.warns(UserWarning, match=_OMITTED):
         bg = gd.begg_test(es)
     _check("na_ranktest", "tau", bg.tau, TOL_EXACT, NA)
-    _check("na_ranktest", "pval", bg.pvalue, TOL_EXACT, NA)
+    _check("na_ranktest", "pval", bg.pval, TOL_EXACT, NA)
     with pytest.warns(UserWarning, match=_OMITTED):
         fs = gd.failsafe(es)
     assert fs.n_rosenthal == int(NA["na_fsn"]["fsnum"])
-    _check("na_fsn", "pval", fs.p_rosenthal, TOL_EXACT, NA)
+    _check("na_fsn", "pval", fs.rosenthal_pval, TOL_EXACT, NA)
     tf = gd.trimfill(m)
     assert tf.k0 == int(NA["na_trimfill"]["k0"])
     # metafor refits the filled data at its default threshold, so this is looser than TOL_ITER.
@@ -687,8 +687,8 @@ def test_meta_mh_na(case: str) -> None:
     with pytest.warns(UserWarning, match="1 study with NaN counts omitted from meta_mh"):
         res = gd.meta_mh(tab, ai="tpos", bi="tneg", ci="cpos", di="cneg", measure=measure)
     assert res.k == int(NA[case]["k"])
-    _check(case, "est", res.log_estimate, TOL_EXACT, NA)
-    _check(case, "se", res.se_log, TOL_EXACT, NA)
+    _check(case, "est", res.estimate, TOL_EXACT, NA)
+    _check(case, "se", res.se, TOL_EXACT, NA)
     _check(case, "QE", res.q, TOL_EXACT, NA)
 
 
@@ -726,9 +726,9 @@ def test_metareg(case: str) -> None:
     for key, value in [
         ("tau2", mr.tau2),
         ("QM", mr.q_model),
-        ("QMp", mr.q_model_pvalue),
+        ("QMp", mr.q_model_pval),
         ("QE", mr.q_residual),
-        ("QEp", mr.q_residual_pvalue),
+        ("QEp", mr.q_residual_pval),
         ("H2", mr.h2),
     ]:
         _check(case, key, value, TOL_ITER, METAREG)
@@ -768,7 +768,7 @@ def test_subgroup(case: str) -> None:
     sg = gd.subgroup(m, groups)
     assert sg.q_between_df == len(set(groups)) - 1
     _check(case, "QM", sg.q_between, TOL_ITER, SUBGROUP)
-    _check(case, "QMp", sg.q_between_pvalue, TOL_ITER, SUBGROUP)
+    _check(case, "QMp", sg.q_between_pval, TOL_ITER, SUBGROUP)
 
 
 # ── Influence diagnostics ─────────────────────────────────────────────────────
@@ -819,7 +819,7 @@ def test_ranktest(case: str) -> None:
         es = _LFK_EXTRA[dname] if dname in _LFK_EXTRA else _fsn_es(dname)
     bg = gd.begg_test(es)
     _check(case, "tau", bg.tau, TOL_EXACT, RANKTEST)
-    _check(case, "pval", bg.pvalue, TOL_EXACT, RANKTEST)
+    _check(case, "pval", bg.pval, TOL_EXACT, RANKTEST)
 
 
 # ── Leave-one-out and cumulative ──────────────────────────────────────────────
@@ -896,18 +896,15 @@ def test_meta_mh(case: str) -> None:
     res = gd.meta_mh(
         tab, ai="ai", bi="bi", ci="ci", di="di", measure=measure, **_MH_VARIANTS[variant]
     )
-    to_log = np.log if measure != "RD" else (lambda x: x)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        lo, hi = to_log(res.ci_low), to_log(res.ci_high)
     for key, value in [
-        ("est", res.log_estimate),
-        ("se", res.se_log),
-        ("zval", res.z),
-        ("pval", res.p_value),
-        ("ci_lb", lo),
-        ("ci_ub", hi),
+        ("est", res.estimate),
+        ("se", res.se),
+        ("zval", res.zval),
+        ("pval", res.pval),
+        ("ci_lb", res.ci_low),
+        ("ci_ub", res.ci_high),
         ("QE", res.q),
-        ("QEp", res.q_pvalue),
+        ("QEp", res.q_pval),
         ("I2", res.i2),
         ("H2", res.h2),
     ]:
@@ -917,9 +914,9 @@ def test_meta_mh(case: str) -> None:
     if measure == "OR":
         for key, value in [
             ("MH", res.cmh),
-            ("MHp", res.cmh_pvalue),
+            ("MHp", res.cmh_pval),
             ("TA", res.tarone),
-            ("TAp", res.tarone_pvalue),
+            ("TAp", res.tarone_pval),
         ]:
             _check_nan(case, key, value, MH)
         assert res.tarone_df == max(0, int(float(MH[case]["k_pos"])) - 1)
@@ -976,7 +973,7 @@ def test_meta3(case: str) -> None:
     ]:
         _check(case, key, value, TOL_META3, META3)
     _check(case, "QE", res.q, TOL_EXACT, META3)
-    _check(case, "QEp", res.q_pvalue, TOL_EXACT, META3)
+    _check(case, "QEp", res.q_pval, TOL_EXACT, META3)
     # The likelihood matches metafor's at metafor's estimates, and glassdelta's optimum is at
     # least as high.
     reml = method == "REML"
@@ -1043,9 +1040,9 @@ def test_mvmeta(case: str) -> None:
         for m in range(p):
             _check(case, f"T_{j + 1}_{m + 1}", res.T[j, m], TOL_META3, MVMETA)
     _check(case, "QE", res.q, TOL_EXACT, MVMETA)
-    _check(case, "QEp", res.q_pvalue, TOL_EXACT, MVMETA)
+    _check(case, "QEp", res.q_pval, TOL_EXACT, MVMETA)
     _check(case, "QM", res.qm, TOL_META3, MVMETA)
-    _check(case, "QMp", res.qm_pvalue, TOL_META3, MVMETA)
+    _check(case, "QMp", res.qm_pval, TOL_META3, MVMETA)
     # As for meta3: the likelihood matches metafor's at metafor's T, and glassdelta's optimum is
     # at least as high.
     reml = method == "REML"
