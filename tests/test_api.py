@@ -186,7 +186,7 @@ def test_begg_method_ignores_the_settings() -> None:
     for m in (gd.meta(es), gd.meta(es, method="DL", hartung_knapp=True)):
         bg = m.begg_test()
         assert bg.tau == ref.tau
-        assert bg.pvalue == ref.pvalue
+        assert bg.pval == ref.pval
 
 
 def test_begg_method_uses_the_complete_studies() -> None:
@@ -198,3 +198,118 @@ def test_begg_method_uses_the_complete_studies() -> None:
         m = gd.meta(gaps)
     complete = gd.EffectSizeResult(yi=np.delete(es.yi, 2), vi=np.delete(es.vi, 2), measure="OR")
     assert m.begg_test().tau == gd.begg_test(complete).tau
+
+
+# ── Names ─────────────────────────────────────────────────────────────────────
+
+# The naming rule: a result's main test is `pval`, any other is `<test>_pval`, and a z statistic
+# is `zval`. `conf_level` is a CI coverage, `alpha` a significance level.
+_OLD_NAMES = {"z", "se_log", "log_estimate", "ci_level", "coefficients", "t_stats", "coef_names"}
+_OLD_NAMES |= {"hk", "tval", "pvalue", "p_value", "p_values"}
+
+
+def _result_classes() -> list[type]:
+    return [
+        cls
+        for name, cls in inspect.getmembers(gd, inspect.isclass)
+        if name.endswith("Result") and name in gd.__all__
+    ]
+
+
+def test_result_fields_follow_the_naming_rule() -> None:
+    for cls in _result_classes():
+        for name in inspect.signature(cls.__init__).parameters:
+            assert name not in _OLD_NAMES, f"{cls.__name__}.{name}"
+            assert not name.startswith("p_"), f"{cls.__name__}.{name}"
+            assert not name.endswith(("pvalue", "p_value")), f"{cls.__name__}.{name}"
+
+
+def test_function_arguments_follow_the_naming_rule() -> None:
+    for name in gd.__all__:
+        obj = getattr(gd, name)
+        if inspect.isfunction(obj):
+            assert not set(inspect.signature(obj).parameters) & _OLD_NAMES, name
+
+
+# ── Argument validation ───────────────────────────────────────────────────────
+
+_CLUSTER = [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6]
+
+
+def _mv() -> tuple[np.ndarray, list[np.ndarray]]:
+    rng = np.random.default_rng(23)
+    yi = rng.normal(0.3, 0.2, size=(10, 2))
+    return yi, [np.diag(rng.uniform(0.02, 0.05, size=2)) for _ in range(10)]
+
+
+# (call, the spelling it is given, the attribute that holds the choice, its canonical spelling)
+_CHOICES: list[tuple[Callable[[str], Any], str, str, str]] = [
+    (lambda v: gd.meta(_es(), method=v), "reml", "method", "REML"),
+    (lambda v: gd.meta(_es(), method=v), "ce", "method", "FE"),
+    (lambda v: gd.meta(_es(), pi_type=v), "Riley", "pi_type", "riley"),
+    (lambda v: gd.egger_test(_es(), model=v), "LM", "model", "lm"),
+    (lambda v: gd.egger_test(_es(), method=v), "dl", "method", "DL"),
+    (lambda v: gd.egger_test(_es(), predictor=v), "VI", "predictor", "vi"),
+    (lambda v: gd.trimfill(_meta(), side=v), "Right", "side", "right"),
+    (lambda v: gd.trimfill(_meta(), estimator=v), "r0", "estimator", "R0"),
+    (lambda v: gd.meta3(_es(), _CLUSTER, method=v), "ml", "method", "ML"),
+    (lambda v: gd.mvmeta(*_mv(), method=v), "ml", "method", "ML"),
+    (lambda v: gd.rve(_es(), _CLUSTER, model=v), "hier", "model", "HIER"),
+    (lambda v: gd.puniform(_meta(), side=v), "LEFT", "side", "left"),
+    (lambda v: gd.puniform(_meta(), method=v), "lnp", "method", "LNP"),
+    (lambda v: gd.selection_model(_meta(), alternative=v), "LESS", "alternative", "less"),
+    (
+        lambda v: gd.meta_mh(BCG, ai="tpos", bi="tneg", ci="cpos", di="cneg", measure=v),
+        "rr",
+        "measure",
+        "RR",
+    ),
+]
+
+
+@pytest.mark.parametrize(("call", "given", "attr", "canonical"), _CHOICES)
+def test_choices_ignore_case(
+    call: Callable[[str], Any], given: str, attr: str, canonical: str
+) -> None:
+    assert repr(call(given)) == repr(call(canonical))
+    assert getattr(call(given), attr) == canonical
+
+
+@pytest.mark.parametrize(("call", "given", "attr", "canonical"), _CHOICES)
+def test_unknown_choice_raises(
+    call: Callable[[str], Any], given: str, attr: str, canonical: str
+) -> None:
+    with pytest.raises(ValueError, match=r"Unknown \w+ 'bogus'\. Valid: \""):
+        call("bogus")
+
+
+def test_plot_choices_ignore_case() -> None:
+    pytest.importorskip("altair")
+    m = _meta()
+    assert m.forest(sort_by="Weight").to_json() == m.forest(sort_by="weight").to_json()
+    inf = gd.influence(m)
+    assert inf.plot(stat="DFFITS").to_json() == inf.plot(stat="dffits").to_json()
+    with pytest.raises(ValueError, match="Unknown sort_by 'size'"):
+        m.forest(sort_by="size")
+
+
+_CONF_LEVEL_CALLS: list[Callable[[float], Any]] = [
+    lambda c: gd.meta(_es(), conf_level=c),
+    lambda c: gd.egger_test(_es(), conf_level=c),
+    lambda c: gd.meta3(_es(), _CLUSTER, conf_level=c),
+    lambda c: gd.mvmeta(*_mv(), conf_level=c),
+    lambda c: gd.rve(_es(), _CLUSTER, conf_level=c),
+    lambda c: gd.selection_model(_meta(), conf_level=c),
+    lambda c: gd.puniform(_meta(), conf_level=c),
+    lambda c: gd.meta_mh(BCG, ai="tpos", bi="tneg", ci="cpos", di="cneg", conf_level=c),
+    lambda c: gd.profile_ci(_meta(), conf_level=c),
+]
+
+
+@pytest.mark.parametrize("call", _CONF_LEVEL_CALLS)
+@pytest.mark.parametrize("conf_level", [0.0, 1.0, 1.5, 95, np.nan])
+def test_conf_level_outside_zero_one_raises(
+    call: Callable[[float], Any], conf_level: float
+) -> None:
+    with pytest.raises(ValueError, match=r"`conf_level` must be in \(0, 1\)"):
+        call(conf_level)
