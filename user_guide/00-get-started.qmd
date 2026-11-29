@@ -33,8 +33,8 @@ Every GlassDelta analysis follows the same three-step workflow:
   for random-effects models, from Q for fixed effects)
 - **Forest plots**: study squares sized by weight, summary diamond, back-transformed axes for
   log-scale measures, and a heterogeneity footer
-- **Backend-agnostic input**: narwhals accepts pandas, Polars, or PyArrow DataFrames with identical
-  results
+- **Backend-agnostic input**: narwhals accepts pandas, Polars, or PyArrow DataFrames (and lazy
+  frames, which are collected) with identical results, and pandas is optional
 
 ## How this guide is organized
 
