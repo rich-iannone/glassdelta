@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.stats import norm
 
 import glassdelta as gd
 from glassdelta._models import MetaMHResult, meta_mh
@@ -34,7 +35,7 @@ class TestMetaMH:
     def test_or_estimate_in_range(self, bcg: pd.DataFrame) -> None:
         result = meta_mh(bcg, **self._kw(), measure="OR")
 
-        assert 0.3 < result.estimate < 0.7
+        assert np.log(0.3) < result.estimate < np.log(0.7)
 
     def test_ci_ordered_or(self, bcg: pd.DataFrame) -> None:
         result = meta_mh(bcg, **self._kw(), measure="OR")
@@ -47,10 +48,10 @@ class TestMetaMH:
         assert isinstance(result, MetaMHResult)
         assert result.measure == "RR"
 
-    def test_rr_estimate_positive(self, bcg: pd.DataFrame) -> None:
+    def test_rr_estimate_below_one(self, bcg: pd.DataFrame) -> None:
         result = meta_mh(bcg, **self._kw(), measure="RR")
 
-        assert result.estimate > 0
+        assert result.estimate < 0  # log RR: the vaccine lowers the risk
 
     def test_rd_returns_result(self, bcg: pd.DataFrame) -> None:
         result = meta_mh(bcg, **self._kw(), measure="RD")
@@ -81,14 +82,31 @@ class TestMetaMH:
     def test_p_value_in_unit_interval(self, bcg: pd.DataFrame) -> None:
         result = meta_mh(bcg, **self._kw(), measure="OR")
 
-        assert 0.0 <= result.p_value <= 1.0
+        assert 0.0 <= result.pval <= 1.0
 
     def test_repr_contains_estimate(self, bcg: pd.DataFrame) -> None:
         result = meta_mh(bcg, **self._kw(), measure="OR")
         r = repr(result)
 
         assert "MetaMHResult" in r
-        assert "OR" in r
+        assert "MH estimate (log OR) = " in r
+        assert f"OR = {np.exp(result.estimate):.4f}" in r
+
+    def test_estimate_on_the_analysis_scale(self, bcg: pd.DataFrame) -> None:
+        # As metafor's rma.mh() and meta(): log OR/RR, with the CI on the same scale.
+        for measure in ("OR", "RR"):
+            res = meta_mh(bcg, **self._kw(), measure=measure)
+            crit = float(norm.ppf(0.975))
+
+            assert res.ci_low == pytest.approx(res.estimate - crit * res.se, rel=1e-12)
+            assert res.ci_high == pytest.approx(res.estimate + crit * res.se, rel=1e-12)
+            assert res.zval == pytest.approx(res.estimate / res.se, rel=1e-12)
+
+    def test_rd_repr_has_no_back_transform(self, bcg: pd.DataFrame) -> None:
+        r = repr(meta_mh(bcg, **self._kw(), measure="RD"))
+
+        assert "MH estimate = " in r
+        assert "log" not in r
 
     def test_estimate_ignores_cc(self) -> None:
         # The MH estimate pools the raw counts; `cc` only enters the per-study estimates for Q.
@@ -98,7 +116,7 @@ class TestMetaMH:
         corrected = meta_mh(df, **kw, cc=0.5)
 
         assert raw.estimate == corrected.estimate
-        assert raw.se_log == corrected.se_log
+        assert raw.se == corrected.se
         assert raw.q != corrected.q
 
     def test_estimate_from_raw_counts(self) -> None:
@@ -108,7 +126,7 @@ class TestMetaMH:
         r = np.array([0 * 5, 6 * 274]) / n
         s = np.array([10 * 5, 300 * 29]) / n
 
-        assert res.estimate == pytest.approx(r.sum() / s.sum(), rel=1e-12)
+        assert res.estimate == pytest.approx(np.log(r.sum() / s.sum()), rel=1e-12)
 
     def test_cc_none_drops_zero_cell_studies_from_q(self) -> None:
         df = pd.DataFrame({"a": [0, 6, 3], "b": [10, 300, 40], "c": [5, 29, 8], "d": [5, 274, 35]})
@@ -131,7 +149,7 @@ class TestMetaMH:
     def test_q_is_around_the_mh_estimate(self, bcg: pd.DataFrame) -> None:
         res = meta_mh(bcg, **self._kw(), measure="OR")
         es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
-        q = float(np.sum((es.yi - res.log_estimate) ** 2 / es.vi))
+        q = float(np.sum((es.yi - res.estimate) ** 2 / es.vi))
 
         assert res.q == pytest.approx(q, rel=1e-12)
         assert res.h2 == pytest.approx(q / 12, rel=1e-12)
@@ -152,15 +170,24 @@ class TestMetaMH:
         df = pd.DataFrame({"a": [0, 0, 0], "b": [10, 20, 15], "c": [0, 0, 0], "d": [12, 18, 15]})
         res = meta_mh(df, ai="a", bi="b", ci="c", di="d", measure="RD")
 
-        assert (res.estimate, res.se_log, res.ci_low, res.ci_high) == (0.0, 0.0, 0.0, 0.0)
-        assert np.isnan(res.z) and np.isnan(res.p_value)
-        assert (res.q, res.q_df, res.q_pvalue) == (0.0, 0, 1.0)
+        assert (res.estimate, res.se, res.ci_low, res.ci_high) == (0.0, 0.0, 0.0, 0.0)
+        assert np.isnan(res.zval) and np.isnan(res.pval)
+        assert (res.q, res.q_df, res.q_pval) == (0.0, 0, 1.0)
 
     def test_cmh_and_tarone_for_or(self, bcg: pd.DataFrame) -> None:
         res = meta_mh(bcg, **self._kw(), measure="OR")
 
-        assert res.cmh > 0 and 0.0 <= res.cmh_pvalue <= 1.0
+        assert res.cmh > 0 and 0.0 <= res.cmh_pval <= 1.0
         assert res.tarone > 0 and res.tarone_df == 12
+
+    def test_tarone_at_an_mh_odds_ratio_of_one(self) -> None:
+        # metafor: rma.mh(ai=c(20,10), bi=c(10,10), ci=c(10,20), di=c(10,10))
+        df = pd.DataFrame({"a": [20, 10], "b": [10, 10], "c": [10, 20], "d": [10, 10]})
+        res = meta_mh(df, ai="a", bi="b", ci="c", di="d", measure="OR")
+
+        assert res.estimate == pytest.approx(0.0, abs=1e-15)
+        assert res.tarone == pytest.approx(2.7777777777777777, rel=1e-12)
+        assert res.tarone_pval == pytest.approx(0.0955807045456288, rel=1e-10)
 
     def test_cmh_continuity_correction(self, bcg: pd.DataFrame) -> None:
         corrected = meta_mh(bcg, **self._kw(), measure="OR")
@@ -192,7 +219,7 @@ class TestMetaMH:
         assert res_pl.q == res_pd.q
 
     def test_invalid_measure_raises(self, bcg: pd.DataFrame) -> None:
-        with pytest.raises(ValueError, match="must be"):
+        with pytest.raises(ValueError, match="Unknown measure 'HR'"):
             meta_mh(bcg, **self._kw(), measure="HR")
 
     def test_accessible_from_top_level(self, bcg: pd.DataFrame) -> None:
