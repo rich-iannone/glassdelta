@@ -145,3 +145,22 @@ for name, res in [("MH", result_or), ("IV", result_iv)]:
 For the BCG dataset the two methods agree closely. In sparse-data scenarios the MH estimate is
 generally preferred because it does not require a per-study log transformation and is less
 sensitive to zero-cell continuity corrections.
+
+---
+
+## From an `EffectSizeResult`
+
+`meta_mh()` also takes the `EffectSizeResult` of `effect_size()`, as `meta()` does. It uses the
+2×2 counts and the study labels that the effect sizes keep, and the measure that they were
+computed with (`measure=` picks another of `"OR"`, `"RR"` and `"RD"`). The `es` from above gives
+the same MH-OR as the data frame:
+
+```{python}
+result_es = gd.meta_mh(es)
+print(f"MH-OR = {np.exp(result_es.estimate):.4f}")
+```
+
+The result keeps its per-study effects as `result_es.es`. These are the estimates behind Q, with
+`nan` for the studies left out of Q. `result_es.labbe()` draws their
+[L'Abbé plot](24-labbe-plot.qmd). Effects supplied as they are (`effect_size(df, yi=..., vi=...)`)
+have no counts, so `meta_mh()` can't use them.
