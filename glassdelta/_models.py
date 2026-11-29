@@ -6,6 +6,7 @@ All formulae follow Viechtbauer (2010; metafor) and Borenstein et al. (2009).
 from __future__ import annotations
 
 import warnings
+from collections.abc import Sequence
 from typing import Any
 
 import narwhals as nw
@@ -154,6 +155,22 @@ def _check_meta_result(result: Any, fn: str) -> MetaResult:
             f"{fn}() needs a MetaResult from meta(); got {type(result).__name__}.{hint}"
         )
     return result
+
+
+def _check_choice(name: str, value: Any, choices: Sequence[str]) -> str:
+    """`value` spelled as in `choices` (matched ignoring case), or a ValueError if it isn't one."""
+    if isinstance(value, str):
+        for choice in choices:
+            if value.casefold() == choice.casefold():
+                return choice
+    valid = ", ".join(f'"{c}"' for c in choices)
+    raise ValueError(f"Unknown {name} {value!r}. Valid: {valid}.")
+
+
+def _check_conf_level(conf_level: float) -> None:
+    """Raise a ValueError unless `conf_level` is in (0, 1)."""
+    if not 0.0 < conf_level < 1.0:
+        raise ValueError(f"`conf_level` must be in (0, 1); got {conf_level}.")
 
 
 def _es_or_result(
@@ -489,7 +506,7 @@ class MetaResult:
         Cochran's Q statistic (fixed-effects weights).
     q_df : int
         Degrees of freedom for Q (k - 1).
-    q_pvalue : float
+    q_pval : float
         Two-sided p-value for the Q test of homogeneity.
     k : int
         Number of studies.
@@ -535,7 +552,7 @@ class MetaResult:
         h2: float,
         q: float,
         q_df: int,
-        q_pvalue: float,
+        q_pval: float,
         k: int,
         method: str,
         conf_level: float,
@@ -564,7 +581,7 @@ class MetaResult:
         self.h2 = h2
         self.q = q
         self.q_df = q_df
-        self.q_pvalue = q_pvalue
+        self.q_pval = q_pval
         self.k = k
         self.method = method
         self.conf_level = conf_level
@@ -1227,15 +1244,11 @@ def meta(
     m
     ```
     """
-    method = method.upper()
+    method = _check_choice("method", method, sorted(_METHODS_ALL))
     if method == "CE":
         method = "FE"
-    if method not in _METHODS_ALL:
-        valid = ", ".join(f'"{m}"' for m in sorted(_METHODS_ALL))
-        raise ValueError(f"Unknown method {method!r}. Valid: {valid}.")
-
-    if pi_type not in ("default", "simple", "riley", "t"):
-        raise ValueError(f"`pi_type` must be 'default', 'simple', 'riley' or 't'; got {pi_type!r}.")
+    pi_type = _check_choice("pi_type", pi_type, ("default", "simple", "riley", "t"))
+    _check_conf_level(conf_level)
 
     es, keep = _omit_missing(es, "meta")
     yi = es.yi
@@ -1256,7 +1269,7 @@ def meta(
     wi_fe = 1.0 / vi
     mu_fe, v_fe, q = _pool(yi, wi_fe)
     q_df = k - 1
-    q_pvalue = float(chi2.sf(q, df=q_df)) if q_df > 0 else 1.0
+    q_pval = float(chi2.sf(q, df=q_df)) if q_df > 0 else 1.0
 
     alpha = 1.0 - conf_level
 
@@ -1332,7 +1345,7 @@ def meta(
         h2=h2,
         q=float(q),
         q_df=q_df,
-        q_pvalue=q_pvalue,
+        q_pval=q_pval,
         k=k,
         method=method,
         conf_level=conf_level,
@@ -1529,16 +1542,11 @@ def egger_test(
     k = es.k
     if k < 3:
         raise ValueError(f"egger_test requires k ≥ 3 studies; got k={k}.")
-    if model not in ("rma", "lm"):
-        raise ValueError(f"`model` must be 'rma' or 'lm'; got {model!r}.")
-    if model == "rma" and method not in _METHODS_ALL:
-        raise ValueError(
-            f"Unsupported method {method!r} for egger_test(); use one of {sorted(_METHODS_ALL)}."
-        )
-    if predictor not in _EGGER_PREDICTORS:
-        raise ValueError(
-            f"`predictor` must be one of {list(_EGGER_PREDICTORS)}; got {predictor!r}."
-        )
+    model = _check_choice("model", model, ("rma", "lm"))
+    if model == "rma":
+        method = _check_choice("method", method, sorted(_METHODS_ALL))
+    predictor = _check_choice("predictor", predictor, _EGGER_PREDICTORS)
+    _check_conf_level(conf_level)
 
     yi = es.yi
     vi = es.vi
@@ -1632,9 +1640,9 @@ class BeggResult:
     tau : float
         Kendall's tau-b between the standardized deviations from the fixed-effects estimate
         and the sampling variances.
-    z : float
+    zval : float
         Approximate z-statistic: `tau / sqrt(2*(2k+5) / (9*k*(k-1)))` (metafor reports none).
-    pvalue : float
+    pval : float
         Two-sided p-value for H₀: tau = 0 (no asymmetry): exact without ties, as metafor's
         `ranktest()` asks of R's `cor.test()`, and otherwise the normal approximation with the
         variance corrected for ties.
@@ -1642,14 +1650,14 @@ class BeggResult:
         Number of studies.
     """
 
-    def __init__(self, *, tau: float, z: float, pvalue: float, k: int) -> None:
+    def __init__(self, *, tau: float, zval: float, pval: float, k: int) -> None:
         self.tau = tau
-        self.z = z
-        self.pvalue = pvalue
+        self.zval = zval
+        self.pval = pval
         self.k = k
 
     def __repr__(self) -> str:
-        return f"BeggResult(k={self.k}, tau={self.tau:.4f}, z={self.z:.4f}, p={self.pvalue:.4f})"
+        return f"BeggResult(k={self.k}, tau={self.tau:.4f}, z={self.zval:.4f}, p={self.pval:.4f})"
 
 
 def begg_test(es: EffectSizeResult) -> BeggResult:
@@ -1704,15 +1712,15 @@ def begg_test(es: EffectSizeResult) -> BeggResult:
     # As metafor: the exact p-value unless there are ties, where R's cor.test() falls back to
     # the tie-corrected normal approximation.
     ties = len(np.unique(z_std)) < k or len(np.unique(vi)) < k
-    tau_val, pvalue = _kendalltau(z_std, vi, method="asymptotic" if ties else "exact")
+    tau_val, pval = _kendalltau(z_std, vi, method="asymptotic" if ties else "exact")
     tau_val = float(tau_val)
-    pvalue = min(1.0, float(pvalue))
+    pval = min(1.0, float(pval))
 
     # Approximate z-statistic (Kendall SE formula)
     se_tau = float(np.sqrt(2.0 * (2 * k + 5) / (9.0 * k * (k - 1))))
     z_stat = tau_val / se_tau
 
-    return BeggResult(tau=tau_val, z=z_stat, pvalue=pvalue, k=k)
+    return BeggResult(tau=tau_val, zval=z_stat, pval=pval, k=k)
 
 
 # ── Leave-one-out sensitivity ─────────────────────────────────────────────────
@@ -2007,7 +2015,7 @@ class SubgroupResult:
         adjustment, this is Cochran's Q_total − Σ Q_within. NaN if a subgroup's SE is 0.
     q_between_df : int
         Degrees of freedom for Q_between (number of groups − 1).
-    q_between_pvalue : float
+    q_between_pval : float
         p-value of Q_between under χ²(q_between_df).
     original : MetaResult
         The pooled result for the full dataset (all k studies).
@@ -2032,7 +2040,7 @@ class SubgroupResult:
         results: dict[str, MetaResult],
         q_between: float,
         q_between_df: int,
-        q_between_pvalue: float,
+        q_between_pval: float,
         original: MetaResult,
         groups: list[str],
         k: int,
@@ -2045,7 +2053,7 @@ class SubgroupResult:
         self.results = results
         self.q_between = q_between
         self.q_between_df = q_between_df
-        self.q_between_pvalue = q_between_pvalue
+        self.q_between_pval = q_between_pval
         self.original = original
         self.groups = groups
         self.k = k
@@ -2143,7 +2151,7 @@ class SubgroupResult:
             )
         lines.append(
             f"  Q_between({self.q_between_df}) = {self.q_between:.4f}, "
-            f"p = {self.q_between_pvalue:.4f}"
+            f"p = {self.q_between_pval:.4f}"
         )
         return "\n".join(lines)
 
@@ -2249,16 +2257,16 @@ def subgroup(
     if np.all(se_g > 0.0):
         _, _, q_between = _pool(est_g, 1.0 / se_g**2)
         q_between = float(q_between)
-        q_between_pvalue = float(chi2.sf(q_between, df=q_between_df))
+        q_between_pval = float(chi2.sf(q_between, df=q_between_df))
     else:
-        q_between = q_between_pvalue = float("nan")
+        q_between = q_between_pval = float("nan")
 
     return SubgroupResult(
         group_names=group_names,
         results=results,
         q_between=q_between,
         q_between_df=q_between_df,
-        q_between_pvalue=q_between_pvalue,
+        q_between_pval=q_between_pval,
         original=result,
         groups=group_list,
         k=k,
@@ -2361,13 +2369,13 @@ class MetaRegResult:
         freedom. For a model without moderators, the test of the intercept, as in metafor.
     q_model_df : int
         Number of moderator coefficients (p − 1), or 1 for a model without moderators.
-    q_model_pvalue : float
+    q_model_pval : float
         p-value of the omnibus test.
     q_residual : float
         Residual heterogeneity statistic Q_E, with fixed-effects weights.
     q_residual_df : int
         k − p.
-    q_residual_pvalue : float
+    q_residual_pval : float
         p-value of Q_E under χ²(k − p).
     k : int
         Number of studies.
@@ -2401,10 +2409,10 @@ class MetaRegResult:
         r2: float,
         q_model: float,
         q_model_df: int,
-        q_model_pvalue: float,
+        q_model_pval: float,
         q_residual: float,
         q_residual_df: int,
-        q_residual_pvalue: float,
+        q_residual_pval: float,
         k: int,
         p: int,
         method: str,
@@ -2428,10 +2436,10 @@ class MetaRegResult:
         self.r2 = r2
         self.q_model = q_model
         self.q_model_df = q_model_df
-        self.q_model_pvalue = q_model_pvalue
+        self.q_model_pval = q_model_pval
         self.q_residual = q_residual
         self.q_residual_df = q_residual_df
-        self.q_residual_pvalue = q_residual_pvalue
+        self.q_residual_pval = q_residual_pval
         self.k = k
         self.p = p
         self.method = method
@@ -2580,9 +2588,9 @@ class MetaRegResult:
             )
         lines.append(
             f"  {self._q_model_label()} = {self.q_model:.3f}, "
-            f"p = {self.q_model_pvalue:.4f};  "
+            f"p = {self.q_model_pval:.4f};  "
             f"Q_res({self.q_residual_df}) = {self.q_residual:.3f}, "
-            f"p = {self.q_residual_pvalue:.4f}"
+            f"p = {self.q_residual_pval:.4f}"
         )
         return "\n".join(lines)
 
@@ -2654,7 +2662,7 @@ def metareg(
     wi_fe = 1.0 / vi
     _, cov_fe, resid_fe = _wls_fit(yi, X, wi_fe)
     q_residual = float(np.sum(wi_fe * resid_fe**2))
-    q_residual_pvalue = float(chi2.sf(q_residual, df=df_res))
+    q_residual_pval = float(chi2.sf(q_residual, df=df_res))
     tr_p = float(wi_fe.sum() - np.trace(cov_fe @ ((X.T * wi_fe**2) @ X)))
     vt = df_res / tr_p
 
@@ -2699,15 +2707,15 @@ def metareg(
     btt = slice(1, p) if p > 1 else slice(0, 1)
     q_model_df = max(p - 1, 1)
     if hk and not np.all(se_arr[btt] > 0.0):
-        q_model, q_model_pvalue = float("nan"), float("nan")
+        q_model, q_model_pval = float("nan"), float("nan")
     else:
         beta_mods = beta[btt]
         q_model = float(beta_mods @ np.linalg.solve(cov_beta[btt, btt], beta_mods))
         if df is None:
-            q_model_pvalue = float(chi2.sf(q_model, df=q_model_df))
+            q_model_pval = float(chi2.sf(q_model, df=q_model_df))
         else:
             q_model /= q_model_df
-            q_model_pvalue = float(f_dist.sf(q_model, q_model_df, df))
+            q_model_pval = float(f_dist.sf(q_model, q_model_df, df))
 
     # I², H² and R², as in metafor. R² is the proportional reduction in τ² from the
     # intercept-only model with the same estimator (`result.tau2`); for fixed effects, it is the
@@ -2738,10 +2746,10 @@ def metareg(
         r2=r2,
         q_model=q_model,
         q_model_df=q_model_df,
-        q_model_pvalue=q_model_pvalue,
+        q_model_pval=q_model_pval,
         q_residual=q_residual,
         q_residual_df=df_res,
-        q_residual_pvalue=q_residual_pvalue,
+        q_residual_pval=q_residual_pval,
         k=k,
         p=p,
         method=result.method,
@@ -3281,10 +3289,9 @@ def trimfill(
 
     if k < 3:
         raise ValueError("trimfill requires k >= 3 studies.")
-    if side is not None and side not in ("left", "right"):
-        raise ValueError("`side` must be 'left', 'right' or None.")
-    if estimator not in _TF_ESTIMATORS:
-        raise ValueError(f"`estimator` must be one of {list(_TF_ESTIMATORS)}; got {estimator!r}.")
+    if side is not None:
+        side = _check_choice("side", side, ("left", "right"))
+    estimator = _check_choice("estimator", estimator, _TF_ESTIMATORS)
     if side is None:
         side = _tf_side(yi_orig, vi_orig, result.method)
 
@@ -4240,7 +4247,7 @@ class FailsafeResult:
     n_rosenthal : int
         Rosenthal's fail-safe N: the number of studies with z = 0 that would make the Stouffer
         combined test of all studies non-significant at one-sided level `alpha`.
-    p_rosenthal : float
+    rosenthal_pval : float
         One-sided p-value of the Stouffer test |Σz_i| / √k of the observed studies.
     n_orwin : int or float
         Orwin's fail-safe N: the number of studies with effect `d_missing` that would bring the
@@ -4257,7 +4264,7 @@ class FailsafeResult:
     n_rosenberg : int
         Rosenberg's fail-safe N: the number of studies with effect 0 and average weight that
         would make the fixed-effect z test non-significant at two-sided level `alpha`.
-    p_rosenberg : float
+    rosenberg_pval : float
         Two-sided p-value of the fixed-effect z test of the observed studies.
     k : int
         Number of studies.
@@ -4273,28 +4280,28 @@ class FailsafeResult:
         self,
         *,
         n_rosenthal: int,
-        p_rosenthal: float,
+        rosenthal_pval: float,
         n_orwin: int | float,
         orwin_estimate: float,
         d_target: float,
         d_missing: float,
         weighted: bool,
         n_rosenberg: int,
-        p_rosenberg: float,
+        rosenberg_pval: float,
         k: int,
         alpha: float,
         measure: str,
         original: MetaResult | None,
     ) -> None:
         self.n_rosenthal = n_rosenthal
-        self.p_rosenthal = p_rosenthal
+        self.rosenthal_pval = rosenthal_pval
         self.n_orwin = n_orwin
         self.orwin_estimate = orwin_estimate
         self.d_target = d_target
         self.d_missing = d_missing
         self.weighted = weighted
         self.n_rosenberg = n_rosenberg
-        self.p_rosenberg = p_rosenberg
+        self.rosenberg_pval = rosenberg_pval
         self.k = k
         self.alpha = alpha
         self.measure = measure
@@ -4311,12 +4318,12 @@ class FailsafeResult:
         return (
             f"FailsafeResult(k={self.k}, alpha={self.alpha})\n"
             f"  Rosenthal's N = {fmt_n(self.n_rosenthal)}  "
-            f"(Stouffer test, one-sided p={fmt_p(self.p_rosenthal)})\n"
+            f"(Stouffer test, one-sided p={fmt_p(self.rosenthal_pval)})\n"
             f"  Orwin's N     = {fmt_n(self.n_orwin)}  "
             f"({mean} mean {self.orwin_estimate:.4f} to target {self.d_target:.4f}; "
             f"missing studies' effect = {self.d_missing:.4f})\n"
             f"  Rosenberg's N = {fmt_n(self.n_rosenberg)}  "
-            f"(fixed-effect z test, two-sided p={fmt_p(self.p_rosenberg)})"
+            f"(fixed-effect z test, two-sided p={fmt_p(self.rosenberg_pval)})"
         )
 
 
@@ -4412,7 +4419,7 @@ def failsafe(
     # Rosenthal: Stouffer's combined z, one-sided.
     sum_z = float(np.sum(yi / np.sqrt(vi)))
     z_alpha = float(norm.isf(alpha))
-    p_rosenthal = float(norm.sf(abs(sum_z) / np.sqrt(k)))
+    rosenthal_pval = float(norm.sf(abs(sum_z) / np.sqrt(k)))
     n_rosenthal = int(_round_fsn(max(0.0, sum_z**2 / z_alpha**2 - k)))
 
     # Orwin: the mean effect, diluted by studies with effect d_missing and the average weight.
@@ -4432,20 +4439,20 @@ def failsafe(
     # Rosenberg: the fixed-effect z test, two-sided.
     sum_w = float(np.sum(w))
     sum_wy = float(np.sum(w * yi))
-    p_rosenberg = float(2.0 * norm.sf(abs(sum_wy) / np.sqrt(sum_w)))
+    rosenberg_pval = float(2.0 * norm.sf(abs(sum_wy) / np.sqrt(sum_w)))
     z_half = float(norm.isf(alpha / 2.0))
     n_rosenberg = int(_round_fsn(max(0.0, ((sum_wy / z_half) ** 2 - sum_w) * k / sum_w)))
 
     return FailsafeResult(
         n_rosenthal=n_rosenthal,
-        p_rosenthal=p_rosenthal,
+        rosenthal_pval=rosenthal_pval,
         n_orwin=n_orwin,
         orwin_estimate=est,
         d_target=target,
         d_missing=float(d_missing),
         weighted=weighted,
         n_rosenberg=n_rosenberg,
-        p_rosenberg=p_rosenberg,
+        rosenberg_pval=rosenberg_pval,
         k=k,
         alpha=alpha,
         measure=es.measure,
@@ -4596,7 +4603,7 @@ class Meta3Result:
         Cochran's Q test for heterogeneity (fixed-effects weights), as in metafor.
     q_df : int
         Degrees of freedom for Q (k − 1).
-    q_pvalue : float
+    q_pval : float
         p-value for Q.
     k : int
         Total number of effect sizes.
@@ -4629,7 +4636,7 @@ class Meta3Result:
         i2_between: float,
         q: float,
         q_df: int,
-        q_pvalue: float,
+        q_pval: float,
         k: int,
         n_clusters: int,
         method: str,
@@ -4650,7 +4657,7 @@ class Meta3Result:
         self.i2_between = i2_between
         self.q = q
         self.q_df = q_df
-        self.q_pvalue = q_pvalue
+        self.q_pval = q_pval
         self.k = k
         self.n_clusters = n_clusters
         self.method = method
@@ -4665,7 +4672,7 @@ class Meta3Result:
         hk = ", HK" if self.hartung_knapp else ""
         stat = f"t({self.k - 1})" if self.hartung_knapp else "z"
         p_str = "< 0.0001" if self.pval < 0.0001 else f"{self.pval:.4f}"
-        q_p_str = "< 0.0001" if self.q_pvalue < 0.0001 else f"{self.q_pvalue:.4f}"
+        q_p_str = "< 0.0001" if self.q_pval < 0.0001 else f"{self.q_pval:.4f}"
         return (
             f"Meta3Result(method={self.method!r}{hk}, k={self.k}, "
             f"clusters={self.n_clusters}){conv}\n"
@@ -4746,9 +4753,8 @@ def meta3(
     gd.meta3(es, cluster=dat["cluster"])
     ```
     """
-    method = method.upper()
-    if method not in ("REML", "ML"):
-        raise ValueError(f"method must be 'REML' or 'ML'; got {method!r}.")
+    method = _check_choice("method", method, ("REML", "ML"))
+    _check_conf_level(conf_level)
     cluster_arr = np.asarray(cluster)
     if len(cluster_arr) != es.k:
         raise ValueError(
@@ -4818,7 +4824,7 @@ def meta3(
         i2_between=float(i2_between),
         q=q_stat,
         q_df=q_df,
-        q_pvalue=q_pval,
+        q_pval=q_pval,
         k=k,
         n_clusters=n_clusters,
         method=method,
@@ -5189,9 +5195,8 @@ def selection_model(
     ```
     """
     es = _check_meta_result(result, "selection_model").es
-    if alternative not in _SEL_ALTERNATIVES:
-        valid = ", ".join(f'"{a}"' for a in _SEL_ALTERNATIVES)
-        raise ValueError(f"Unknown alternative {alternative!r}. Valid: {valid}.")
+    alternative = _check_choice("alternative", alternative, _SEL_ALTERNATIVES)
+    _check_conf_level(conf_level)
     steps = np.unique(np.atleast_1d(np.asarray(cuts, dtype=float)))
     if steps.size == 0 or not np.all(np.isfinite(steps)) or steps[0] <= 0.0 or steps[-1] > 1.0:
         raise ValueError("`cuts` must be p-values in (0, 1].")
@@ -5397,13 +5402,13 @@ class MvmetaResult:
         fixed-effects fit (T = 0), as metafor's QE.
     q_df : int
         Degrees of freedom for `q` (kp − p).
-    q_pvalue : float
+    q_pval : float
         p-value for `q`.
     qm : float
         Omnibus Wald test that all p pooled effects are 0, as metafor's QM.
     qm_df : int
         Degrees of freedom for `qm` (p).
-    qm_pvalue : float
+    qm_pval : float
         p-value for `qm`.
     loglik : float
         Log-likelihood (restricted for REML), on metafor's scale.
@@ -5434,10 +5439,10 @@ class MvmetaResult:
         cov_mu: NDArray[_F64],
         q: float,
         q_df: int,
-        q_pvalue: float,
+        q_pval: float,
         qm: float,
         qm_df: int,
-        qm_pvalue: float,
+        qm_pval: float,
         loglik: float,
         p: int,
         k: int,
@@ -5457,10 +5462,10 @@ class MvmetaResult:
         self.cov_mu = cov_mu
         self.q = q
         self.q_df = q_df
-        self.q_pvalue = q_pvalue
+        self.q_pval = q_pval
         self.qm = qm
         self.qm_df = qm_df
-        self.qm_pvalue = qm_pvalue
+        self.qm_pval = qm_pval
         self.loglik = loglik
         self.p = p
         self.k = k
@@ -5485,8 +5490,8 @@ class MvmetaResult:
         if self.p > 1:
             rho = self.rho[np.tril_indices(self.p, -1)]
             lines.append("  ρ (between-study): " + "  ".join(f"{v:.3f}" for v in rho))
-        lines.append(f"  Q({self.q_df}) = {self.q:.4f}  p {fmt_p(self.q_pvalue)}")
-        lines.append(f"  QM({self.qm_df}) = {self.qm:.4f}  p {fmt_p(self.qm_pvalue)}")
+        lines.append(f"  Q({self.q_df}) = {self.q:.4f}  p {fmt_p(self.q_pval)}")
+        lines.append(f"  QM({self.qm_df}) = {self.qm:.4f}  p {fmt_p(self.qm_pval)}")
         return "\n".join(lines)
 
 
@@ -5551,11 +5556,8 @@ def mvmeta(
     gd.mvmeta(yi, S)
     ```
     """
-    method = method.upper()
-    if method not in ("REML", "ML"):
-        raise ValueError(f"method must be 'REML' or 'ML'; got {method!r}.")
-    if not 0.0 < conf_level < 1.0:
-        raise ValueError(f"conf_level must be in (0, 1); got {conf_level}.")
+    method = _check_choice("method", method, ("REML", "ML"))
+    _check_conf_level(conf_level)
     yi_mat = np.asarray(yi, dtype=np.float64)
     if yi_mat.ndim != 2:
         raise ValueError("`yi` must be 2-D (k studies × p outcomes).")
@@ -5660,10 +5662,10 @@ def mvmeta(
         cov_mu=cov_mu,
         q=q,
         q_df=q_df,
-        q_pvalue=float(chi2.sf(q, df=q_df)) if q_df > 0 else float("nan"),
+        q_pval=float(chi2.sf(q, df=q_df)) if q_df > 0 else float("nan"),
         qm=qm,
         qm_df=p,
-        qm_pvalue=float(chi2.sf(qm, df=p)),
+        qm_pval=float(chi2.sf(qm, df=p)),
         loglik=float(loglik),
         p=p,
         k=k,
@@ -5991,12 +5993,12 @@ class PuniformResult:
         Upper confidence-interval bound (`nan` if it could not be found).
     effect_stat : float
         Statistic of the test of no effect (H0: the true effect is 0), puniform's `L.0`.
-    p_effect : float
+    effect_pval : float
         One-sided p-value of the test of no effect (likelihood-ratio for method `"ML"`).
     bias_stat : float
         Statistic of the publication-bias test, puniform's `L.pb`: the conditional p-values are
         evaluated at the fixed-effect estimate of all studies.
-    p_bias : float
+    bias_pval : float
         One-sided p-value of the publication-bias test (likelihood-ratio for method `"ML"`).
     fe_estimate : float
         Fixed-effect estimate from all studies, which the bias test uses.
@@ -6030,9 +6032,9 @@ class PuniformResult:
         ci_low: float,
         ci_high: float,
         effect_stat: float,
-        p_effect: float,
+        effect_pval: float,
         bias_stat: float,
-        p_bias: float,
+        bias_pval: float,
         fe_estimate: float,
         fe_se: float,
         fe_ci_low: float,
@@ -6049,9 +6051,9 @@ class PuniformResult:
         self.ci_low = ci_low
         self.ci_high = ci_high
         self.effect_stat = effect_stat
-        self.p_effect = p_effect
+        self.effect_pval = effect_pval
         self.bias_stat = bias_stat
-        self.p_bias = p_bias
+        self.bias_pval = bias_pval
         self.fe_estimate = fe_estimate
         self.fe_se = fe_se
         self.fe_ci_low = fe_ci_low
@@ -6078,8 +6080,8 @@ class PuniformResult:
             f"  fixed effect= {self.fe_estimate:.4f}\n"
             f"  adjusted    = {self.estimate:.4f}  "
             f"{pct}% CI [{self.ci_low:.4f}, {self.ci_high:.4f}]\n"
-            f"  effect test = {self.effect_stat:.4f}  {fmt_p(self.p_effect)}\n"
-            f"  bias test   = {self.bias_stat:.4f}  {fmt_p(self.p_bias)}"
+            f"  effect test = {self.effect_stat:.4f}  {fmt_p(self.effect_pval)}\n"
+            f"  bias test   = {self.bias_stat:.4f}  {fmt_p(self.bias_pval)}"
         )
 
 
@@ -6171,15 +6173,11 @@ def puniform(
     es = _check_meta_result(result, "puniform").es
     if side is None:
         side = "right" if result.estimate >= 0.0 else "left"
-    if side not in _PU_SIDES:
-        raise ValueError(f'Unknown side {side!r}. Valid: "right", "left".')
-    if method not in _PU_METHODS:
-        valid = ", ".join(f'"{m}"' for m in _PU_METHODS)
-        raise ValueError(f"Unknown method {method!r}. Valid: {valid}.")
+    side = _check_choice("side", side, _PU_SIDES)
+    method = _check_choice("method", method, _PU_METHODS)
     if not 0.0 < alpha < 1.0:
         raise ValueError("`alpha` must be in (0, 1).")
-    if not 0.0 < conf_level < 1.0:
-        raise ValueError("`conf_level` must be in (0, 1).")
+    _check_conf_level(conf_level)
 
     vi = np.asarray(es.vi, dtype=float)
     # Work on the right-hand side, as puniform does: flip left-sided effects.
@@ -6218,8 +6216,8 @@ def puniform(
             effect_stat, bias_stat = lr(0.0), lr(fe_est)
         else:
             ci_lo = ci_hi = effect_stat = bias_stat = float("nan")
-        p_effect = float(chi2.sf(effect_stat, df=1))
-        p_bias = float(chi2.sf(bias_stat, df=1))
+        effect_pval = float(chi2.sf(effect_stat, df=1))
+        bias_pval = float(chi2.sf(bias_stat, df=1))
     else:
         from scipy.stats import gamma
 
@@ -6244,13 +6242,13 @@ def puniform(
         if method == "P":
             scale = np.sqrt(k_sig / 12.0)
             effect_stat, bias_stat = (s0 - target) / scale, (s_fe - target) / scale
-            p_effect, p_bias = float(norm.cdf(effect_stat)), float(norm.sf(bias_stat))
+            effect_pval, bias_pval = float(norm.cdf(effect_stat)), float(norm.sf(bias_stat))
         elif method == "LNP":
             effect_stat, bias_stat = s0, s_fe
-            p_effect, p_bias = float(gamma.sf(s0, k_sig)), float(gamma.cdf(s_fe, k_sig))
+            effect_pval, bias_pval = float(gamma.sf(s0, k_sig)), float(gamma.cdf(s_fe, k_sig))
         else:
             effect_stat, bias_stat = s0, s_fe
-            p_effect, p_bias = float(gamma.cdf(s0, k_sig)), float(gamma.sf(s_fe, k_sig))
+            effect_pval, bias_pval = float(gamma.cdf(s0, k_sig)), float(gamma.sf(s_fe, k_sig))
 
     if not np.isfinite(est):
         warnings.warn(
@@ -6275,9 +6273,9 @@ def puniform(
         ci_low=float(lo),
         ci_high=float(hi),
         effect_stat=float(effect_stat),
-        p_effect=p_effect,
+        effect_pval=effect_pval,
         bias_stat=float(bias_stat),
-        p_bias=p_bias,
+        bias_pval=bias_pval,
         fe_estimate=sgn * fe_est,
         fe_se=fe_se,
         fe_ci_low=fe_lo,
@@ -6375,7 +6373,7 @@ class RveResult:
 
     Attributes
     ----------
-    coefficients : ndarray, shape (p,)
+    coef : ndarray, shape (p,)
         Regression coefficients, in the order of the columns of `X`.
     se : ndarray, shape (p,)
         Robust standard errors.
@@ -6383,9 +6381,9 @@ class RveResult:
         Lower CI bounds.
     ci_high : ndarray, shape (p,)
         Upper CI bounds.
-    t_stats : ndarray, shape (p,)
-        t-statistics (coefficients / se).
-    p_values : ndarray, shape (p,)
+    stat : ndarray, shape (p,)
+        t-statistics (coef / se).
+    pval : ndarray, shape (p,)
         Two-sided p-values from t(df).
     df : ndarray, shape (p,)
         Degrees of freedom of each coefficient's t test: Satterthwaite with the small-sample
@@ -6412,19 +6410,19 @@ class RveResult:
         Whether the CR2 small-sample correction and Satterthwaite df were used.
     conf_level : float
         Confidence level.
-    coef_names : list of str
+    predictor_names : list of str
         Names of the coefficients.
     """
 
     def __init__(
         self,
         *,
-        coefficients: NDArray[_F64],
+        coef: NDArray[_F64],
         se: NDArray[_F64],
         ci_low: NDArray[_F64],
         ci_high: NDArray[_F64],
-        t_stats: NDArray[_F64],
-        p_values: NDArray[_F64],
+        stat: NDArray[_F64],
+        pval: NDArray[_F64],
         df: NDArray[_F64],
         V_robust: NDArray[_F64],
         weights: NDArray[_F64],
@@ -6437,14 +6435,14 @@ class RveResult:
         rho: float,
         small_sample: bool,
         conf_level: float,
-        coef_names: list[str],
+        predictor_names: list[str],
     ) -> None:
-        self.coefficients = coefficients
+        self.coef = coef
         self.se = se
         self.ci_low = ci_low
         self.ci_high = ci_high
-        self.t_stats = t_stats
-        self.p_values = p_values
+        self.stat = stat
+        self.pval = pval
         self.df = df
         self.V_robust = V_robust
         self.weights = weights
@@ -6457,7 +6455,7 @@ class RveResult:
         self.rho = rho
         self.small_sample = small_sample
         self.conf_level = conf_level
-        self.coef_names = coef_names
+        self.predictor_names = predictor_names
 
     def __repr__(self) -> str:
         pct = int(self.conf_level * 100)
@@ -6467,11 +6465,11 @@ class RveResult:
             lines.append(f"  τ²={self.tau2:.4f}  I²={self.i2:.2f}%  (rho={self.rho})")
         else:
             lines.append(f"  τ²={self.tau2:.4f}  ω²={self.omega2:.4f}")
-        for j, name in enumerate(self.coef_names):
-            p = self.p_values[j]
+        for j, name in enumerate(self.predictor_names):
+            p = self.pval[j]
             p_str = f"{p:.4f}" if p >= 0.0001 else "<0.0001"
             lines.append(
-                f"  {name:<20s}  est={self.coefficients[j]:.4f}  "
+                f"  {name:<20s}  est={self.coef[j]:.4f}  "
                 f"SE={self.se[j]:.4f}  df={self.df[j]:.2f}  "
                 f"{pct}%CI[{self.ci_low[j]:.4f},{self.ci_high[j]:.4f}]  "
                 f"p={p_str}"
@@ -6491,7 +6489,7 @@ def rve(
     tau2: float | None = None,
     small_sample: bool = True,
     conf_level: float = 0.95,
-    coef_names: list[str] | None = None,
+    predictor_names: list[str] | None = None,
 ) -> RveResult:
     """Apply robust variance estimation (RVE) for dependent effect sizes.
 
@@ -6527,7 +6525,7 @@ def rve(
         robumeta's `small = FALSE`, and clubSandwich's CR1p with `test = "naive-tp"`.
     conf_level : float
         Confidence level for the coefficient CIs. Default 0.95.
-    coef_names : list of str, optional
+    predictor_names : list of str, optional
         Names for the coefficients. Defaults to `['intercept', 'x1', ...]`.
 
     Returns
@@ -6570,8 +6568,7 @@ def rve(
     gd.rve(es, cluster)
     ```
     """
-    if model not in _RVE_MODELS:
-        raise ValueError(f'Unknown model {model!r}. Valid: "CORR", "HIER".')
+    model = _check_choice("model", model, _RVE_MODELS)
     if not 0.0 <= rho <= 1.0:
         raise ValueError("`rho` must be in [0, 1].")
     if tau2 is not None:
@@ -6579,8 +6576,7 @@ def rve(
             raise ValueError('`tau2` can only be fixed for model="CORR".')
         if not (np.isfinite(tau2) and tau2 >= 0.0):
             raise ValueError("`tau2` must be non-negative.")
-    if not 0.0 < conf_level < 1.0:
-        raise ValueError("`conf_level` must be in (0, 1).")
+    _check_conf_level(conf_level)
 
     k = es.k
     cluster_arr = np.asarray(cluster)
@@ -6606,10 +6602,10 @@ def rve(
     p = X_mat.shape[1]
     if np.linalg.matrix_rank(X_mat) < p:
         raise ValueError("`X` is not of full column rank.")
-    if coef_names is None:
-        coef_names = ["intercept"] + [f"x{j}" for j in range(1, p)]
-    elif len(coef_names) != p:
-        raise ValueError(f"`coef_names` must have {p} names.")
+    if predictor_names is None:
+        predictor_names = ["intercept"] + [f"x{j}" for j in range(1, p)]
+    elif len(predictor_names) != p:
+        raise ValueError(f"`predictor_names` must have {p} names.")
 
     _, codes = np.unique(cluster_arr, return_inverse=True)
     codes = codes.reshape(-1)
@@ -6698,17 +6694,17 @@ def rve(
 
     se_arr = np.sqrt(np.diag(V_robust))
     with np.errstate(divide="ignore", invalid="ignore"):  # se = 0 for identical effects
-        t_stats = beta / se_arr
+        stat = beta / se_arr
     t_crit = t_dist.ppf((1.0 + conf_level) / 2.0, df=df_arr)
-    p_values = 2.0 * t_dist.sf(np.abs(t_stats), df=df_arr)
+    pval = 2.0 * t_dist.sf(np.abs(stat), df=df_arr)
 
     return RveResult(
-        coefficients=beta,
+        coef=beta,
         se=se_arr,
         ci_low=beta - t_crit * se_arr,
         ci_high=beta + t_crit * se_arr,
-        t_stats=t_stats,
-        p_values=p_values,
+        stat=stat,
+        pval=pval,
         df=df_arr,
         V_robust=V_robust,
         weights=w,
@@ -6721,7 +6717,7 @@ def rve(
         rho=rho,
         small_sample=small_sample,
         conf_level=conf_level,
-        coef_names=list(coef_names),
+        predictor_names=list(predictor_names),
     )
 
 
@@ -6734,26 +6730,26 @@ class MetaMHResult:
     Attributes
     ----------
     estimate : float
-        MH pooled estimate on the natural scale (OR, RR, or RD). nan when it is undefined (no
-        events in one group across all studies, for OR and RR), as in metafor.
-    log_estimate : float
-        MH pooled estimate on the log scale (for OR and RR; equals `estimate` for RD).
+        MH pooled estimate on the analysis scale: the log odds ratio or log risk ratio, or the
+        risk difference, as metafor's `rma.mh()` reports it (and as `MetaResult` does). Use
+        `np.exp()` for the OR or RR. nan when it is undefined (no events in one group across
+        all studies, for OR and RR), as in metafor.
     ci_low : float
-        Lower CI bound on the natural scale.
+        Lower CI bound, on the same scale.
     ci_high : float
-        Upper CI bound on the natural scale.
-    se_log : float
-        Standard error of the log-scale estimate (or RD directly).
-    z : float
+        Upper CI bound, on the same scale.
+    se : float
+        Standard error of `estimate`.
+    zval : float
         z-statistic.
-    p_value : float
+    pval : float
         Two-tailed p-value.
     q : float
         Cochran's Q test for heterogeneity: the per-study estimates around the MH estimate, with
         inverse-variance weights.
     q_df : int
         Degrees of freedom for Q: the number of studies with a per-study estimate, minus 1.
-    q_pvalue : float
+    q_pval : float
         p-value for Q.
     i2 : float
         I² heterogeneity statistic (%).
@@ -6762,13 +6758,13 @@ class MetaMHResult:
     cmh : float
         Cochran-Mantel-Haenszel test statistic of no association, on 1 df (`"OR"` only; nan
         otherwise).
-    cmh_pvalue : float
+    cmh_pval : float
         p-value for the CMH test.
     tarone : float
         Tarone's test for heterogeneity of the odds ratios (`"OR"` only; nan otherwise).
     tarone_df : int
         Degrees of freedom for Tarone's test: the number of informative tables, minus 1.
-    tarone_pvalue : float
+    tarone_pval : float
         p-value for Tarone's test (nan with fewer than two informative tables).
     k : int
         Number of studies.
@@ -6782,43 +6778,41 @@ class MetaMHResult:
         self,
         *,
         estimate: float,
-        log_estimate: float,
         ci_low: float,
         ci_high: float,
-        se_log: float,
-        z: float,
-        p_value: float,
+        se: float,
+        zval: float,
+        pval: float,
         q: float,
         q_df: int,
-        q_pvalue: float,
+        q_pval: float,
         i2: float,
         h2: float,
         cmh: float,
-        cmh_pvalue: float,
+        cmh_pval: float,
         tarone: float,
         tarone_df: int,
-        tarone_pvalue: float,
+        tarone_pval: float,
         k: int,
         measure: str,
         conf_level: float,
     ) -> None:
         self.estimate = estimate
-        self.log_estimate = log_estimate
         self.ci_low = ci_low
         self.ci_high = ci_high
-        self.se_log = se_log
-        self.z = z
-        self.p_value = p_value
+        self.se = se
+        self.zval = zval
+        self.pval = pval
         self.q = q
         self.q_df = q_df
-        self.q_pvalue = q_pvalue
+        self.q_pval = q_pval
         self.i2 = i2
         self.h2 = h2
         self.cmh = cmh
-        self.cmh_pvalue = cmh_pvalue
+        self.cmh_pval = cmh_pval
         self.tarone = tarone
         self.tarone_df = tarone_df
-        self.tarone_pvalue = tarone_pvalue
+        self.tarone_pval = tarone_pval
         self.k = k
         self.measure = measure
         self.conf_level = conf_level
@@ -6828,18 +6822,26 @@ class MetaMHResult:
             return "< 0.0001" if p < 0.0001 else f"{p:.4f}"
 
         pct = int(self.conf_level * 100)
+        scale = "" if self.measure == "RD" else f" (log {self.measure})"
         lines = [
             f"MetaMHResult(measure={self.measure!r}, k={self.k})",
-            f"  MH estimate = {self.estimate:.4f}  "
+            f"  MH estimate{scale} = {self.estimate:.4f}  SE = {self.se:.4f}  "
             f"{pct}% CI [{self.ci_low:.4f}, {self.ci_high:.4f}]",
-            f"  z = {self.z:.4f}  p = {fmt_p(self.p_value)}",
-            f"  Q({self.q_df}) = {self.q:.4f}  p(Q) = {fmt_p(self.q_pvalue)}  "
+        ]
+        if self.measure != "RD":
+            lines.append(
+                f"  {self.measure} = {np.exp(self.estimate):.4f}  "
+                f"{pct}% CI [{np.exp(self.ci_low):.4f}, {np.exp(self.ci_high):.4f}]"
+            )
+        lines += [
+            f"  z = {self.zval:.4f}  p = {fmt_p(self.pval)}",
+            f"  Q({self.q_df}) = {self.q:.4f}  p(Q) = {fmt_p(self.q_pval)}  "
             f"I² = {self.i2:.1f}%  H² = {self.h2:.4f}",
         ]
         if self.measure == "OR":
-            lines.append(f"  CMH = {self.cmh:.4f}  p = {fmt_p(self.cmh_pvalue)}")
+            lines.append(f"  CMH = {self.cmh:.4f}  p = {fmt_p(self.cmh_pval)}")
             lines.append(
-                f"  Tarone({self.tarone_df}) = {self.tarone:.4f}  p = {fmt_p(self.tarone_pvalue)}"
+                f"  Tarone({self.tarone_df}) = {self.tarone:.4f}  p = {fmt_p(self.tarone_pval)}"
             )
         return "\n".join(lines)
 
@@ -6868,7 +6870,8 @@ def meta_mh(
     Tarone's test for heterogeneity.
 
     The per-study estimates are used only for Cochran's Q (and I², H²), which is taken around the
-    MH estimate.
+    MH estimate. The estimate and its CI are on the analysis scale (the log OR or log RR, or the
+    RD), as in `meta()` and metafor.
 
     Parameters
     ----------
@@ -6921,9 +6924,8 @@ def meta_mh(
     gd.meta_mh(bcg, ai="tpos", bi="tneg", ci="cpos", di="cneg", measure="OR")
     ```
     """
-    measure = measure.upper()
-    if measure not in {"OR", "RR", "RD"}:
-        raise ValueError(f"measure must be 'OR', 'RR', or 'RD'; got {measure!r}.")
+    measure = _check_choice("measure", measure, ("OR", "RR", "RD"))
+    _check_conf_level(conf_level)
 
     frame = nw.from_native(data, eager_only=True)
     a, b, c, d = (np.asarray(frame[col].to_numpy(), dtype=np.float64) for col in (ai, bi, ci, di))
@@ -7039,11 +7041,6 @@ def meta_mh(
     else:
         z_stat = beta / se
     p_val = float(2.0 * norm.sf(abs(z_stat))) if not np.isnan(z_stat) else nan
-    lo, hi = beta - z_crit * se, beta + z_crit * se
-    if measure == "RD":
-        estimate, ci_lo, ci_hi = beta, lo, hi
-    else:
-        estimate, ci_lo, ci_hi = float(np.exp(beta)), float(np.exp(lo)), float(np.exp(hi))
 
     # Heterogeneity, from the per-study estimates (escalc's, with `drop00` and Inf/NaN as NA).
     with warnings.catch_warnings():
@@ -7064,23 +7061,22 @@ def meta_mh(
         q_stat, q_df, q_pval, i2, h2 = 0.0, 0, 1.0, 0.0, 1.0
 
     return MetaMHResult(
-        estimate=estimate,
-        log_estimate=beta,
-        ci_low=ci_lo,
-        ci_high=ci_hi,
-        se_log=se,
-        z=z_stat,
-        p_value=p_val,
+        estimate=beta,
+        ci_low=beta - z_crit * se,
+        ci_high=beta + z_crit * se,
+        se=se,
+        zval=z_stat,
+        pval=p_val,
         q=q_stat,
         q_df=q_df,
-        q_pvalue=q_pval,
+        q_pval=q_pval,
         i2=i2,
         h2=h2,
         cmh=cmh,
-        cmh_pvalue=cmh_p,
+        cmh_pval=cmh_p,
         tarone=tarone,
         tarone_df=tarone_df,
-        tarone_pvalue=tarone_p,
+        tarone_pval=tarone_p,
         k=k,
         measure=measure,
         conf_level=conf_level,
@@ -7110,22 +7106,22 @@ class EquivResult:
         Test statistic (estimate − lower) / se for H₀: θ ≤ lower.
     stat_upper : float
         Test statistic (estimate − upper) / se for H₀: θ ≥ upper.
-    p_lower : float
+    pval_lower : float
         One-sided p-value for the lower bound test.
-    p_upper : float
+    pval_upper : float
         One-sided p-value for the upper bound test.
-    p_tost : float
-        Combined TOST p-value: max(p_lower, p_upper).
+    pval : float
+        Combined TOST p-value: max(pval_lower, pval_upper).
     alpha : float
         Significance level of each one-sided test.
     equivalent : bool
-        `True` when `p_tost < alpha` (equivalence established).
+        `True` when `pval < alpha` (equivalence established).
     ci_low : float
         Lower bound of the `(1 − 2*alpha)*100%` CI used for the CI-based
         equivalence decision.
     ci_high : float
         Upper bound of the `(1 − 2*alpha)*100%` CI.
-    ci_level : float
+    conf_level : float
         Confidence level of the interval used (= 1 − 2*alpha).
     original : MetaResult
         The underlying pooled result.
@@ -7141,14 +7137,14 @@ class EquivResult:
         upper: float,
         stat_lower: float,
         stat_upper: float,
-        p_lower: float,
-        p_upper: float,
-        p_tost: float,
+        pval_lower: float,
+        pval_upper: float,
+        pval: float,
         alpha: float,
         equivalent: bool,
         ci_low: float,
         ci_high: float,
-        ci_level: float,
+        conf_level: float,
         original: MetaResult,
     ) -> None:
         self.estimate = estimate
@@ -7158,27 +7154,27 @@ class EquivResult:
         self.upper = upper
         self.stat_lower = stat_lower
         self.stat_upper = stat_upper
-        self.p_lower = p_lower
-        self.p_upper = p_upper
-        self.p_tost = p_tost
+        self.pval_lower = pval_lower
+        self.pval_upper = pval_upper
+        self.pval = pval
         self.alpha = alpha
         self.equivalent = equivalent
         self.ci_low = ci_low
         self.ci_high = ci_high
-        self.ci_level = ci_level
+        self.conf_level = conf_level
         self.original = original
 
     def __repr__(self) -> str:
         verdict = "EQUIVALENT" if self.equivalent else "not established"
-        p_str = "< 0.0001" if self.p_tost < 0.0001 else f"{self.p_tost:.4f}"
+        p_str = "< 0.0001" if self.pval < 0.0001 else f"{self.pval:.4f}"
         ref = "z" if self.df is None else f"t, df = {self.df}"
         bounds = f"[{self.lower:.4f}, {self.upper:.4f}]"
         return (
             f"EquivResult(bounds={bounds}, α={self.alpha})\n"
             f"  estimate = {self.estimate:.4f}  SE = {self.se:.4f}  ({ref})\n"
-            f"  p_lower  = {self.p_lower:.4f}  p_upper = {self.p_upper:.4f}\n"
-            f"  p_TOST   = {p_str}  →  {verdict}\n"
-            f"  {100 * self.ci_level:g}% CI [{self.ci_low:.4f}, {self.ci_high:.4f}]  "
+            f"  p (lower) = {self.pval_lower:.4f}  p (upper) = {self.pval_upper:.4f}\n"
+            f"  p (TOST)  = {p_str}  →  {verdict}\n"
+            f"  {100 * self.conf_level:g}% CI [{self.ci_low:.4f}, {self.ci_high:.4f}]  "
             f"bounds {bounds}"
         )
 
@@ -7273,7 +7269,7 @@ def equiv_test(
         p_lo = float(norm.sf(stat_lo))
         p_hi = float(norm.cdf(stat_hi))
         crit = float(norm.isf(alpha))
-    p_tost = max(p_lo, p_hi)
+    pval = max(p_lo, p_hi)
 
     return EquivResult(
         estimate=mu,
@@ -7283,14 +7279,14 @@ def equiv_test(
         upper=float(upper),
         stat_lower=stat_lo,
         stat_upper=stat_hi,
-        p_lower=p_lo,
-        p_upper=p_hi,
-        p_tost=p_tost,
+        pval_lower=p_lo,
+        pval_upper=p_hi,
+        pval=pval,
         alpha=alpha,
-        equivalent=p_tost < alpha,
+        equivalent=pval < alpha,
         ci_low=mu - crit * se,
         ci_high=mu + crit * se,
-        ci_level=1.0 - 2.0 * alpha,
+        conf_level=1.0 - 2.0 * alpha,
         original=result,
     )
 
@@ -7488,8 +7484,7 @@ def profile_ci(
     es = _check_meta_result(result, "profile_ci").es
     if conf_level is None:
         conf_level = result.conf_level
-    if not 0.0 < conf_level < 1.0:
-        raise ValueError("`conf_level` must be in (0, 1).")
+    _check_conf_level(conf_level)
     yi = np.asarray(es.yi, dtype=float)
     vi = np.asarray(es.vi, dtype=float)
 
