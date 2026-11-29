@@ -6,6 +6,8 @@ publication-ready plots.
 
 from __future__ import annotations
 
+import importlib
+import warnings
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -109,6 +111,84 @@ def _back_transform(x: Any, measure: str) -> Any:
         return np.exp(x)
 
 
+def _json_column(values: Any) -> list[Any]:
+    """Convert one column to JSON values as Altair converts a pandas column.
+
+    The column's type is inferred as pandas infers it: integers stay integers unless the column
+    also has floats or missing values, and NumPy scalars become Python ones. Missing and
+    non-finite floats become `None` (null), as Altair's `sanitize_dataframe()` makes them.
+    """
+    if isinstance(values, np.ndarray):
+        arr = values
+    else:
+        items = list(values)
+        present = [v for v in items if v is not None]
+        numbers = (int, float, np.integer, np.floating)
+        if present and all(isinstance(v, (bool, np.bool_)) for v in items):
+            arr = np.array(items, dtype=bool)
+        elif present and all(
+            isinstance(v, numbers) and not isinstance(v, (bool, np.bool_)) for v in present
+        ):
+            floats = len(present) < len(items) or any(
+                isinstance(v, (float, np.floating)) for v in present
+            )
+            arr = np.array(
+                [np.nan if v is None else v for v in items], dtype=float if floats else int
+            )
+        else:
+            arr = np.empty(len(items), dtype=object)
+            arr[:] = items
+    kind = arr.dtype.kind
+    if kind == "f":
+        return [float(v) if np.isfinite(v) else None for v in arr]
+    if kind in "iu":
+        return [int(v) for v in arr]
+    if kind == "b":
+        return [bool(v) for v in arr]
+    return [
+        None if v is None or (isinstance(v, float) and not np.isfinite(v)) else v
+        for v in arr.tolist()
+    ]
+
+
+def _records(data: dict[str, Any] | list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Rows of JSON values from columns or from rows, as `pd.DataFrame(data)` would give them.
+
+    Rows that lack a key get a missing value there, and the columns are in the order the keys
+    first appear.
+    """
+    if isinstance(data, list):
+        names = list(dict.fromkeys(key for row in data for key in row))
+        data = {name: [row.get(name) for row in data] for name in names}
+    columns = {name: _json_column(values) for name, values in data.items()}
+    return [dict(zip(columns, row, strict=True)) for row in zip(*columns.values(), strict=True)]
+
+
+def _inline(data: dict[str, Any] | list[dict[str, Any]]) -> Any:
+    """Altair data from columns or rows, without a data-frame library.
+
+    The chart spec is the same as for `alt.Chart(pd.DataFrame(data))`: Altair moves the values
+    into the spec's `datasets`, named by a hash of the values. Rows from `_records()` pass through
+    unchanged.
+    """
+    import altair as alt  # pyright: ignore[reportMissingImports]
+
+    return alt.InlineData(values=_records(data))
+
+
+def _native_frame(data: dict[str, list[Any]]) -> Any:
+    """A data frame of `data` in the first of pandas, polars and pyarrow that is installed."""
+    import narwhals as nw
+
+    for backend in ("pandas", "polars", "pyarrow"):
+        try:
+            importlib.import_module(backend)
+        except ImportError:
+            continue
+        return nw.from_dict(data, backend=backend).to_native()
+    raise ImportError("summary_table() needs pandas, polars or pyarrow to build its table.")
+
+
 def summary_table(
     result: MetaResult,
     *,
@@ -130,8 +210,10 @@ def summary_table(
 
     Returns
     -------
-    great_tables.GT or pandas.DataFrame
-        A `GT` object when `great_tables` is available; a plain `DataFrame` otherwise.
+    great_tables.GT or DataFrame
+        A `GT` object when `great_tables` is installed. Otherwise the table's rows as a data frame
+        (pandas, or polars or pyarrow when pandas isn't installed), with the columns `Section`,
+        `Statistic` and `Value`.
 
     Examples
     --------
@@ -152,11 +234,6 @@ def summary_table(
     gd.summary_table(m)
     ```
     """
-    try:
-        import pandas as pd
-    except ImportError as exc:  # pragma: no cover
-        raise ImportError("pandas is required for summary_table.") from exc
-
     if back_transform is None:
         back_transform = (
             result.measure in _LOG_MEASURES
@@ -226,13 +303,21 @@ def summary_table(
     if h2 is not None:
         rows_het.append(("H²", _fmt(float(h2))))
 
+    rows = [("Pooled estimate", *row) for row in rows_est]
+    rows += [("Heterogeneity", *row) for row in rows_het]
+    df = _native_frame(
+        {name: [row[i] for row in rows] for i, name in enumerate(("Section", "Statistic", "Value"))}
+    )
     try:
         import great_tables as gt
+    except ImportError:
+        return df
 
-        _all_rows = [("Pooled estimate", k, v) for k, v in rows_est]
-        _all_rows += [("Heterogeneity", k, v) for k, v in rows_het]
-        df = pd.DataFrame(_all_rows, columns=["Section", "Statistic", "Value"])
-        tbl = (
+    with warnings.catch_warnings():
+        # great_tables marks its pyarrow support as experimental; the table is three columns of
+        # strings.
+        warnings.filterwarnings("ignore", "PyArrow Table support", UserWarning)
+        return (
             gt.GT(df, rowname_col="Statistic", groupname_col="Section")
             .tab_header(
                 title="Meta-Analysis Results",
@@ -245,11 +330,6 @@ def summary_table(
             )
             .tab_options(table_width="400px")
         )
-        return tbl
-    except ImportError:  # pragma: no cover
-        all_rows = [{"Section": "Pooled estimate", "Statistic": k, "Value": v} for k, v in rows_est]
-        all_rows += [{"Section": "Heterogeneity", "Statistic": k, "Value": v} for k, v in rows_het]
-        return pd.DataFrame(all_rows)
 
 
 def forest_plot(
@@ -318,13 +398,6 @@ def forest_plot(
     except ImportError as exc:  # pragma: no cover
         raise ImportError(  # pragma: no cover
             "Altair is required for forest_plot. Install it with `pip install altair`."
-        ) from exc
-
-    try:
-        import pandas as pd  # pyright: ignore[reportMissingImports]
-    except ImportError as exc:  # pragma: no cover
-        raise ImportError(  # pragma: no cover
-            "pandas is required for forest_plot. Install it with `pip install pandas`."
         ) from exc
 
     # ── Back-transform and axis label ─────────────────────────────────────────
@@ -404,54 +477,50 @@ def forest_plot(
     study_rows = list(range(1, k + 1))
     sum_row = k + 2
 
-    # ── DataFrames ────────────────────────────────────────────────────────────
+    # ── Chart data ────────────────────────────────────────────────────────────
 
-    study_df = pd.DataFrame(
-        {
-            "row": study_rows,
-            "label": labels,
-            "yi": yi_show,
-            "ci_low": ci_low_arr,
-            "ci_high": ci_high_arr,
-            "weight": weights,
-            "stat_str": stat_strs,
-            "weight_str": weight_strs,
-            "is_summary": [0] * k,
-        }
-    )
+    study_cols = {
+        "row": study_rows,
+        "label": labels,
+        "yi": yi_show,
+        "ci_low": ci_low_arr,
+        "ci_high": ci_high_arr,
+        "weight": weights,
+        "stat_str": stat_strs,
+        "weight_str": weight_strs,
+        "is_summary": [0] * k,
+    }
 
-    sum_df = pd.DataFrame(
-        {
-            "row": [sum_row],
-            "label": ["Summary"],
-            "yi": [est_show],
-            "ci_low": [sum_ci_low],
-            "ci_high": [sum_ci_high],
-            "weight": [100.0],
-            "stat_str": [sum_stat],
-            "weight_str": [""],
-            "is_summary": [1],
-        }
-    )
+    sum_cols = {
+        "row": [sum_row],
+        "label": ["Summary"],
+        "yi": [est_show],
+        "ci_low": [sum_ci_low],
+        "ci_high": [sum_ci_high],
+        "weight": [100.0],
+        "stat_str": [sum_stat],
+        "weight_str": [""],
+        "is_summary": [1],
+    }
 
     # Header row used for text panels only
-    hdr_df = pd.DataFrame(
-        {
-            "row": [0.0],
-            "label": ["Study"],
-            "yi": [float("nan")],
-            "ci_low": [float("nan")],
-            "ci_high": [float("nan")],
-            "weight": [float("nan")],
-            "stat_str": [f"Estimate [{level_pct}% CI]"],
-            "weight_str": ["Weight"],
-            "is_summary": [2],
-        }
-    )
+    hdr_cols = {
+        "row": [0.0],
+        "label": ["Study"],
+        "yi": [float("nan")],
+        "ci_low": [float("nan")],
+        "ci_high": [float("nan")],
+        "weight": [float("nan")],
+        "stat_str": [f"Estimate [{level_pct}% CI]"],
+        "weight_str": ["Weight"],
+        "is_summary": [2],
+    }
 
-    all_df = pd.concat([hdr_df, study_df, sum_df], ignore_index=True)
-    regular_df = pd.DataFrame(all_df[all_df["is_summary"] == 0])
-    bold_df = pd.DataFrame(all_df[all_df["is_summary"] != 0])
+    study_df = _inline(study_cols)
+    sum_df = _inline(sum_cols)
+    all_rows = _records({c: [*hdr_cols[c], *study_cols[c], *sum_cols[c]] for c in study_cols})
+    regular_df = _inline([r for r in all_rows if r["is_summary"] == 0])
+    bold_df = _inline([r for r in all_rows if r["is_summary"] != 0])
 
     # ── Prediction interval display values ───────────────────────────────────
 
@@ -472,7 +541,7 @@ def forest_plot(
 
     # ── X scale ───────────────────────────────────────────────────────────────
 
-    all_x_vals = [float(v) for v in list(study_df["ci_low"]) + list(study_df["ci_high"])] + [
+    all_x_vals = [float(v) for v in list(ci_low_arr) + list(ci_high_arr)] + [
         sum_ci_low,
         sum_ci_high,
     ]
@@ -566,7 +635,7 @@ def forest_plot(
     )
 
     # Reference line (dashed, at 0 or 1)
-    ref_df = pd.DataFrame({"x": [ref_x]})
+    ref_df = _inline({"x": [ref_x]})
     ref_line = (
         alt.Chart(ref_df)
         .mark_rule(strokeDash=[4, 3], color="#999", strokeWidth=1)
@@ -574,7 +643,7 @@ def forest_plot(
     )
 
     # Separator line between studies and summary
-    sep_df = pd.DataFrame({"y": [k + 1.5]})
+    sep_df = _inline({"y": [k + 1.5]})
     sep_line = (
         alt.Chart(sep_df)
         .mark_rule(color="#ccc", strokeWidth=0.8)
@@ -584,7 +653,7 @@ def forest_plot(
     # PI dashed line at summary row (shown when add_pi and RE model with k ≥ 3)
     pi_layers: list[Any] = []
     if show_pi:
-        pi_df = pd.DataFrame({"pi_lo": [pi_lo_show], "pi_hi": [pi_hi_show], "row": [sum_row]})
+        pi_df = _inline({"pi_lo": [pi_lo_show], "pi_hi": [pi_hi_show], "row": [sum_row]})
         pi_rule = (
             alt.Chart(pi_df)
             .mark_rule(strokeDash=[5, 3], strokeWidth=1.5, color="#1f77b4", opacity=0.65)
@@ -742,13 +811,6 @@ def funnel_plot(
             "Altair is required for funnel_plot. Install it with `pip install altair`."
         ) from exc
 
-    try:
-        import pandas as pd  # pyright: ignore[reportMissingImports]
-    except ImportError as exc:  # pragma: no cover
-        raise ImportError(  # pragma: no cover
-            "pandas is required for funnel_plot. Install it with `pip install pandas`."
-        ) from exc
-
     # ── Back-transform and axis label ─────────────────────────────────────────
 
     measure = es.measure
@@ -786,7 +848,7 @@ def funnel_plot(
         funnel_lo = estimate - conf_z * se_vals
         funnel_hi = estimate + conf_z * se_vals
 
-    funnel_df = pd.DataFrame(
+    funnel_df = _inline(
         {
             "se": np.concatenate([se_vals, se_vals[::-1]]),
             "x": np.concatenate([funnel_hi, funnel_lo[::-1]]),
@@ -795,11 +857,11 @@ def funnel_plot(
 
     # ── Study points ─────────────────────────────────────────────────────────
 
-    study_df = pd.DataFrame({"yi": yi_show, "sei": sei})
+    study_df = _inline({"yi": yi_show, "sei": sei})
 
     # ── Reference line (pooled estimate) ──────────────────────────────────────
 
-    ref_df = pd.DataFrame({"x": [est_show]})
+    ref_df = _inline({"x": [est_show]})
 
     # ── Significance contour lines ────────────────────────────────────────────
     # Centered on the null value (0 for raw scale, 1 for back-transformed).
@@ -829,7 +891,7 @@ def funnel_plot(
             contour_x_vals.extend([float(c_lo.min()), float(c_hi.max())])
             for c_vals in [c_lo, c_hi]:
                 contour_layers.append(
-                    alt.Chart(pd.DataFrame({"se": se_vals, "x": c_vals}))
+                    alt.Chart(_inline({"se": se_vals, "x": c_vals}))
                     .mark_line(color=color, strokeDash=dash, strokeWidth=1, opacity=0.85)
                     .encode(
                         x=alt.X("x:Q"),
@@ -867,7 +929,7 @@ def funnel_plot(
     )
 
     funnel_border_lo = (
-        alt.Chart(pd.DataFrame({"se": se_vals, "x": funnel_lo}))
+        alt.Chart(_inline({"se": se_vals, "x": funnel_lo}))
         .mark_line(strokeDash=[4, 3], color="#1f77b4", strokeWidth=1, opacity=0.6)
         .encode(
             x=alt.X("x:Q", scale=x_scale),
@@ -876,7 +938,7 @@ def funnel_plot(
     )
 
     funnel_border_hi = (
-        alt.Chart(pd.DataFrame({"se": se_vals, "x": funnel_hi}))
+        alt.Chart(_inline({"se": se_vals, "x": funnel_hi}))
         .mark_line(strokeDash=[4, 3], color="#1f77b4", strokeWidth=1, opacity=0.6)
         .encode(
             x=alt.X("x:Q", scale=x_scale),
@@ -994,13 +1056,6 @@ def loo_plot(
             "Altair is required for loo_plot. Install it with `pip install altair`."
         ) from exc
 
-    try:
-        import pandas as pd  # pyright: ignore[reportMissingImports]
-    except ImportError as exc:  # pragma: no cover
-        raise ImportError(  # pragma: no cover
-            "pandas is required for loo_plot. Install it with `pip install pandas`."
-        ) from exc
-
     # -- Back-transform --------------------------------------------------------
 
     measure = loo_result.measure
@@ -1039,7 +1094,7 @@ def loo_plot(
     # Row ordering: first study at top
     rows = list(range(k, 0, -1))
 
-    df = pd.DataFrame(
+    df = _inline(
         {
             "row": rows,
             "label": loo_result.labels,
@@ -1100,7 +1155,7 @@ def loo_plot(
         .encode(x=_x("est"), y=_y(y_hidden))
     )
 
-    ref_df_loo = pd.DataFrame({"x": [orig_est]})
+    ref_df_loo = _inline({"x": [orig_est]})
     ref_line = (
         alt.Chart(ref_df_loo)
         .mark_rule(strokeDash=[4, 3], color="#e07020", strokeWidth=1.5)
@@ -1200,13 +1255,6 @@ def loo_forest_plot(
             "Altair is required for loo_forest_plot. Install it with `pip install altair`."
         ) from exc
 
-    try:
-        import pandas as pd  # pyright: ignore[reportMissingImports]
-    except ImportError as exc:  # pragma: no cover
-        raise ImportError(  # pragma: no cover
-            "pandas is required for loo_forest_plot. Install it with `pip install pandas`."
-        ) from exc
-
     # -- Back-transform --------------------------------------------------------
 
     measure = loo_result.measure
@@ -1255,7 +1303,7 @@ def loo_forest_plot(
     rows = list(range(k, 0, -1))
     HEADER_ROW = k + 1
 
-    df = pd.DataFrame(
+    df = _inline(
         {
             "row": rows,
             "label": loo_result.labels,
@@ -1267,7 +1315,7 @@ def loo_forest_plot(
         }
     )
 
-    header_df = pd.DataFrame(
+    header_df = _inline(
         {
             "row": [HEADER_ROW],
             "label": ["Excluded study"],
@@ -1332,7 +1380,7 @@ def loo_forest_plot(
         .mark_point(filled=True, shape="circle", color="#1f77b4", size=50)
         .encode(x=_x("est"), y=_y(y_hidden))
     )
-    ref_df_lf = pd.DataFrame({"x": [orig_est]})
+    ref_df_lf = _inline({"x": [orig_est]})
     ref_line = (
         alt.Chart(ref_df_lf)
         .mark_rule(strokeDash=[4, 3], color="#e07020", strokeWidth=1.5)
@@ -1452,13 +1500,6 @@ def subgroup_plot(
             "Altair is required for subgroup_plot. Install it with `pip install altair`."
         ) from exc
 
-    try:
-        import pandas as pd  # pyright: ignore[reportMissingImports]
-    except ImportError as exc:  # pragma: no cover
-        raise ImportError(  # pragma: no cover
-            "pandas is required for subgroup_plot. Install it with `pip install pandas`."
-        ) from exc
-
     # -- Back-transform --------------------------------------------------------
 
     measure = sg_result.measure
@@ -1496,7 +1537,7 @@ def subgroup_plot(
     # Rows: G at top -> 1 at bottom
     rows = list(range(G, 0, -1))
 
-    df = pd.DataFrame(
+    df = _inline(
         {
             "row": rows,
             "label": labels,
@@ -1557,7 +1598,7 @@ def subgroup_plot(
         .encode(x=_x("est"), y=_y(y_hidden))
     )
 
-    ref_df_sg = pd.DataFrame({"x": [orig_est]})
+    ref_df_sg = _inline({"x": [orig_est]})
     ref_line = (
         alt.Chart(ref_df_sg)
         .mark_rule(strokeDash=[4, 3], color="#e07020", strokeWidth=1.5)
@@ -1668,12 +1709,6 @@ def grouped_forest_plot(
     except ImportError as exc:  # pragma: no cover
         raise ImportError(  # pragma: no cover
             "Altair is required for grouped_forest_plot. Install it with `pip install altair`."
-        ) from exc
-    try:
-        import pandas as pd  # pyright: ignore[reportMissingImports]
-    except ImportError as exc:  # pragma: no cover
-        raise ImportError(  # pragma: no cover
-            "pandas is required for grouped_forest_plot. Install it with `pip install pandas`."
         ) from exc
 
     # ── Back-transform and axis label ─────────────────────────────────────────
@@ -1796,37 +1831,26 @@ def grouped_forest_plot(
 
     total_rows = current_row
 
-    # ── DataFrames ────────────────────────────────────────────────────────────
+    # ── Chart data ────────────────────────────────────────────────────────────
 
-    ghdr_df = pd.DataFrame(ghdr_data)
-    study_df = pd.DataFrame(study_data)
-    gsum_df = pd.DataFrame(gsum_data)
-    all_sum_df = pd.concat(
-        [gsum_df] + ([pd.DataFrame(overall_data)] if overall_data else []),
-        ignore_index=True,
-    )
+    study_df = _inline(study_data)
+    all_sum_df = _inline(gsum_data + overall_data)
 
-    hdr_df = pd.DataFrame(
-        [
-            {
-                "row": 0.0,
-                "label": "Study",
-                "stat_str": f"Estimate [{level_pct}% CI]",
-                "weight_str": "Weight†",
-            }
-        ]
-    )
+    hdr_data = [
+        {
+            "row": 0.0,
+            "label": "Study",
+            "stat_str": f"Estimate [{level_pct}% CI]",
+            "weight_str": "Weight†",
+        }
+    ]
 
-    # Text DataFrames: bold (header + group headers + subtotals + overall) vs regular (studies)
-    bold_text_df = pd.concat(
-        [
-            hdr_df,
-            ghdr_df,
-            all_sum_df[["row", "label", "stat_str", "weight_str"]],
-        ],
-        ignore_index=True,
+    # Text data: bold (header + group headers + subtotals + overall) vs regular (studies)
+    text_cols = ("row", "label", "stat_str", "weight_str")
+    bold_text_df = _inline(
+        [{c: d[c] for c in text_cols} for d in hdr_data + ghdr_data + gsum_data + overall_data]
     )
-    regular_text_df = study_df[["row", "label", "stat_str", "weight_str"]].copy()
+    regular_text_df = _inline([{c: d[c] for c in text_cols} for d in study_data])
 
     # ── X scale ───────────────────────────────────────────────────────────────
 
@@ -1915,7 +1939,7 @@ def grouped_forest_plot(
     )
 
     # Null reference line
-    ref_df_g = pd.DataFrame({"x": [ref_x]})
+    ref_df_g = _inline({"x": [ref_x]})
     ref_line = (
         alt.Chart(ref_df_g)
         .mark_rule(strokeDash=[4, 3], color="#999", strokeWidth=1)
@@ -1925,7 +1949,7 @@ def grouped_forest_plot(
     # Horizontal separators between subgroup blocks
     sep_layers: list[Any] = []
     if sep_y_vals:
-        sep_df_g = pd.DataFrame({"y": sep_y_vals})
+        sep_df_g = _inline({"y": sep_y_vals})
         sep_lines = (
             alt.Chart(sep_df_g)
             .mark_rule(color="#ccc", strokeWidth=0.8)
@@ -2477,13 +2501,6 @@ def cumulative_forest_plot(
             "Altair is required for cumulative_forest_plot. Install it with `pip install altair`."
         ) from exc
 
-    try:
-        import pandas as pd  # pyright: ignore[reportMissingImports]
-    except ImportError as exc:  # pragma: no cover
-        raise ImportError(  # pragma: no cover
-            "pandas is required for cumulative_forest_plot. Install it with `pip install pandas`."
-        ) from exc
-
     # ── Back-transform and axis label ─────────────────────────────────────────
 
     measure = result.measure
@@ -2550,22 +2567,18 @@ def cumulative_forest_plot(
         "stat_str": f"Cumulative estimate [{level_pct}% CI]",
     }
 
-    # DataFrames for text panels
-    hdr_df = pd.DataFrame([hdr_row])
-    all_data_df = pd.DataFrame(all_data_rows)
+    # Data for text panels
+    hdr_df = _inline([hdr_row])
+    all_data_df = _inline(all_data_rows)
 
-    # Valid-only DataFrame for forest marks
-    valid_df = (
-        pd.DataFrame(valid_rows)
-        if valid_rows
-        else pd.DataFrame(columns=["row", "label", "est", "ci_low", "ci_high", "stat_str", "k_str"])
-    )
+    # Valid-only data for forest marks
+    valid_df = _inline(valid_rows)
 
     # ── Reference line (full-data estimate) ───────────────────────────────────
 
     orig_est_raw = result.original.estimate
     ref_val = float(_back_transform(orig_est_raw, measure)) if do_bt else float(orig_est_raw)
-    ref_df = pd.DataFrame({"x": [ref_val]})
+    ref_df = _inline({"x": [ref_val]})
 
     # ── X scale ───────────────────────────────────────────────────────────────
 
@@ -2726,12 +2739,6 @@ def trimfill_plot(
     """
     _check_result(result, "TrimFillResult", "trimfill_plot", "trimfill()")
     es = result.original.es
-    try:
-        import pandas as pd  # pyright: ignore[reportMissingImports]
-    except ImportError as exc:  # pragma: no cover
-        raise ImportError(  # pragma: no cover
-            "pandas is required for trimfill_plot. Install it with `pip install pandas`."
-        ) from exc
 
     import altair as alt
 
@@ -2793,14 +2800,14 @@ def trimfill_plot(
         funnel_lo = orig_est_raw - 1.96 * se_vals
         funnel_hi = orig_est_raw + 1.96 * se_vals
 
-    funnel_df = pd.DataFrame(
+    funnel_df = _inline(
         {
             "se": np.concatenate([se_vals, se_vals[::-1]]),
             "x": np.concatenate([funnel_hi, funnel_lo[::-1]]),
         }
     )
-    funnel_lo_df = pd.DataFrame({"se": se_vals, "x": funnel_lo})
-    funnel_hi_df = pd.DataFrame({"se": se_vals, "x": funnel_hi})
+    funnel_lo_df = _inline({"se": se_vals, "x": funnel_lo})
+    funnel_hi_df = _inline({"se": se_vals, "x": funnel_hi})
 
     # ── Scales ────────────────────────────────────────────────────────────────
 
@@ -3060,7 +3067,6 @@ def _influence_stat_plot(
 ) -> Any:
     """Single-statistic lollipop influence plot."""
     import altair as alt
-    import pandas as pd
 
     from glassdelta._models import _check_choice, _influence_cutoffs
 
@@ -3085,11 +3091,11 @@ def _influence_stat_plot(
     rows = [{"label": result.labels[i], "value": float(values[i])} for i in range(k)]
     sort_order = [r["label"] for r in rows]
 
-    df = pd.DataFrame(rows)
+    df = _inline(rows)
     base = alt.Chart(df)
 
-    zero_df = pd.DataFrame(
-        {"x0": [0.0] * k, "x1": df["value"].tolist(), "label": df["label"].tolist()}
+    zero_df = _inline(
+        {"x0": [0.0] * k, "x1": [r["value"] for r in rows], "label": [r["label"] for r in rows]}
     )
     sticks = (
         alt.Chart(zero_df)
@@ -3113,7 +3119,7 @@ def _influence_stat_plot(
     layers = [sticks, dots]
 
     if threshold is not None:
-        ref_df = pd.DataFrame({"x": [threshold]})
+        ref_df = _inline({"x": [threshold]})
         ref = (
             alt.Chart(ref_df)
             .mark_rule(color="orange", strokeDash=[4, 3], strokeWidth=1.0)
@@ -3391,13 +3397,6 @@ def radial_plot(
             "Altair is required for radial_plot. Install it with `pip install altair`."
         ) from exc
 
-    try:
-        import pandas as pd  # pyright: ignore[reportMissingImports]
-    except ImportError as exc:  # pragma: no cover
-        raise ImportError(  # pragma: no cover
-            "pandas is required for radial_plot. Install it with `pip install pandas`."
-        ) from exc
-
     k = es.k
     sei = es.sei
     prec = 1.0 / sei
@@ -3405,13 +3404,13 @@ def radial_plot(
     mu = float(result.estimate)
     study_labels = es.labels if es.labels else [f"Study {i + 1}" for i in range(k)]
 
-    scatter_df = pd.DataFrame({"x": prec, "y": z_vals, "label": study_labels})
+    scatter_df = _inline({"x": prec, "y": z_vals, "label": study_labels})
 
     x_max = float(prec.max()) * 1.15
     line_x = [0.0, x_max]
-    main_df = pd.DataFrame({"x": line_x, "y": [mu * v for v in line_x]})
-    upper_df = pd.DataFrame({"x": line_x, "y": [mu * v + 1.96 for v in line_x]})
-    lower_df = pd.DataFrame({"x": line_x, "y": [mu * v - 1.96 for v in line_x]})
+    main_df = _inline({"x": line_x, "y": [mu * v for v in line_x]})
+    upper_df = _inline({"x": line_x, "y": [mu * v + 1.96 for v in line_x]})
+    lower_df = _inline({"x": line_x, "y": [mu * v - 1.96 for v in line_x]})
 
     x_scale = alt.Scale(domain=[0.0, x_max], zero=True)
     x_enc = alt.X(
@@ -3648,13 +3647,6 @@ def labbe_plot(
             "Altair is required for labbe_plot. Install it with `pip install altair`."
         ) from exc
 
-    try:
-        import pandas as pd  # pyright: ignore[reportMissingImports]
-    except ImportError as exc:  # pragma: no cover
-        raise ImportError(  # pragma: no cover
-            "pandas is required for labbe_plot. Install it with `pip install pandas`."
-        ) from exc
-
     from glassdelta._models import MetaMHResult, MetaResult
 
     if not isinstance(result, (MetaResult, MetaMHResult)):
@@ -3681,16 +3673,17 @@ def labbe_plot(
     xs = np.linspace(x_lo, x_hi, 101 if curved else 2)
     labels = es.labels or [f"Study {i + 1}" for i in range(es.k)]
     order = np.argsort(-data["cex"], kind="stable")  # largest first, as metafor draws them
-    points_df = pd.DataFrame(
+    px, py = transf(data["x"])[order], transf(data["y"])[order]
+    points_df = _inline(
         {
-            "x": transf(data["x"])[order],
-            "y": transf(data["y"])[order],
+            "x": px,
+            "y": py,
             "size": (7.0 * data["cex"][order]) ** 2,
             "label": [labels[i] for i in data["ids"][order]],
         }
     )
-    lo = float(min(points_df["x"].min(), points_df["y"].min()))
-    hi = float(max(points_df["x"].max(), points_df["y"].max()))
+    lo = float(min(px.min(), py.min()))
+    hi = float(max(px.max(), py.max()))
     pad = 0.04 * (hi - lo) if hi > lo else 0.04 * max(abs(hi), 1.0)  # R's default axis padding
     scale = alt.Scale(domain=[lo - pad, hi + pad], nice=False, zero=False)
     x_enc = alt.X("x:Q", scale=scale, axis=alt.Axis(title=f"{label} (Group 2)"))
@@ -3707,7 +3700,7 @@ def labbe_plot(
     if ci:
         bands.append((result.ci_low, result.ci_high, 0.18))
     for band_low, band_high, opacity in bands:
-        band_df = pd.DataFrame(
+        band_df = _inline(
             {"x": transf(xs), "y": transf(band_low + xs), "y2": transf(band_high + xs)}
         )
         layers.append(
@@ -3717,12 +3710,12 @@ def labbe_plot(
         )
     ends = transf(np.array(data["x_vals"]))
     layers.append(
-        alt.Chart(pd.DataFrame({"x": ends, "y": ends}))
+        alt.Chart(_inline({"x": ends, "y": ends}))
         .mark_line(color="#333", strokeWidth=1, clip=True)
         .encode(x=x_enc, y=y_enc)
     )
     layers.append(
-        alt.Chart(pd.DataFrame({"x": transf(xs), "y": transf(b + xs)}))
+        alt.Chart(_inline({"x": transf(xs), "y": transf(b + xs)}))
         .mark_line(color="#e07020", strokeDash=[4, 3], strokeWidth=1.5, clip=True)
         .encode(x=x_enc, y=y_enc)
     )
@@ -3743,7 +3736,7 @@ def labbe_plot(
     )
 
     title = (
-        f"L'Abbé plot ({measure});  k={len(points_df)};  solid = no effect, "
+        f"L'Abbé plot ({measure});  k={len(px)};  solid = no effect, "
         f"dashed = pooled effect;  point size ∝ precision"
     )
     return (
@@ -3812,10 +3805,6 @@ def doi_plot(
         import altair as alt
     except ImportError as exc:  # pragma: no cover
         raise ImportError("Altair is required for doi_plot.") from exc
-    try:
-        import pandas as pd
-    except ImportError as exc:  # pragma: no cover
-        raise ImportError("pandas is required for doi_plot.") from exc
 
     measure = doi_result.measure
     if back_transform is None:
@@ -3834,7 +3823,7 @@ def doi_plot(
     wi_fe = 1.0 / doi_result.vi
     size_norm = np.sqrt(wi_fe / wi_fe.max()) * 200 + 20
 
-    df = pd.DataFrame(
+    df = _inline(
         {
             "x": yi,
             "y": doi_result.abs_zscore,
@@ -3893,7 +3882,7 @@ def doi_plot(
         if back_transform:
             orig_est = float(_back_transform(orig_est, measure))
         ref_line = (
-            alt.Chart(pd.DataFrame({"x": [orig_est]}))
+            alt.Chart(_inline({"x": [orig_est]}))
             .mark_rule(strokeDash=[4, 3], color="#e07020", strokeWidth=1.5)
             .encode(x=alt.X("x:Q", scale=x_scale))
         )
@@ -3964,10 +3953,6 @@ def gosh_plot(
         import altair as alt
     except ImportError as exc:  # pragma: no cover
         raise ImportError("Altair is required for gosh_plot.") from exc
-    try:
-        import pandas as pd
-    except ImportError as exc:  # pragma: no cover
-        raise ImportError("pandas is required for gosh_plot.") from exc
 
     measure = gosh_result.measure
     if back_transform is None:
@@ -3984,7 +3969,7 @@ def gosh_plot(
         estimates = _back_transform(estimates, measure)
         orig_est = float(_back_transform(orig_est, measure))
 
-    df = pd.DataFrame(
+    rows = _records(
         {
             "x": estimates,
             "y": gosh_result.i2s,
@@ -3999,7 +3984,7 @@ def gosh_plot(
     # Inline the points: Altair's default data transformer refuses more than 5000 rows, and an
     # exhaustive GOSH analysis of k = 13 studies already has 8191.
     pts = (
-        alt.Chart(alt.Data(values=df.to_dict(orient="records")))
+        alt.Chart(alt.Data(values=rows))
         .mark_point(filled=True, size=8, opacity=0.3)
         .encode(
             x=alt.X(
@@ -4025,7 +4010,7 @@ def gosh_plot(
         )
     )
 
-    ref_df = pd.DataFrame({"x": [orig_est]})
+    ref_df = _inline({"x": [orig_est]})
     ref_line = (
         alt.Chart(ref_df)
         .mark_rule(strokeDash=[4, 3], color="#e07020", strokeWidth=1.5)
@@ -4109,9 +4094,8 @@ def residual_plot(
     es = reg_result.original.es
     try:
         import altair as alt
-        import pandas as pd
     except ImportError as exc:  # pragma: no cover
-        raise ImportError("altair and pandas are required for residual_plot.") from exc
+        raise ImportError("Altair is required for residual_plot.") from exc
 
     yi_arr = es.yi
     vi_arr = es.vi
@@ -4129,7 +4113,7 @@ def residual_plot(
     sigma = np.sqrt(vi_arr + tau2)
     std_resid = resid / sigma
 
-    df = pd.DataFrame(
+    df = _inline(
         {
             "fitted": fitted,
             "std_resid": std_resid,
@@ -4156,7 +4140,7 @@ def residual_plot(
         )
     )
 
-    ref_df = pd.DataFrame({"y": [0.0]})
+    ref_df = _inline({"y": [0.0]})
     ref = (
         alt.Chart(ref_df)
         .mark_rule(strokeDash=[4, 3], color="#aaa", strokeWidth=1.0)
@@ -4234,9 +4218,8 @@ def qq_plot(
     es = reg_result.original.es
     try:
         import altair as alt
-        import pandas as pd
     except ImportError as exc:  # pragma: no cover
-        raise ImportError("altair and pandas are required for qq_plot.") from exc
+        raise ImportError("Altair is required for qq_plot.") from exc
 
     yi_arr = es.yi
     vi_arr = es.vi
@@ -4264,7 +4247,7 @@ def qq_plot(
     xy_min = min(float(theoretical.min()), float(sorted_resid.min())) - 0.3
     xy_max = max(float(theoretical.max()), float(sorted_resid.max())) + 0.3
 
-    df = pd.DataFrame(
+    df = _inline(
         {
             "theoretical": theoretical,
             "observed": sorted_resid,
@@ -4296,7 +4279,7 @@ def qq_plot(
         )
     )
 
-    diag_df = pd.DataFrame({"x": [xy_min, xy_max], "y": [xy_min, xy_max]})
+    diag_df = _inline({"x": [xy_min, xy_max], "y": [xy_min, xy_max]})
     diag = (
         alt.Chart(diag_df)
         .mark_line(color="#aaa", strokeDash=[4, 3], strokeWidth=1.0)
