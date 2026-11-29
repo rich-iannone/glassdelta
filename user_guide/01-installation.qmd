@@ -12,14 +12,15 @@ pip install glassdelta
 ## Optional extras
 
 The core depends only on Narwhals, NumPy, and SciPy. Visualization and DataFrame backends are
-optional extras:
+optional extras. Install the data-frame library you work with; none of them is required, and the
+plots and tables work without pandas.
 
 | Extra | Adds |
 |---|---|
 | `pd` | pandas (for DataFrame input) |
 | `pl` | Polars (for DataFrame input) |
 | `pa` | PyArrow (for DataFrame input) |
-| `altair` | Altair + vl-convert-python (for forest and funnel plots) |
+| `altair` | Altair + vl-convert-python (for the plots) |
 | `tables` | Great Tables (for summary tables) |
 | `all` | pd, pl, pa, altair, tables |
 
