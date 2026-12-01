@@ -7,8 +7,9 @@ import pytest
 
 import glassdelta as gd
 from glassdelta._effect_sizes import EffectSizeResult
-from glassdelta._models import MetaRegResult, meta, metareg
-from glassdelta._render_gt import qq_plot, residual_plot
+from glassdelta._metareg import MetaRegResult, metareg
+from glassdelta._models import meta
+from glassdelta._render import qq_plot, residual_plot
 
 _RNG = np.random.default_rng(0)
 _K = 15
