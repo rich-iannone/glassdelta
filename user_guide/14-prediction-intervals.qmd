@@ -69,7 +69,7 @@ The pooled estimate suggests a beneficial BCG vaccine effect on average, but the
 prediction interval spans protective to potentially harmful values, reflecting the
 high heterogeneity (τ² ≈ 0.31) across trials conducted in very different settings.
 
-The repr also shows the PI:
+The summary also shows the PI:
 
 ```{python}
 m
