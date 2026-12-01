@@ -14,7 +14,7 @@ from scipy.stats import chi2
 import glassdelta as gd
 from glassdelta import ProfileCIResult, profile_ci
 from glassdelta._effect_sizes import EffectSizeResult
-from glassdelta._models import _ml_profile_loglik
+from glassdelta._inference import _ml_profile_loglik
 
 
 @pytest.fixture(scope="module")
