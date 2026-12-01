@@ -8,7 +8,7 @@ import pytest
 from scipy.stats import norm
 
 import glassdelta as gd
-from glassdelta import _models
+from glassdelta import _multilevel
 
 _YI = np.array(
     [
@@ -176,13 +176,13 @@ class TestMvmetaFit:
         np.testing.assert_allclose(r.ci_high - r.ci_low, 2 * norm.ppf(0.95) * r.se)
 
     def test_not_converged_warns(self, monkeypatch):
-        real = _models.minimize
+        real = _multilevel.minimize
 
         def one_step(*args, **kwargs):
             kwargs["options"] = {"maxiter": 1}
             return real(*args, **kwargs)
 
-        monkeypatch.setattr(_models, "minimize", one_step)
+        monkeypatch.setattr(_multilevel, "minimize", one_step)
         with pytest.warns(RuntimeWarning, match="did not converge"):
             r = gd.mvmeta(_YI, _S)
         assert not r.converged
