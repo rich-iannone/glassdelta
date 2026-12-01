@@ -30,7 +30,9 @@ Cochran's Q exactly.
 **Back-transformation**
 Exponentiating a log-scale effect-size estimate to return it to its natural multiplicative scale.
 For log odds ratios, $\exp(\hat\theta)$ gives the odds ratio. Applied by default in forest plots for
-`OR`, `RR`, `PLO`, and `IRR` measures.
+`OR`, `RR`, `PLO`, and `IRR` measures. Summaries (`summary()`, `to_gt()`, `summary_table()`)
+back-transform every log-scale measure (`OR`, `RR`, `PLO`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`,
+`VR`) by default, as well as `ZCOR` (through `tanh`) and `PFT` (through the inverse arcsine).
 
 **Cochran's Q**
 A chi-squared test statistic for homogeneity. Computed as $Q = \sum w_i (y_i - \hat\mu)^2$ where
@@ -55,7 +57,9 @@ GlassDelta reads data frames through Narwhals, so the functions that take one (`
 polars, PyArrow or any other Narwhals-compatible frame, with the same results. A lazy frame (a
 polars `LazyFrame`, a DuckDB relation, …) is collected first. Per-study arguments such as groups,
 clusters and moderators may be lists, NumPy arrays or series of any of these libraries. No
-data-frame library is required: the plots and tables work without pandas.
+data-frame library is required: the plots and tables work without pandas. The data frames the
+results give back (`to_dataframe()`) come in the input's library, or for array input the first of
+pandas, polars and PyArrow that is installed; `backend=` picks another.
 
 **DerSimonian-Laird (DL)**
 A moment estimator of τ²: $\max(0,\,(Q - (k-1)) / c)$, where $c = \sum w_i - \sum w_i^2 / \sum w_i$.
@@ -89,7 +93,8 @@ continuity correction `cc`, which `meta_mh()` and `labbe_plot()` use. `effect_si
 `ValueError` for impossible inputs, as `escalc()` does, and sets undefined or infinite values to
 `nan` (see **Missing data**). It also takes precomputed effects, `effect_size(df, yi=..., vi=...)`
 (or `sei=`), as metafor's `escalc(yi=, vi=)` does. Their measure is `"GEN"` (generic) unless one
-is named, and they have no `inputs`.
+is named, and they have no `inputs`. Like every result it is a **Result**: `to_dataframe()`
+gives a row per study.
 
 **Fixed effects**
 A pooling model that assumes a single shared true effect. τ² = 0 and weights are $1/v_i$.
@@ -200,7 +205,9 @@ H², Q, Q df, Q p-value, study weights, pooling method, confidence level, and th
 flag, plus the studies it was fitted to as `es`. Also provides `zval`, `pval`, and methods such as
 `forest()`, `funnel()`, `loo()` and `trimfill()`. Because the result carries its studies, the
 functions that take it (`gd.loo(m)`, `gd.subgroup(m, groups)`, `gd.metareg(m, moderators)`, the
-plots, …) need no `EffectSizeResult`.
+plots, …) need no `EffectSizeResult`. As a **Result**, its `to_dataframe()` gives one row of
+its statistics, and `to_dataframe(studies=True)` a row per study with the effect, variance,
+confidence interval and weight.
 
 **Naming conventions**
 The fields and arguments use the same names everywhere, following metafor where it has one. A
@@ -242,6 +249,14 @@ Restricted maximum likelihood. The default τ² estimator in GlassDelta. Account
 the pooled mean by profiling it out of the likelihood before estimating τ², giving less downward
 bias than ML.
 
+**Result**
+The base class of every result object (`gd.Result`), from `EffectSizeResult` and `MetaResult` to
+`ProfileCIResult`. It gives each of them `to_dataframe()` (a data frame with a row per study,
+coefficient or group, or a single row of statistics), `to_dict()` and `to_json()` (the values as
+plain Python or JSON, with `NaN` and infinite values as `null`), `summary()` (a **Summary**) and
+`to_gt()`. In a notebook a result shows as its summary table, and `print()` gives a short text
+form. See [Working with results](43-results.qmd).
+
 **Q_between**
 The test of subgroup differences: Σ w_g (μ̂_g − μ̄)², a Wald-type test of the subgroup estimates
 μ̂_g with weights w_g = 1/SE_g² and weighted mean μ̄. Follows χ²(G − 1) under the null hypothesis
@@ -267,6 +282,13 @@ given (one per study the result was fitted to).
 Re-pooling effect sizes within levels of a categorical moderator and testing whether the group
 estimates differ via Q_between. Implemented by `subgroup()` and visualized by
 `SubgroupResult.plot()`.
+
+**Summary**
+The formatted summary of a result (`gd.Summary`), returned by `Result.summary()`. Its numbers are
+strings with `digits` decimal places, and the estimates of log-scale, `ZCOR` and `PFT` measures are
+back-transformed unless `back_transform=False`. It prints as aligned text, shows as a great_tables
+table in a notebook, and converts with `to_gt()` and `to_dataframe()`. `summary_table(result)` is
+`result.to_gt()`, but returns the summary's data frame when great_tables isn't installed.
 
 **CumulativeResult**
 The return type of `cumulative()`. Holds per-step arrays of pooled estimates, CIs, p-values, τ², I²,
@@ -413,8 +435,8 @@ visualized by `InfluenceResult.plot()`.
 **InfluenceResult**
 The return type of `influence()`. Holds nine per-study arrays (`hat`, `weight`, `rstudent`,
 `dffits`, `cook_d`, `cov_r`, `dfbetas`, `tau2_del`, `q_del`), the `is_influential` flags, study
-labels, and the original `MetaResult`. The repr lists the studies that metafor's criteria flag as
-influential, and those beyond each cutoff.
+labels, and the original `MetaResult`. Printing it lists the studies that metafor's criteria flag as
+influential, and those beyond each cutoff; its summary table marks them with an asterisk.
 
 **Leverage (hat)**
 $h_i = w_i / \sum_j w_j$, with the weights of the full fit: the proportion of the total weight
