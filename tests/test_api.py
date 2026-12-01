@@ -1,6 +1,6 @@
 """The shape of the public API: what `glassdelta` exports, and the methods that wrap functions.
 
-Every plot is a function in `glassdelta._render_gt`, exported from `glassdelta`, and each method
+Every plot is a function in `glassdelta._render`, exported from `glassdelta`, and each method
 that draws a plot is a thin wrapper around one: the same keyword arguments with the same
 defaults, and the same chart. The methods of `MetaResult` that run an analysis wrap the function
 of the same name in the same way.
@@ -17,8 +17,14 @@ import pandas as pd
 import pytest
 
 import glassdelta as gd
-from glassdelta import _models
-from glassdelta import _render_gt as R
+from glassdelta import _inference, _influence, _metareg, _models, _multilevel, _pubbias
+from glassdelta import _render as R
+from glassdelta._render import _diagnostics, _forest, _funnel, _tables
+from glassdelta._render import _metareg as _render_metareg
+
+# The modules of the analyses and of the plots, each with an `__all__` of its public names.
+_MODEL_MODULES = [_models, _metareg, _pubbias, _influence, _multilevel, _inference]
+_RENDER_MODULES = [_forest, _funnel, _diagnostics, _render_metareg, _tables]
 
 BCG = pd.DataFrame(
     {
@@ -83,15 +89,17 @@ def _keywords(func: Callable[..., Any], skip: int) -> dict[str, Any]:
 
 
 def test_every_plot_function_is_exported() -> None:
+    assert sorted(name for module in _RENDER_MODULES for name in module.__all__) == R.__all__
     for name in R.__all__:
         assert name in gd.__all__
         assert getattr(gd, name) is getattr(R, name)
 
 
-def test_every_model_function_is_exported() -> None:
-    for name in _models.__all__:
+@pytest.mark.parametrize("module", _MODEL_MODULES, ids=lambda module: module.__name__)
+def test_every_model_function_is_exported(module: Any) -> None:
+    for name in module.__all__:
         assert name in gd.__all__
-        assert getattr(gd, name) is getattr(_models, name)
+        assert getattr(gd, name) is getattr(module, name)
 
 
 def test_all_names_exist() -> None:
@@ -106,8 +114,9 @@ def test_all_names_exist() -> None:
 def test_every_plot_method_is_listed() -> None:
     found = {
         (cls_name, name)
-        for cls_name, cls in inspect.getmembers(_models, inspect.isclass)
-        if cls.__module__ == _models.__name__
+        for module in _MODEL_MODULES
+        for cls_name, cls in inspect.getmembers(module, inspect.isclass)
+        if cls.__module__ == module.__name__
         for name in _PLOT_METHOD_NAMES
         if name in cls.__dict__
     }
@@ -118,9 +127,7 @@ def test_every_plot_method_is_listed() -> None:
 def test_plot_method_has_the_function_signature(
     cls: str, method: str, function: str, build: Callable[[], Any]
 ) -> None:
-    assert _keywords(getattr(getattr(_models, cls), method), 1) == _keywords(
-        getattr(R, function), 1
-    )
+    assert _keywords(getattr(getattr(gd, cls), method), 1) == _keywords(getattr(R, function), 1)
 
 
 @pytest.mark.parametrize(("cls", "method", "function", "build"), _PLOT_METHODS, ids=_IDS)
