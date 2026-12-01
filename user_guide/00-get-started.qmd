@@ -35,6 +35,8 @@ Every GlassDelta analysis follows the same three-step workflow:
   log-scale measures, and a heterogeneity footer
 - **Backend-agnostic input**: narwhals accepts pandas, Polars, or PyArrow DataFrames (and lazy
   frames, which are collected) with identical results, and pandas is optional
+- **Results as data**: every result converts to a data frame (in the input's library), a
+  dictionary or JSON, and a formatted summary table
 
 ## How this guide is organized
 
@@ -47,3 +49,5 @@ Every GlassDelta analysis follows the same three-step workflow:
   Hartung-Knapp adjustment.
 - **[Forest plots](05-forest-plots.qmd)**: customizing the forest plot, back-transforming axes, and
   reading the heterogeneity footer.
+- **[Working with results](43-results.qmd)**: turning any result into a data frame, JSON, or
+  a summary table.
