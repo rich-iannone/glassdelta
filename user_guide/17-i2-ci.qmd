@@ -53,7 +53,7 @@ print(f"I²      = {m.i2:.1f}%")
 print(f"I² 95%CI = [{m.i2_ci_low:.1f}%, {m.i2_ci_high:.1f}%]")
 ```
 
-The `repr` of `MetaResult` shows the CI inline:
+The summary of `MetaResult` shows the CI too:
 
 ```{python}
 m
