@@ -75,6 +75,8 @@ m = gd.meta(es, method="REML")
 m
 ```
 
+In a notebook a result shows as its summary table; `print(m)` gives a one-line text form instead.
+
 The heterogeneity is large (I² ≈ 93%), which is typical for this dataset. The pooled log OR is about
 −0.74 (OR ≈ 0.48), suggesting vaccination roughly halves the odds of TB infection, though the trials
 differ substantially.
@@ -97,3 +99,4 @@ the x-axis shows odds ratios directly. Pass `back_transform=False` to show log O
 - **[Effect sizes](03-effect-sizes.qmd)**: all seven measures, formulas, and continuity corrections.
 - **[Pooling models](04-pooling.qmd)**: fixed effects, all six τ² estimators, and Hartung-Knapp.
 - **[Forest plots](05-forest-plots.qmd)**: customizing axes, labels, and width.
+- **[Working with results](43-results.qmd)**: results as data frames, JSON, and summary tables.
