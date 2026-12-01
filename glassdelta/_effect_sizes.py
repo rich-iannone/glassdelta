@@ -13,6 +13,9 @@ import narwhals as nw
 import numpy as np
 from numpy.typing import NDArray
 from scipy.special import gammaln
+from scipy.stats import norm
+
+from glassdelta._result import Result, Summary, _estimate_columns, _Format, _frame_library
 
 __all__ = ["EffectSizeResult", "effect_size"]
 
@@ -24,6 +27,11 @@ _F64 = np.float64
 
 def _arr(x: Any) -> NDArray[_F64]:
     return np.asarray(x, dtype=_F64)
+
+
+def _default_labels(k: int) -> list[str]:
+    """The labels of unlabeled studies: `"Study 1"`, `"Study 2"`, …"""
+    return [f"Study {i + 1}" for i in range(k)]
 
 
 def _to_frame(data: Any) -> nw.DataFrame[Any]:
@@ -526,8 +534,11 @@ def _sample_sizes(measure: str, cols: dict[str, NDArray[_F64]]) -> NDArray[_F64]
 # ── Result object ─────────────────────────────────────────────────────────────
 
 
-class EffectSizeResult:
+class EffectSizeResult(Result):
     """Standardized effects and sampling variances for *k* studies.
+
+    `to_dataframe()` gives a row per study, with the columns `label`, `yi`, `vi` and `sei` (and
+    `ni` when known).
 
     Attributes
     ----------
@@ -601,7 +612,7 @@ class EffectSizeResult:
 
     def _subset(self, keep: NDArray[np.bool_]) -> EffectSizeResult:
         """The studies in `keep`, with their labels, sample sizes and inputs."""
-        return EffectSizeResult(
+        es = EffectSizeResult(
             self.yi[keep],
             self.vi[keep],
             self.measure,
@@ -610,11 +621,45 @@ class EffectSizeResult:
             inputs=None if self.inputs is None else {k: x[keep] for k, x in self.inputs.items()},
             cc=self.cc,
         )
+        es._backend = self._backend
+        return es
+
+    def _labels(self) -> list[str]:
+        """The study labels, or `"Study 1"`, `"Study 2"`, … without them."""
+        return list(self.labels) if self.labels is not None else _default_labels(self.k)
 
     @property
     def sei(self) -> NDArray[_F64]:
         """Standard errors (sqrt of sampling variances)."""
         return np.sqrt(self.vi)
+
+    def _columns(self) -> dict[str, Any]:
+        columns: dict[str, Any] = {
+            "label": self._labels(),
+            "yi": self.yi,
+            "vi": self.vi,
+            "sei": self.sei,
+        }
+        if self.ni is not None:
+            columns["ni"] = self.ni
+        return columns
+
+    def _summary(self, fmt: _Format, back_transform: bool) -> Summary:
+        z = float(norm.ppf(0.975))
+        columns = {"Study": self._labels()}
+        columns |= _estimate_columns(
+            fmt,
+            self.measure,
+            self.yi,
+            self.sei,
+            self.yi - z * self.sei,
+            self.yi + z * self.sei,
+            0.95,
+            back_transform,
+        )
+        return Summary(
+            "Effect sizes", subtitle=[f"measure = {self.measure}, k = {self.k}"], columns=columns
+        )
 
     def __repr__(self) -> str:
         known = self.yi[~np.isnan(self.yi)]
@@ -750,7 +795,9 @@ def effect_size(
     """
     if "yi" in col_args:
         frame = _to_frame(data)
-        return _precomputed(frame, measure, _frame_labels(frame, labels), col_args)
+        es = _precomputed(frame, measure, _frame_labels(frame, labels), col_args)
+        es._backend = _frame_library(frame)
+        return es
     if measure is None:
         raise ValueError(
             "effect_size() needs a `measure`, or `yi` with `vi` or `sei` for precomputed effects."
@@ -769,7 +816,9 @@ def effect_size(
 
     frame = _to_frame(data)
     cols: dict[str, NDArray[_F64]] = {key: _arr(frame[col_args[key]]) for key in required}
-    return _compute(measure, cols, _frame_labels(frame, labels), cc, stacklevel=3)
+    es = _compute(measure, cols, _frame_labels(frame, labels), cc, stacklevel=3)
+    es._backend = _frame_library(frame)
+    return es
 
 
 def _frame_labels(frame: Any, labels: str | None) -> list[str] | None:
