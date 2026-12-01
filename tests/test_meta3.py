@@ -1,4 +1,4 @@
-"""Tests for meta3() and Meta3Result (glassdelta._models)."""
+"""Tests for meta3() and Meta3Result (glassdelta._multilevel)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from scipy import stats
 
 import glassdelta as gd
 from glassdelta._effect_sizes import EffectSizeResult
-from glassdelta._models import Meta3Result, meta3
+from glassdelta._multilevel import Meta3Result, meta3
 
 # ── Shared synthetic data ─────────────────────────────────────────────────────
 
@@ -145,9 +145,11 @@ class TestMeta3:
             meta3(_es(), _CLUSTER[:-1])
 
     def test_nonconvergence_warns(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        import glassdelta._models as models
+        import glassdelta._multilevel as multilevel
 
-        monkeypatch.setattr(models, "_meta3_fit", lambda *a, **kw: (np.array([0.1, 0.1]), False))
+        monkeypatch.setattr(
+            multilevel, "_meta3_fit", lambda *a, **kw: (np.array([0.1, 0.1]), False)
+        )
         with pytest.warns(RuntimeWarning, match="did not converge"):
             r = meta3(_es(), _CLUSTER)
         assert not r.converged
