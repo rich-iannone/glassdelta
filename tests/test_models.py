@@ -1,4 +1,4 @@
-"""Tests for glassdelta._models.
+"""Tests for glassdelta._models and glassdelta._heterogeneity.
 
 Reference values are derived analytically from the five-study fixture below. R-parity fixtures
 against metafor will be added in the rparity suite.
@@ -14,9 +14,10 @@ from scipy.stats import chi2, norm
 from scipy.stats import t as t_dist
 
 import glassdelta as gd
-from glassdelta import _models, _render_gt
+from glassdelta import _heterogeneity, _render
 from glassdelta._effect_sizes import EffectSizeResult
-from glassdelta._models import _pool, _tau2, _tau2_mixed, meta
+from glassdelta._heterogeneity import _tau2, _tau2_mixed
+from glassdelta._models import _pool, meta
 
 # ── Shared fixture ────────────────────────────────────────────────────────────
 
@@ -152,7 +153,7 @@ class TestTau2REMLML:
         self, method: str, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         expected = _tau2(YI, VI, method)
-        monkeypatch.setattr(_models, "_FS_MAXITER", 1)
+        monkeypatch.setattr(_heterogeneity, "_FS_MAXITER", 1)
         with pytest.warns(RuntimeWarning, match="did not converge"):
             tau2 = _tau2(YI, VI, method)
         assert tau2 == pytest.approx(expected, rel=1e-6)
@@ -183,23 +184,23 @@ class TestTau2REMLML:
         yi = np.array([1200.0, 850.0, 1430.0, 990.0, 1610.0, 700.0])
         vi = np.array([4.0, 9.0, 6.25, 16.0, 2.25, 12.0])
         expected = _tau2(yi, vi, "REML")
-        monkeypatch.setattr(_models, "_FS_MAXITER", 1)
-        monkeypatch.setattr(_models, "_tau2_upper", lambda yi, vi: 1.0)
+        monkeypatch.setattr(_heterogeneity, "_FS_MAXITER", 1)
+        monkeypatch.setattr(_heterogeneity, "_tau2_upper", lambda yi, vi: 1.0)
         with pytest.warns(RuntimeWarning, match="did not converge"):
             tau2 = _tau2(yi, vi, "REML")
         assert tau2 == pytest.approx(expected, rel=1e-6)
 
     def test_fallback_nonconvergence_warns(self, monkeypatch: pytest.MonkeyPatch) -> None:
         # Every optimizer that stops short must say so, the fallback included.
-        real = _models.minimize_scalar
+        real = _heterogeneity.minimize_scalar
 
         def stops_short(*args: Any, **kwargs: Any) -> Any:
             opt = real(*args, **kwargs)
             opt.success = False
             return opt
 
-        monkeypatch.setattr(_models, "_FS_MAXITER", 1)
-        monkeypatch.setattr(_models, "minimize_scalar", stops_short)
+        monkeypatch.setattr(_heterogeneity, "_FS_MAXITER", 1)
+        monkeypatch.setattr(_heterogeneity, "minimize_scalar", stops_short)
         with pytest.warns(RuntimeWarning) as record:
             _tau2(YI, VI, "REML")
         assert any("did not converge either" in str(w.message) for w in record)
@@ -215,7 +216,7 @@ class TestTau2PM:
         yi = np.array([1200.0, 850.0, 1430.0, 990.0, 1610.0, 700.0])
         vi = np.array([4.0, 9.0, 6.25, 16.0, 2.25, 12.0])
         expected = _tau2(yi, vi, "PM")
-        monkeypatch.setattr(_models, "_tau2_upper", lambda yi, vi: 1.0)
+        monkeypatch.setattr(_heterogeneity, "_tau2_upper", lambda yi, vi: 1.0)
         assert _tau2(yi, vi, "PM") == pytest.approx(expected, rel=1e-10)
 
     def test_nonnegative(self) -> None:
@@ -598,7 +599,7 @@ def test_plots_reject_es(name: str, expected: str) -> None:
         match=rf"^{name}\(\) needs {expected} from .*; got EffectSizeResult\. "
         rf"{article.capitalize()} {cls} keeps the effect sizes it was fitted to",
     ):
-        getattr(_render_gt, name)(_make_es())
+        getattr(_render, name)(_make_es())
 
 
 @pytest.mark.parametrize("name", ["doi", "failsafe"])
