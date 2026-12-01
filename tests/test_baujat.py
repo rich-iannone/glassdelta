@@ -1,4 +1,4 @@
-"""Tests for baujat() and BaujatResult (glassdelta._models / glassdelta._render_gt)."""
+"""Tests for baujat() and BaujatResult (glassdelta._influence / glassdelta._render._diagnostics)."""
 
 from __future__ import annotations
 
@@ -7,8 +7,9 @@ import pytest
 
 import glassdelta as gd
 from glassdelta._effect_sizes import EffectSizeResult
-from glassdelta._models import BaujatResult, baujat, meta
-from glassdelta._render_gt import baujat_plot
+from glassdelta._influence import BaujatResult, baujat
+from glassdelta._models import meta
+from glassdelta._render import baujat_plot
 
 # ── Shared fixture data ───────────────────────────────────────────────────────
 
