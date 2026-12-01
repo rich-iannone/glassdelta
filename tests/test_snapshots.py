@@ -1,4 +1,4 @@
-"""Snapshot tests of the Vega-Lite specs of every plot (glassdelta._render_gt).
+"""Snapshot tests of the Vega-Lite specs of every plot (glassdelta._render).
 
 Each plot's spec is compared with a JSON file in `tests/snapshots/plots/`. A change to a plot,
 intended or not, shows up as a diff of that file. After checking that a change is intended,
@@ -29,7 +29,7 @@ import pandas as pd
 import pytest
 
 import glassdelta as gd
-from glassdelta import _render_gt as R
+from glassdelta import _render as R
 
 pytest.importorskip("altair")
 
