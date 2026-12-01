@@ -1,17 +1,24 @@
-"""Altair renderers for forest and funnel plots.
+"""Altair renderers for the plots, and `summary_table()`.
 
-Uses Altair for the visual forest panel and a multi-panel `hconcat` layout to produce
-publication-ready plots.
+The forest plots use Altair for the visual forest panel and a multi-panel `hconcat` layout to
+produce publication-ready plots.
 """
 
 from __future__ import annotations
 
-import importlib
-import warnings
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from scipy.stats import norm
+
+from glassdelta._result import (
+    _ASIN2_MEASURES,
+    _LOG_MEASURES,
+    _MEASURE_LABELS,
+    _TANH_MEASURES,
+    Result,
+    _back_transform,
+)
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -53,34 +60,6 @@ __all__ = [
     "trimfill_plot",
 ]
 
-_LOG_MEASURES: frozenset[str] = frozenset(
-    {"OR", "RR", "PLO", "IRR", "IR", "ROM", "PETO", "CVR", "VR"}
-)
-_TANH_MEASURES: frozenset[str] = frozenset({"ZCOR"})
-_ASIN2_MEASURES: frozenset[str] = frozenset({"PFT"})
-
-_MEASURE_LABELS: dict[str, tuple[str, str]] = {
-    "SMD": ("Standardized Mean Difference (Hedges' g)", "Hedges' g"),
-    "MD": ("Mean Difference", "Mean Difference"),
-    "OR": ("Odds Ratio", "Log Odds Ratio"),
-    "RR": ("Risk Ratio", "Log Risk Ratio"),
-    "RD": ("Risk Difference", "Risk Difference"),
-    "COR": ("Correlation (r)", "Correlation (r)"),
-    "PLO": ("Proportion", "Logit Proportion"),
-    "PRAW": ("Proportion", "Proportion"),
-    "IRR": ("Incidence Rate Ratio", "Log Incidence Rate Ratio"),
-    "IR": ("Incidence Rate", "Log Incidence Rate"),
-    "ZCOR": ("Correlation (r)", "Fisher's z"),
-    "SMCC": ("Std. Mean Change", "Std. Mean Change"),
-    "SMCR": ("Std. Mean Change", "Std. Mean Change"),
-    "ROM": ("Ratio of Means", "Log Ratio of Means"),
-    "PETO": ("Peto OR", "Log Peto OR"),
-    "PFT": ("Proportion", "FT Double Arcsine"),
-    "MN": ("Mean", "Mean"),
-    "CVR": ("CV Ratio", "Log CV Ratio"),
-    "VR": ("Variability Ratio", "Log Variability Ratio"),
-}
-
 
 def _check_result(obj: Any, expected: str, func: str, source: str) -> None:
     """Raise a TypeError unless `obj` is the `glassdelta._models` class named `expected`."""
@@ -98,17 +77,6 @@ def _check_result(obj: Any, expected: str, func: str, source: str) -> None:
         raise TypeError(
             f"{func}() needs {article} {expected} from {source}; got {type(obj).__name__}.{hint}"
         )
-
-
-def _back_transform(x: Any, measure: str) -> Any:
-    if measure in _TANH_MEASURES:
-        return np.tanh(x)
-    elif measure in _ASIN2_MEASURES:
-        # Simple inverse of the Freeman-Tukey transform (metafor scale, range [0, π/2]); metafor's
-        # transf.ipft.hm refines this with the harmonic mean of the sample sizes
-        return np.sin(np.clip(x, 0.0, np.pi / 2.0)) ** 2
-    else:
-        return np.exp(x)
 
 
 def _json_column(values: Any) -> list[Any]:
@@ -176,35 +144,27 @@ def _inline(data: dict[str, Any] | list[dict[str, Any]]) -> Any:
     return alt.InlineData(values=_records(data))
 
 
-def _native_frame(data: dict[str, list[Any]]) -> Any:
-    """A data frame of `data` in the first of pandas, polars and pyarrow that is installed."""
-    import narwhals as nw
-
-    for backend in ("pandas", "polars", "pyarrow"):
-        try:
-            importlib.import_module(backend)
-        except ImportError:
-            continue
-        return nw.from_dict(data, backend=backend).to_native()
-    raise ImportError("summary_table() needs pandas, polars or pyarrow to build its table.")
-
-
 def summary_table(
-    result: MetaResult,
+    result: Result,
     *,
     back_transform: bool | None = None,
     digits: int = 4,
 ) -> Any:
-    """Produce a formatted summary table of a meta-analysis result.
+    """Produce a formatted summary table of any result.
+
+    The same as `result.to_gt()`, except that without great_tables the table comes as a data
+    frame.
 
     Parameters
     ----------
-    result : MetaResult
-        Pooled result from `meta()`.
+    result : Result
+        Any result: from `meta()`, `metareg()`, `meta3()`, `rve()`, `meta_mh()`, `effect_size()`
+        and the other analyses.
     back_transform : bool, optional
-        Exponentiate estimates for log-scale measures and apply `tanh` for
-        Fisher's-z measures. Defaults to `True` for `OR`, `RR`, `PLO`, `IRR`,
-        `IR`, `ROM`, and `ZCOR`; `False` otherwise.
+        Show estimates back-transformed to the original scale: exponentiated for log-scale
+        measures (`OR`, `RR`, `PLO`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through `tanh` for
+        `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these measures and
+        `False` otherwise. Results without effect-size estimates ignore it.
     digits : int
         Decimal places for numeric values. Default 4.
 
@@ -212,8 +172,14 @@ def summary_table(
     -------
     great_tables.GT or DataFrame
         A `GT` object when `great_tables` is installed. Otherwise the table's rows as a data frame
-        (pandas, or polars or pyarrow when pandas isn't installed), with the columns `Section`,
-        `Statistic` and `Value`.
+        (in the library of the data the analysis started from, or pandas, polars or pyarrow): for
+        a summary of statistics the columns `Section`, `Statistic` and `Value`, for a table its
+        columns.
+
+    Raises
+    ------
+    TypeError
+        If `result` isn't a glassdelta result.
 
     Examples
     --------
@@ -228,108 +194,27 @@ def summary_table(
         "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
         "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
         "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+        "ablat": [44, 55, 42, 52, 13, 44, 19, 13, 27, 42, 18, 33, 33],
     })
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es, method="REML")
     gd.summary_table(m)
     ```
+
+    A meta-regression gives a table of its coefficients:
+
+    ```{python}
+    gd.summary_table(m.metareg(bcg[["ablat"]]))
+    ```
     """
-    if back_transform is None:
-        back_transform = (
-            result.measure in _LOG_MEASURES
-            or result.measure in _TANH_MEASURES
-            or result.measure in _ASIN2_MEASURES
-        )
-
-    est = float(result.estimate)
-    ci_lo = float(result.ci_low)
-    ci_hi = float(result.ci_high)
-    se = float(result.se)
-    pct = int(result.conf_level * 100)
-
-    if back_transform:
-        est_bt = float(_back_transform(est, result.measure))
-        ci_lo_bt = float(_back_transform(ci_lo, result.measure))
-        ci_hi_bt = float(_back_transform(ci_hi, result.measure))
-        bt_label, raw_label = _MEASURE_LABELS.get(result.measure, ("Effect", "Effect (raw)"))
-    else:
-        _, raw_label = _MEASURE_LABELS.get(result.measure, ("Effect", "Effect"))
-        bt_label = raw_label
-
-    def _fmt(x: float) -> str:
-        return f"{x:.{digits}f}"
-
-    def _fmt_p(p: float) -> str:
-        return "< 0.0001" if p < 0.0001 else f"{p:.4f}"
-
-    rows_est = [
-        ("Method", result.method),
-        ("k (studies)", str(result.k)),
-        (f"Estimate ({raw_label})", _fmt(est)),
-        (f"{pct}% CI", f"[{_fmt(ci_lo)}, {_fmt(ci_hi)}]"),
-    ]
-    if back_transform and result.measure in (_LOG_MEASURES | _TANH_MEASURES | _ASIN2_MEASURES):
-        rows_est += [
-            (f"Estimate ({bt_label})", _fmt(est_bt)),
-            (f"{pct}% CI (back-transformed)", f"[{_fmt(ci_lo_bt)}, {_fmt(ci_hi_bt)}]"),
-        ]
-    z_stat = est / se if se > 0 else float("nan")
-    rows_est += [
-        ("SE", _fmt(se)),
-        ("z", _fmt(z_stat)),
-    ]
-    pval = getattr(result, "pval", None)
-    if pval is not None:
-        rows_est.append(("p-value", _fmt_p(float(pval))))
-
-    rows_het: list[tuple[str, str]] = []
-    q = getattr(result, "q", None)
-    q_df = getattr(result, "q_df", None)
-    q_pval = getattr(result, "q_pval", None)
-    i2 = getattr(result, "i2", None)
-    tau2 = getattr(result, "tau2", None)
-    h2 = getattr(result, "h2", None)
-
-    if q is not None:
-        rows_het.append(("Q", _fmt(float(q))))
-    if q_df is not None:
-        rows_het.append(("df", str(int(q_df))))
-    if q_pval is not None:
-        rows_het.append(("p(Q)", _fmt_p(float(q_pval))))
-    if i2 is not None:
-        rows_het.append(("I²", f"{float(i2):.1f}%"))
-    if tau2 is not None:
-        rows_het.append(("τ²", _fmt(float(tau2))))
-    if h2 is not None:
-        rows_het.append(("H²", _fmt(float(h2))))
-
-    rows = [("Pooled estimate", *row) for row in rows_est]
-    rows += [("Heterogeneity", *row) for row in rows_het]
-    df = _native_frame(
-        {name: [row[i] for row in rows] for i, name in enumerate(("Section", "Statistic", "Value"))}
-    )
+    if not isinstance(result, Result):
+        raise TypeError(f"summary_table() needs a glassdelta result; got {type(result).__name__}.")
+    summary = result.summary(back_transform=back_transform, digits=digits)
     try:
-        import great_tables as gt
+        import great_tables  # noqa: F401
     except ImportError:
-        return df
-
-    with warnings.catch_warnings():
-        # great_tables marks its pyarrow support as experimental; the table is three columns of
-        # strings.
-        warnings.filterwarnings("ignore", "PyArrow Table support", UserWarning)
-        return (
-            gt.GT(df, rowname_col="Statistic", groupname_col="Section")
-            .tab_header(
-                title="Meta-Analysis Results",
-                subtitle=f"measure = {result.measure}",
-            )
-            .cols_hide("Section")
-            .tab_style(
-                style=gt.style.text(weight="bold"),
-                locations=gt.loc.row_groups(),
-            )
-            .tab_options(table_width="400px")
-        )
+        return summary.to_dataframe()
+    return summary.to_gt()
 
 
 def forest_plot(
