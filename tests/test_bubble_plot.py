@@ -1,4 +1,4 @@
-"""Tests for bubble_plot() and MetaRegResult.bubble() (glassdelta._render_gt)."""
+"""Tests for bubble_plot() and MetaRegResult.bubble() (glassdelta._render._metareg)."""
 
 from __future__ import annotations
 
@@ -9,8 +9,9 @@ import pytest
 
 import glassdelta as gd
 from glassdelta._effect_sizes import EffectSizeResult
-from glassdelta._models import MetaRegResult, meta, metareg
-from glassdelta._render_gt import bubble_plot
+from glassdelta._metareg import MetaRegResult, metareg
+from glassdelta._models import meta
+from glassdelta._render import bubble_plot
 
 # ── Shared fixtures ───────────────────────────────────────────────────────────
 
