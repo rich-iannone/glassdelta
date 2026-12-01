@@ -1,0 +1,173 @@
+---
+title: "Working with results"
+---
+
+## Overview
+
+Every analysis in GlassDelta returns a result object: a `MetaResult` from `meta()`, a
+`MetaRegResult` from `metareg()`, a `LooResult` from `loo()`, and so on. They all share one base
+class, `gd.Result`, so they can all be handled the same way:
+
+- `to_dataframe()` gives the result as a data frame, for further analysis or for stacking the
+  results of several fits.
+- `to_dict()` and `to_json()` give its values as plain Python or as a JSON string, for saving or
+  sending elsewhere.
+- `summary()` gives a formatted summary, which prints as text, and `to_gt()` (or
+  `summary_table()`) turns it into a great_tables table.
+
+In a notebook, a result at the end of a cell shows as its summary table. `print()` and `repr()`
+give a short one-line text form instead.
+
+The examples on this page use the BCG vaccine trials, read as a polars data frame:
+
+```{python}
+import polars as pl
+import glassdelta as gd
+
+bcg = pl.DataFrame({
+    "trial": [f"T{i}" for i in range(1, 14)],
+    "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
+    "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
+    "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
+    "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+    "ablat": [44, 55, 42, 52, 13, 44, 19, 13, 27, 42, 18, 33, 33],
+})
+es = gd.effect_size(
+    bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg", labels="trial"
+)
+m = gd.meta(es)
+m
+```
+
+```{python}
+print(m)
+```
+
+## Data frames
+
+`to_dataframe()` returns one table, with a row for each natural unit of the result. A pooled
+result has a single row of its statistics:
+
+```{python}
+m.to_dataframe()
+```
+
+Results with a value per study (effect sizes, leave-one-out, cumulative, influence and Baujat
+diagnostics) have a row per study:
+
+```{python}
+gd.loo(m).to_dataframe()
+```
+
+Regression results have a row per coefficient, with the columns `term`, `coef`, `se`, `stat`,
+`pval`, `ci_low` and `ci_high`:
+
+```{python}
+reg = m.metareg(bcg.select("ablat"))
+reg.to_dataframe()
+```
+
+Subgroup results have a row per subgroup and multivariate results a row per outcome, while the
+tests (Egger's, Begg's, fail-safe N, TOST, …) have a single row. The values are on the analysis
+scale (log odds ratios here), as the attributes of the result are.
+
+A `MetaResult` can also give its studies, with `studies=True`: their effect sizes `yi`, sampling
+variances `vi`, standard errors, confidence intervals (at the result's `conf_level`) and weights
+(in percent):
+
+```{python}
+m.to_dataframe(studies=True)
+```
+
+Because the one-row tables have the same columns, the results of several fits stack into one
+table. Here the pooled estimate under each τ² estimator:
+
+```{python}
+pl.concat(
+    [gd.meta(es, method=method).to_dataframe() for method in ("DL", "REML", "PM", "SJ")]
+).select("method", "estimate", "se", "ci_low", "ci_high", "tau2", "i2")
+```
+
+### Which library
+
+The data frame comes in the library of the data the analysis started from: polars here, because
+`bcg` is a polars frame, and pandas for a pandas frame. A result that has no data frame behind it
+(effect sizes built from NumPy arrays, say) gives the first of pandas, polars and PyArrow that is
+installed. The `backend` argument picks the library, by the name Narwhals uses for it:
+
+```{python}
+type(reg.to_dataframe(backend="pandas"))
+```
+
+## Dictionaries and JSON
+
+`to_dict()` gives every value of the result as plain Python: lists for arrays, Python numbers for
+NumPy ones, and a dictionary for a result held inside it, such as the effect sizes `es` of a
+`MetaResult`:
+
+```{python}
+d = m.to_dict()
+list(d)
+```
+
+```{python}
+d["estimate"], d["es"]["measure"]
+```
+
+`to_json()` writes the same values as a JSON string, with `NaN` and infinite values as `null` so
+that any JSON reader can load it. `indent` spreads it over several lines:
+
+```{python}
+print(gd.begg_test(es).to_json(indent=2))
+```
+
+The results of `trimfill()` and `selection_model()` keep the result they were built from as
+`original`. It isn't written out, since it is a separate result with its own `to_json()`.
+
+## Summaries
+
+`summary()` returns a `gd.Summary`, the formatted statistics of the result. It prints as aligned
+text:
+
+```{python}
+print(m.summary())
+```
+
+For the log-scale measures (`OR`, `RR`, `PLO`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), and for
+`ZCOR` and `PFT`, the summary adds the estimates back-transformed to the original scale: the odds
+ratios here. `back_transform=False` leaves them out, and `digits` sets the number of decimal places
+(p-values always have four):
+
+```{python}
+print(m.summary(back_transform=False, digits=2))
+```
+
+Every result has a summary, laid out for what it holds: a table of coefficients for a
+meta-regression, a row per subgroup, a row per omitted study for leave-one-out, and so on:
+
+```{python}
+print(reg.summary())
+```
+
+A `Summary` converts to a data frame of its formatted strings with `to_dataframe()`, and to a
+great_tables table with `to_gt()`:
+
+```{python}
+reg.summary().to_dataframe()
+```
+
+## Summary tables
+
+`to_gt()` on a result is `summary().to_gt()`, a great_tables `GT` table that can be styled further
+or saved (see the [Summary table](37-summary-table.qmd) page):
+
+```{python}
+gd.loo(m).to_gt(digits=3)
+```
+
+This is also the table a notebook shows for a result. A table of more than 25 rows shows its first
+20 there, with a note; `summary()` and `to_gt()` keep every row.
+
+great_tables is an optional dependency (`pip install glassdelta[tables]`). Without it, `to_gt()`
+raises an `ImportError`, a notebook shows the text form of a result, and `summary_table()` returns
+the data frame of `summary().to_dataframe()`.
