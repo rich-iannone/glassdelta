@@ -3,7 +3,7 @@ import pytest
 from scipy import stats
 
 import glassdelta as gd
-from glassdelta._models import MetaPowerResult, meta_power
+from glassdelta._inference import MetaPowerResult, meta_power
 
 
 class TestMetaPower:
