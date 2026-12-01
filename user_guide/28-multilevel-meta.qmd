@@ -61,7 +61,7 @@ r
 ```
 
 The `cluster` argument can be integer or string labels. Estimation defaults
-to REML; pass `method="ML"` to use maximum likelihood. The repr also shows the
+to REML; pass `method="ML"` to use maximum likelihood. The summary also shows the
 test of μ = 0 and Cochran's Q for heterogeneity (with fixed-effects weights,
 as metafor reports it).
 
