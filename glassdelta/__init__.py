@@ -73,6 +73,7 @@ from glassdelta._render_gt import (
     summary_table,
     trimfill_plot,
 )
+from glassdelta._result import Result, Summary
 
 try:
     __version__ = version("glassdelta")
@@ -99,9 +100,11 @@ __all__ = [
     "MvmetaResult",
     "ProfileCIResult",
     "PuniformResult",
+    "Result",
     "RveResult",
     "SelectionResult",
     "SubgroupResult",
+    "Summary",
     "TrimFillResult",
     "baujat",
     "baujat_plot",
