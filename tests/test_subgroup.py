@@ -1,4 +1,4 @@
-"""Tests for subgroup() and subgroup_plot() (glassdelta._models / _render_gt)."""
+"""Tests for subgroup() and subgroup_plot() (glassdelta._metareg / glassdelta._render._forest)."""
 
 from __future__ import annotations
 
@@ -7,8 +7,9 @@ import pytest
 from scipy.stats import chi2
 
 from glassdelta._effect_sizes import EffectSizeResult
-from glassdelta._models import SubgroupResult, meta, subgroup
-from glassdelta._render_gt import grouped_forest_plot, subgroup_plot
+from glassdelta._metareg import SubgroupResult, subgroup
+from glassdelta._models import meta
+from glassdelta._render import grouped_forest_plot, subgroup_plot
 
 # ── Shared fixtures ───────────────────────────────────────────────────────────
 
