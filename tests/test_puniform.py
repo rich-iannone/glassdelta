@@ -6,9 +6,10 @@ import pytest
 from scipy.stats import norm
 
 import glassdelta as gd
-import glassdelta._models as models
+import glassdelta._pubbias as pubbias
 from glassdelta._effect_sizes import EffectSizeResult, effect_size
-from glassdelta._models import PuniformResult, meta, puniform
+from glassdelta._models import meta
+from glassdelta._pubbias import PuniformResult, puniform
 
 _BCG = pd.DataFrame(
     {
@@ -182,16 +183,16 @@ class TestTests:
         pu = puniform(sel_meta, method="ML")
         z, zcv = _SEL_YI / _SEL_SEI, norm.isf(0.025)
         zi, si = z[z > zcv], _SEL_SEI[z > zcv]
-        ll_max = models._pu_loglik(pu.estimate, zi, si, zcv)
+        ll_max = pubbias._pu_loglik(pu.estimate, zi, si, zcv)
         for bound in (pu.ci_low, pu.ci_high):
-            lr = 2.0 * (ll_max - models._pu_loglik(bound, zi, si, zcv))
+            lr = 2.0 * (ll_max - pubbias._pu_loglik(bound, zi, si, zcv))
             assert lr == pytest.approx(3.841458820694124, abs=1e-8)
 
     def test_p_estimate_makes_mean_q_one_half(self, sel_es, sel_meta):
         pu = puniform(sel_meta, method="P")
         z, zcv = _SEL_YI / _SEL_SEI, norm.isf(0.025)
         zi, si = z[z > zcv], _SEL_SEI[z > zcv]
-        stat = models._pu_stat(pu.estimate, zi, si, zcv, "P")
+        stat = pubbias._pu_stat(pu.estimate, zi, si, zcv, "P")
         assert stat == pytest.approx(pu.k_sig / 2.0, abs=1e-10)
 
 
@@ -234,23 +235,23 @@ class TestEdgeCases:
         zi, si = np.array([3.0]), np.array([1.0])
         zcv = norm.isf(0.025)
         # Far below: q is tiny but its log is finite; far above: 1 − q is tiny.
-        log_q, log_1mq = models._pu_logq(-40.0, zi, si, zcv)
+        log_q, log_1mq = pubbias._pu_logq(-40.0, zi, si, zcv)
         assert np.isfinite(log_q).all() and log_q[0] < -30.0
-        log_q, log_1mq = models._pu_logq(60.0, zi, si, zcv)
+        log_q, log_1mq = pubbias._pu_logq(60.0, zi, si, zcv)
         assert np.isfinite(log_1mq).all() and log_1mq[0] < -30.0
         # In the middle the logs agree with direct computation.
-        log_q, log_1mq = models._pu_logq(1.0, zi, si, zcv)
+        log_q, log_1mq = pubbias._pu_logq(1.0, zi, si, zcv)
         q = norm.sf(zi - 1.0) / norm.sf(zcv - 1.0)
         assert np.exp(log_q) == pytest.approx(q, rel=1e-13)
         assert np.exp(log_1mq) == pytest.approx(1.0 - q, rel=1e-13)
 
     def test_irwin_hall_quantiles(self):
-        assert models._irwin_hall_ppf(0.025, 1) == pytest.approx(0.025, abs=1e-14)
-        assert models._irwin_hall_ppf(0.025, 2) == pytest.approx(np.sqrt(0.05), abs=1e-14)
+        assert pubbias._irwin_hall_ppf(0.025, 1) == pytest.approx(0.025, abs=1e-14)
+        assert pubbias._irwin_hall_ppf(0.025, 2) == pytest.approx(np.sqrt(0.05), abs=1e-14)
         for k in (3, 7, 40):
-            lo, hi = models._irwin_hall_ppf(0.025, k), models._irwin_hall_ppf(0.975, k)
+            lo, hi = pubbias._irwin_hall_ppf(0.025, k), pubbias._irwin_hall_ppf(0.975, k)
             assert lo + hi == pytest.approx(k, abs=1e-10)
-        big = models._irwin_hall_ppf(0.025, 150)
+        big = pubbias._irwin_hall_ppf(0.025, 150)
         assert big == pytest.approx(norm.ppf(0.025, 75.0, np.sqrt(150 / 12)), abs=1e-12)
 
 
@@ -259,15 +260,17 @@ class TestEdgeCases:
 
 class TestWarnings:
     def test_warns_when_estimate_not_found(self, sel_es, sel_meta, monkeypatch):
-        monkeypatch.setattr(models, "_pu_expand_root", lambda *a, **k: float("nan"))
+        monkeypatch.setattr(pubbias, "_pu_expand_root", lambda *a, **k: float("nan"))
         with pytest.warns(RuntimeWarning, match="estimate"):
             pu = puniform(sel_meta)
         assert np.isnan(pu.estimate)
 
     def test_warns_when_ci_bound_not_found(self, sel_es, sel_meta, monkeypatch):
         # A target below every attainable value of Σq: the lower bound has no root.
-        real = models._irwin_hall_ppf
-        monkeypatch.setattr(models, "_irwin_hall_ppf", lambda p, k: -1.0 if p < 0.5 else real(p, k))
+        real = pubbias._irwin_hall_ppf
+        monkeypatch.setattr(
+            pubbias, "_irwin_hall_ppf", lambda p, k: -1.0 if p < 0.5 else real(p, k)
+        )
         with pytest.warns(RuntimeWarning, match="confidence bound"):
             pu = puniform(sel_meta)
         assert np.isnan(pu.ci_low)
