@@ -1,4 +1,4 @@
-"""Tests for influence() and InfluenceResult (glassdelta._models / glassdelta._render_gt)."""
+"""Tests for influence() and InfluenceResult (glassdelta._influence / _render._diagnostics)."""
 
 from __future__ import annotations
 
@@ -8,8 +8,9 @@ from scipy.stats import chi2
 
 import glassdelta as gd
 from glassdelta._effect_sizes import EffectSizeResult
-from glassdelta._models import InfluenceResult, influence, meta
-from glassdelta._render_gt import influence_plot
+from glassdelta._influence import InfluenceResult, influence
+from glassdelta._models import meta
+from glassdelta._render import influence_plot
 
 # ── Shared fixtures ───────────────────────────────────────────────────────────
 
