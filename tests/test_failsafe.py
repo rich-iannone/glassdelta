@@ -1,4 +1,4 @@
-"""Tests for failsafe() and FailsafeResult (glassdelta._models).
+"""Tests for failsafe() and FailsafeResult (glassdelta._pubbias).
 
 Numeric parity with metafor's `fsn()` is tested in tests/test_rparity.py.
 """
@@ -12,7 +12,8 @@ from scipy.stats import norm
 
 import glassdelta as gd
 from glassdelta._effect_sizes import EffectSizeResult
-from glassdelta._models import FailsafeResult, MetaResult, _round_fsn, failsafe, meta
+from glassdelta._models import MetaResult, meta
+from glassdelta._pubbias import FailsafeResult, _round_fsn, failsafe
 
 # ── BCG shared data ───────────────────────────────────────────────────────────
 
