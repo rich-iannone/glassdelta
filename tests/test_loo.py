@@ -1,4 +1,4 @@
-"""Tests for loo(), loo_plot(), and loo_forest_plot() (glassdelta._models / glassdelta._render_gt)."""
+"""Tests for loo(), loo_plot(), and loo_forest_plot() (glassdelta._influence / _render._forest)."""
 
 from __future__ import annotations
 
@@ -7,8 +7,9 @@ import pytest
 from scipy.stats import norm
 
 from glassdelta._effect_sizes import EffectSizeResult
-from glassdelta._models import LooResult, loo, meta
-from glassdelta._render_gt import loo_forest_plot, loo_plot
+from glassdelta._influence import LooResult, loo
+from glassdelta._models import meta
+from glassdelta._render import loo_forest_plot, loo_plot
 
 # ── Shared fixture ────────────────────────────────────────────────────────────
 
