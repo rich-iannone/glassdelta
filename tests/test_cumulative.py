@@ -1,4 +1,4 @@
-"""Tests for cumulative() and CumulativeResult (glassdelta._models / glassdelta._render_gt)."""
+"""Tests for cumulative() and CumulativeResult (glassdelta._influence / _render._forest)."""
 
 from __future__ import annotations
 
@@ -6,8 +6,9 @@ import numpy as np
 import pytest
 
 from glassdelta._effect_sizes import EffectSizeResult
-from glassdelta._models import CumulativeResult, cumulative, meta
-from glassdelta._render_gt import cumulative_forest_plot, cumulative_plot
+from glassdelta._influence import CumulativeResult, cumulative
+from glassdelta._models import meta
+from glassdelta._render import cumulative_forest_plot, cumulative_plot
 
 # ── Shared fixture data ───────────────────────────────────────────────────────
 
