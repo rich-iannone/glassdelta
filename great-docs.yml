@@ -63,6 +63,7 @@ nav_icons:
     "Mantel-Haenszel pooling": layers
     "Robust variance estimation": shield-check
     "Summary table": table
+    "Working with results": file-output
     "Glossary": book-open
 
 authors:
@@ -105,7 +106,6 @@ reference:
       - name: MetaResult
         members: true
       - forest_plot
-      - summary_table
 
   - title: Publication bias
     desc: >
@@ -298,3 +298,15 @@ reference:
       - profile_ci
       - name: ProfileCIResult
         members: true
+
+  - title: Working with results
+    desc: >
+      Every result shares the `Result` base: a data frame with a row per study,
+      coefficient or group, a dictionary or JSON, and a formatted `Summary` that
+      prints as text and shows as a great_tables table.
+    contents:
+      - name: Result
+        members: true
+      - name: Summary
+        members: true
+      - summary_table
