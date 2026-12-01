@@ -55,17 +55,23 @@ inf = gd.influence(m)
 inf
 ```
 
-The first line of the repr lists the studies that metafor marks as
-influential. A study is influential if any of these hold:
+The table has a row of diagnostics per study, and an asterisk in its
+Influential column flags the studies that metafor treats as influential. A
+study is influential if any of these hold:
 
 - |DFFITS| > 3 √(1/(k − 1))
 - Cook's distance exceeds the median of χ²(1), 0.455
 - hat > 3/k
 - |DFBETAS| > 1
 
-The other lines show each criterion separately, plus |rstudent| > 1.96 for
-outliers. No BCG trial meets any of them. The same flags are in
-`inf.is_influential`.
+Printing the result lists the studies that are influential, and those that meet
+each criterion separately, plus |rstudent| > 1.96 for outliers:
+
+```{python}
+print(inf)
+```
+
+No BCG trial meets any of them. The same flags are in `inf.is_influential`.
 
 ## The influence plot
 
