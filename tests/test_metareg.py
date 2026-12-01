@@ -1,4 +1,4 @@
-"""Tests for metareg() and MetaRegResult (glassdelta._models / _render_gt)."""
+"""Tests for metareg() and MetaRegResult (glassdelta._metareg / glassdelta._render._metareg)."""
 
 from __future__ import annotations
 
@@ -7,8 +7,9 @@ import pytest
 from scipy.stats import chi2, f, norm, t
 
 from glassdelta._effect_sizes import EffectSizeResult
-from glassdelta._models import MetaRegResult, meta, metareg
-from glassdelta._render_gt import metareg_plot
+from glassdelta._metareg import MetaRegResult, metareg
+from glassdelta._models import meta
+from glassdelta._render import metareg_plot
 
 # ── Shared fixtures ───────────────────────────────────────────────────────────
 
@@ -172,7 +173,7 @@ class TestMetareg:
 
     @pytest.mark.parametrize("method", ["DL", "REML", "ML", "PM", "SJ"])
     def test_tau2_uses_result_method(self, method: str) -> None:
-        from glassdelta._models import _tau2_mixed
+        from glassdelta._heterogeneity import _tau2_mixed
 
         es = _es()
         mr = metareg(meta(es, method=method), {"x": X_MOD})
