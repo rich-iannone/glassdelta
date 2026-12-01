@@ -25,7 +25,8 @@ from scipy.stats import rankdata
 
 import glassdelta as gd
 from glassdelta._effect_sizes import EffectSizeResult
-from glassdelta._models import _meta3_loglik, _tau2_mixed, _wls_fit
+from glassdelta._heterogeneity import _tau2_mixed, _wls_fit
+from glassdelta._multilevel import _meta3_loglik
 
 pytestmark = pytest.mark.rparity
 
@@ -987,7 +988,7 @@ def _labbe_model(dname: str, measure: str, model: str) -> Any:
 
 @pytest.mark.parametrize("case", _cases("labbe", LABBE))
 def test_labbe(case: str) -> None:
-    from glassdelta._render_gt import _labbe_data
+    from glassdelta._render._diagnostics import _labbe_data
 
     _, dname, measure, model = case.split("|")
     m = _labbe_model(dname, measure, model)
