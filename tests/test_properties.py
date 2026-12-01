@@ -15,7 +15,7 @@ from hypothesis import strategies as st
 
 import glassdelta as gd
 from glassdelta import EffectSizeResult
-from glassdelta._models import _norm_mass, _sel_ranges
+from glassdelta._pubbias import _norm_mass, _sel_ranges
 
 PROPS = settings(max_examples=40, deadline=None, derandomize=True, database=None)
 
