@@ -60,7 +60,7 @@ b = gd.baujat(m)
 b
 ```
 
-The output highlights the study with the largest contribution to the heterogeneity and the study
+The summary notes the study with the largest contribution to the heterogeneity and the study
 with the highest influence, giving a quick read of which studies to examine.
 
 ## The Baujat plot
