@@ -1,4 +1,4 @@
-"""Tests for funnel_plot (glassdelta._render_gt) and egger_test (glassdelta._models)."""
+"""Tests for funnel_plot (glassdelta._render._funnel) and egger_test (glassdelta._pubbias)."""
 
 from __future__ import annotations
 
@@ -8,8 +8,9 @@ from scipy.stats import norm
 from scipy.stats import t as t_dist
 
 from glassdelta._effect_sizes import EffectSizeResult
-from glassdelta._models import BeggResult, EggerResult, begg_test, egger_test, meta
-from glassdelta._render_gt import funnel_plot
+from glassdelta._models import meta
+from glassdelta._pubbias import BeggResult, EggerResult, begg_test, egger_test
+from glassdelta._render import funnel_plot
 
 # ── Shared fixture ────────────────────────────────────────────────────────────
 
