@@ -4,8 +4,9 @@ import pandas as pd
 import pytest
 
 import glassdelta as gd
-from glassdelta._models import influence, meta
-from glassdelta._render_gt import influence_plot
+from glassdelta._influence import influence
+from glassdelta._models import meta
+from glassdelta._render import influence_plot
 
 _BCG = pd.DataFrame(
     {
