@@ -9,9 +9,9 @@ import pandas as pd
 import pytest
 
 import glassdelta as gd
-from glassdelta import _models
+from glassdelta import _pubbias
 from glassdelta._effect_sizes import EffectSizeResult
-from glassdelta._models import _norm_loglik, _sel_negll, _sel_pvalues, _sel_ranges
+from glassdelta._pubbias import _norm_loglik, _sel_negll, _sel_pvalues, _sel_ranges
 
 
 @pytest.fixture(scope="module")
@@ -165,20 +165,20 @@ class TestWarnings:
         def fail(_):
             raise np.linalg.LinAlgError
 
-        monkeypatch.setattr(_models.np.linalg, "cholesky", fail)
+        monkeypatch.setattr(_pubbias.np.linalg, "cholesky", fail)
         with pytest.warns(RuntimeWarning, match="Hessian"):
             sm = gd.selection_model(gd.meta(sim_es))
         assert math.isnan(sm.se) and math.isnan(sm.ci_low)
         assert np.all(np.isnan(sm.weights_se))
 
     def test_no_convergence(self, sim_es, monkeypatch):
-        optimize = _models._sel_optimize
+        optimize = _pubbias._sel_optimize
 
         def stalled(*args):
             x, ll, _ = optimize(*args)
             return x, ll, False
 
-        monkeypatch.setattr(_models, "_sel_optimize", stalled)
+        monkeypatch.setattr(_pubbias, "_sel_optimize", stalled)
         with pytest.warns(RuntimeWarning, match="did not converge"):
             sm = gd.selection_model(gd.meta(sim_es))
         assert not sm.converged
