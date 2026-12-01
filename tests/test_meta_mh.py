@@ -8,7 +8,7 @@ import pytest
 from scipy.stats import norm
 
 import glassdelta as gd
-from glassdelta._models import MetaMHResult, meta_mh
+from glassdelta._inference import MetaMHResult, meta_mh
 
 
 @pytest.fixture()
