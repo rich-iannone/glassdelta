@@ -1,4 +1,4 @@
-"""Tests for gosh() and gosh_plot() (glassdelta._models / glassdelta._render_gt)."""
+"""Tests for gosh() and gosh_plot() (glassdelta._influence / glassdelta._render._diagnostics)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,8 @@ import pytest
 from scipy import stats
 
 from glassdelta._effect_sizes import EffectSizeResult
-from glassdelta._models import GoshResult, gosh, meta
+from glassdelta._influence import GoshResult, gosh
+from glassdelta._models import meta
 
 # ── Shared fixtures ───────────────────────────────────────────────────────────
 
@@ -171,7 +172,7 @@ class TestGosh:
 class TestGoshPlot:
     def test_returns_layer_chart(self) -> None:
         alt = pytest.importorskip("altair")
-        from glassdelta._render_gt import gosh_plot
+        from glassdelta._render import gosh_plot
 
         es = _es()
         gr = gosh(_result(es))
@@ -187,7 +188,7 @@ class TestGoshPlot:
 
     def test_spec_has_layer(self) -> None:
         pytest.importorskip("altair")
-        from glassdelta._render_gt import gosh_plot
+        from glassdelta._render import gosh_plot
 
         es = _es()
         gr = gosh(_result(es))
@@ -196,7 +197,7 @@ class TestGoshPlot:
 
     def test_footer_has_k(self) -> None:
         pytest.importorskip("altair")
-        from glassdelta._render_gt import gosh_plot
+        from glassdelta._render import gosh_plot
 
         es = _es()
         gr = gosh(_result(es))
@@ -205,7 +206,7 @@ class TestGoshPlot:
 
     def test_footer_has_method(self) -> None:
         pytest.importorskip("altair")
-        from glassdelta._render_gt import gosh_plot
+        from glassdelta._render import gosh_plot
 
         es = _es()
         gr = gosh(_result(es))
@@ -214,7 +215,7 @@ class TestGoshPlot:
 
     def test_back_transform_for_or(self) -> None:
         pytest.importorskip("altair")
-        from glassdelta._render_gt import gosh_plot
+        from glassdelta._render import gosh_plot
 
         es = EffectSizeResult(yi=YI.copy(), vi=VI.copy(), measure="OR")
         gr = gosh(meta(es, method="DL"))
@@ -224,7 +225,7 @@ class TestGoshPlot:
     def test_more_than_5000_subsets(self) -> None:
         # Altair's default transformer refuses > 5000 rows; the plot inlines its data instead.
         pytest.importorskip("altair")
-        from glassdelta._render_gt import gosh_plot
+        from glassdelta._render import gosh_plot
 
         es = _es(k=13)
         gr = gosh(meta(es, method="FE"))
@@ -235,7 +236,7 @@ class TestGoshPlot:
 
     def test_custom_width_height(self) -> None:
         pytest.importorskip("altair")
-        from glassdelta._render_gt import gosh_plot
+        from glassdelta._render import gosh_plot
 
         es = _es()
         gr = gosh(_result(es))
