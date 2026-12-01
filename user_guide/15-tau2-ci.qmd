@@ -57,7 +57,7 @@ print(f"τ²      = {m.tau2:.4f}")
 print(f"95% CI  = [{m.tau2_ci_low:.4f}, {m.tau2_ci_high:.4f}]")
 ```
 
-The repr shows the CI automatically:
+The summary shows the CI automatically:
 
 ```{python}
 m
