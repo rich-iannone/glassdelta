@@ -30,7 +30,7 @@ The maximum of ℓ_p is at the maximum likelihood (ML) estimate of μ. A `(1 −
 
 `profile_ci()` accepts an `EffectSizeResult` and the `MetaResult` fitted to it.
 
-For any random-effects method, the profile is that of the **ML** likelihood. REML's restricted likelihood doesn't involve μ, and DL, PM, EB and SJ have no likelihood at all, so the interval is centred on the ML estimate. That estimate can differ slightly from `m.estimate`, and the printed result says so.
+For any random-effects method, the profile is that of the **ML** likelihood. REML's restricted likelihood doesn't involve μ, and DL, PM, EB and SJ have no likelihood at all, so the interval is centred on the ML estimate. That estimate can differ slightly from `m.estimate`, and the result's summary notes it.
 
 For fixed/common effects (FE/CE), τ² = 0 and the log-likelihood is quadratic in μ, so the profile CI is exactly the Wald CI.
 
