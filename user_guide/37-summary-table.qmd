@@ -4,13 +4,15 @@ title: "Summary table"
 
 ## Overview
 
-`summary_table()` (also available as `MetaResult.to_gt()`) produces a formatted HTML summary
-table of a pooled meta-analysis result. It displays the pooled estimate section and a
-heterogeneity section in a clean two-group layout.
+`summary_table()` produces a formatted summary table of any result: a pooled estimate, a
+meta-regression, a subgroup analysis, a publication-bias test, and the others. Each result has
+the same table as its `to_gt()` method, which is also what a notebook shows for a result at the
+end of a cell.
 
-When `great_tables` is installed the table is rendered as a styled `GT` object. Otherwise a plain
-data frame is returned (pandas, or polars or PyArrow when pandas isn't installed), with a
-`Section` column that groups the rows.
+The table is a great_tables `GT` object, so it can be styled further or saved. great_tables is an
+optional dependency (`pip install glassdelta[tables]`). Without it, `summary_table()` returns the
+table's rows as a data frame instead, in the library of the data the analysis started from (or
+pandas, polars or PyArrow, the first that is installed), while `to_gt()` raises an `ImportError`.
 
 ## Basic usage
 
@@ -23,22 +25,47 @@ bcg = pd.DataFrame({
     "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
     "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
     "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
+    "ablat": [44, 55, 42, 52, 13, 44, 19, 13, 27, 42, 18, 33, 33],
 })
 es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
 m = gd.meta(es, method="REML")
+gd.summary_table(m)
+```
+
+A pooled result's table groups its statistics into the pooled estimate and the heterogeneity. The
+method call gives the same table:
+
+```{python}
 m.to_gt()
 ```
 
-You can also call the standalone function:
+## Other results
+
+The other results have tables laid out for what they hold. A meta-regression has a row per
+coefficient, with the tests of the moderators and of the residual heterogeneity as notes:
 
 ```{python}
-gd.summary_table(m)
+gd.summary_table(m.metareg(bcg[["ablat"]]))
+```
+
+A test has its statistics:
+
+```{python}
+gd.summary_table(m.egger_test())
+```
+
+A leave-one-out analysis has a row per omitted study, with the fit to all the studies as a note:
+
+```{python}
+gd.summary_table(m.loo())
 ```
 
 ## Back-transformation
 
-For log-scale measures (`OR`, `RR`, `PLO`, `IRR`, `IR`, `ROM`) `back_transform` defaults to
-`True`, adding exponentiated rows alongside the log-scale estimate. Set it explicitly to override:
+For the log-scale measures (`OR`, `RR`, `PLO`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`),
+`back_transform` defaults to `True`, adding exponentiated rows alongside the log-scale estimate.
+`ZCOR` estimates are back-transformed to correlations through `tanh`, and `PFT` estimates to
+proportions through the inverse arcsine. Set `back_transform` explicitly to override:
 
 ```{python}
 gd.summary_table(m, back_transform=False)
@@ -46,8 +73,19 @@ gd.summary_table(m, back_transform=False)
 
 ## Controlling decimal places
 
-Use `digits` to change the number of decimal places shown for numeric values:
+Use `digits` to change the number of decimal places shown for numeric values (p-values always have
+four):
 
 ```{python}
 gd.summary_table(m, digits=2)
+```
+
+## Text and data frames
+
+`summary()` returns the same summary as a `gd.Summary`, which prints as aligned text and converts
+to a data frame of its formatted strings. See [Working with results](43-results.qmd) for these and
+for the result's values as numbers (`to_dataframe()`, `to_json()`).
+
+```{python}
+print(m.summary(digits=3))
 ```
