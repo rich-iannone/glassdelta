@@ -1,4 +1,4 @@
-"""Tests for labbe_plot() (glassdelta._render_gt).
+"""Tests for labbe_plot() (glassdelta._render._diagnostics).
 
 The plotted values are checked against metafor's `labbe()` in tests/test_rparity.py.
 """
@@ -13,7 +13,8 @@ import pytest
 
 import glassdelta as gd
 from glassdelta._effect_sizes import EffectSizeResult
-from glassdelta._render_gt import _labbe_data, labbe_plot
+from glassdelta._render import labbe_plot
+from glassdelta._render._diagnostics import _labbe_data
 
 alt = pytest.importorskip("altair")
 
