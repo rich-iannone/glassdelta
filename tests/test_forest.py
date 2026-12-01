@@ -1,4 +1,4 @@
-"""Tests for forest_plot (glassdelta._render_gt)."""
+"""Tests for forest_plot (glassdelta._render._forest)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import pytest
 
 from glassdelta._effect_sizes import EffectSizeResult
 from glassdelta._models import MetaResult, meta
-from glassdelta._render_gt import forest_plot
+from glassdelta._render import forest_plot
 
 # ── Shared fixture ────────────────────────────────────────────────────────────
 
