@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 import glassdelta as gd
-from glassdelta._render_gt import summary_table
+from glassdelta._render import summary_table
 
 
 @pytest.fixture()
