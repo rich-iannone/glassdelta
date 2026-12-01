@@ -14,7 +14,8 @@ import pandas as pd
 import pytest
 
 import glassdelta as gd
-from glassdelta._render_gt import _json_column, _records, summary_table
+from glassdelta._render import summary_table
+from glassdelta._render._common import _json_column, _records
 from glassdelta._result import _native_frame
 
 pl = pytest.importorskip("polars")
