@@ -5,53 +5,48 @@ from __future__ import annotations
 from importlib.metadata import PackageNotFoundError, version
 
 from glassdelta._effect_sizes import EffectSizeResult, effect_size
-from glassdelta._models import (
-    BaujatResult,
-    BeggResult,
-    CumulativeResult,
-    DoiResult,
-    EggerResult,
+from glassdelta._inference import (
     EquivResult,
-    FailsafeResult,
+    MetaMHResult,
+    MetaPowerResult,
+    ProfileCIResult,
+    equiv_test,
+    meta_mh,
+    meta_power,
+    profile_ci,
+)
+from glassdelta._influence import (
+    BaujatResult,
+    CumulativeResult,
     GoshResult,
     InfluenceResult,
     LooResult,
-    Meta3Result,
-    MetaMHResult,
-    MetaPowerResult,
-    MetaRegResult,
-    MetaResult,
-    MvmetaResult,
-    ProfileCIResult,
-    PuniformResult,
-    RveResult,
-    SelectionResult,
-    SubgroupResult,
-    TrimFillResult,
     baujat,
-    begg_test,
     cumulative,
-    doi,
-    egger_test,
-    equiv_test,
-    failsafe,
     gosh,
     influence,
     loo,
-    meta,
-    meta3,
-    meta_mh,
-    meta_power,
-    metareg,
-    mvmeta,
-    profile_ci,
+)
+from glassdelta._metareg import MetaRegResult, SubgroupResult, metareg, subgroup
+from glassdelta._models import MetaResult, meta
+from glassdelta._multilevel import Meta3Result, MvmetaResult, RveResult, meta3, mvmeta, rve
+from glassdelta._pubbias import (
+    BeggResult,
+    DoiResult,
+    EggerResult,
+    FailsafeResult,
+    PuniformResult,
+    SelectionResult,
+    TrimFillResult,
+    begg_test,
+    doi,
+    egger_test,
+    failsafe,
     puniform,
-    rve,
     selection_model,
-    subgroup,
     trimfill,
 )
-from glassdelta._render_gt import (
+from glassdelta._render import (
     baujat_plot,
     bubble_plot,
     cumulative_forest_plot,
