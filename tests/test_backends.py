@@ -14,7 +14,8 @@ import pandas as pd
 import pytest
 
 import glassdelta as gd
-from glassdelta._render_gt import _json_column, _native_frame, _records, summary_table
+from glassdelta._render_gt import _json_column, _records, summary_table
+from glassdelta._result import _native_frame
 
 pl = pytest.importorskip("polars")
 pa = pytest.importorskip("pyarrow")
@@ -347,9 +348,9 @@ reg = gd.metareg(m, mods)
 assert reg.predictor_names == ["intercept", "ablat", "alloc[random]", "alloc[systematic]"]
 sg = gd.subgroup(m, cols["alloc"])
 mh = gd.meta_mh(data, labels="trial", **counts)
-gd.mvmeta(data, yi=["tpos", "cpos"], vi=["tneg", "cneg"], rho=0.5)
-gd.rve(es, cols["cluster"], X=nw.from_native(data).select("ablat").to_native())
-gd.meta3(es, cols["cluster"])
+mv = gd.mvmeta(data, yi=["tpos", "cpos"], vi=["tneg", "cneg"], rho=0.5)
+rv = gd.rve(es, cols["cluster"], X=nw.from_native(data).select("ablat").to_native())
+m3 = gd.meta3(es, cols["cluster"])
 
 charts = [
     m.forest(), m.funnel(), m.labbe(), gd.radial_plot(m), mh.labbe(),
@@ -366,6 +367,15 @@ assert type(table).__name__ == "GT", type(table)
 table.as_raw_html()
 m.to_gt()
 repr(m), repr(reg), repr(mh)
+# The tables come in the input's library.
+for result in (es, m, reg, sg, mh, mv, rv, m3, gd.loo(m), gd.trimfill(m)):
+    frame = result.to_dataframe()
+    assert type(frame).__module__.split(".")[0] == backend, type(frame)
+    assert type(result.summary().to_dataframe()).__module__.split(".")[0] == backend
+    assert "<table" in result._repr_html_()
+    result.to_json()
+    str(result.summary())
+m.to_dataframe(studies=True)
 assert "pandas" not in sys.modules
 print("ok", len(charts))
 """
