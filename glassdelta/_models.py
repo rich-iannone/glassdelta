@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, TypeVar
 
 import narwhals as nw
 import numpy as np
@@ -20,6 +20,18 @@ from scipy.stats import t as t_dist
 
 from glassdelta._effect_sizes import EffectSizeResult, _to_frame
 from glassdelta._effect_sizes import _compute as _compute_effects
+from glassdelta._result import (
+    _BT_MEASURES,
+    Result,
+    Summary,
+    _back_transform,
+    _estimate_columns,
+    _estimate_rows,
+    _Format,
+    _frame_library,
+    _measure_labels,
+    _row,
+)
 
 __all__ = [
     "BaujatResult",
@@ -477,7 +489,30 @@ def _tau2_ci_qprofile(
 _DEFAULT_CUTS = (0.025, 1.00)  # the three-parameter selection model
 
 
-class MetaResult:
+_R = TypeVar("_R", bound=Result)
+
+
+def _with_backend(result: _R, source: Any) -> _R:
+    """`result`, carrying the frame library of `source`: a Narwhals frame or a result."""
+    if isinstance(source, Result):
+        result._backend = source._frame_backend()
+    elif source is not None:
+        result._backend = _frame_library(source)
+    return result
+
+
+def _pooled_note(fmt: _Format, result: MetaResult, back_transform: bool, label: str) -> str:
+    """A summary note of a pooled estimate with its CI, τ² and I²."""
+    est, low, high = result.estimate, result.ci_low, result.ci_high
+    if back_transform and result.measure in _BT_MEASURES:
+        est, low, high = (float(_back_transform(x, result.measure)) for x in (est, low, high))
+    return (
+        f"{label}: {fmt.num(est)} {fmt.ci(low, high)}, τ² = {fmt.num(result.tau2)}, "
+        f"I² = {fmt.pct(result.i2)}."
+    )
+
+
+class MetaResult(Result):
     """Pooled meta-analytic estimate and associated statistics.
 
     Attributes
@@ -1023,52 +1058,6 @@ class MetaResult:
         """
         return puniform(self, side=side, method=method, alpha=alpha, conf_level=conf_level)
 
-    def to_gt(
-        self,
-        *,
-        back_transform: bool | None = None,
-        digits: int = 4,
-    ) -> Any:
-        """Produce a formatted summary table of this meta-analysis result.
-
-        Parameters
-        ----------
-        back_transform : bool, optional
-            Exponentiate estimates for log-scale measures and apply `tanh` for
-            Fisher's-z measures. Defaults to `True` for `OR`, `RR`, `PLO`,
-            `IRR`, `IR`, `ROM`, and `ZCOR`; `False` otherwise.
-        digits : int
-            Decimal places for numeric values. Default 4.
-
-        Returns
-        -------
-        great_tables.GT or pandas.DataFrame
-            A `GT` object when `great_tables` is available; a plain `DataFrame`
-            otherwise.
-
-        Examples
-        --------
-        Summarize BCG meta-analysis results:
-
-        ```{python}
-        import pandas as pd
-        import glassdelta as gd
-
-        bcg = pd.DataFrame({
-            "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
-            "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
-            "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
-            "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
-        })
-        es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
-        m = gd.meta(es, method="REML")
-        m.to_gt()
-        ```
-        """
-        from glassdelta._render_gt import summary_table
-
-        return summary_table(self, back_transform=back_transform, digits=digits)
-
     def equiv_test(
         self,
         *,
@@ -1114,6 +1103,129 @@ class MetaResult:
         ProfileCIResult
         """
         return profile_ci(self, conf_level=conf_level)
+
+    def to_dataframe(self, *, studies: bool = False, backend: str | None = None) -> Any:
+        """The result as a data frame: a row of the pooled estimate, or a row per study.
+
+        Parameters
+        ----------
+        studies : bool
+            Give a row per study instead, with the columns `label`, `yi`, `vi`, `se`, `ci_low`
+            and `ci_high` (the normal-based interval at `conf_level`, as in the forest plot)
+            and `weight` (in percent). Default `False`.
+        backend : str, optional
+            The frame library, as narwhals names it (`"pandas"`, `"polars"`, `"pyarrow"`, …).
+            Defaults to the library of the data frame the analysis started from, or for array
+            input the first of pandas, polars and pyarrow that is installed.
+
+        Returns
+        -------
+        DataFrame
+            By default one row, with the columns `estimate`, `se`, `zval`, `pval`, `ci_low`,
+            `ci_high`, `pred_low`, `pred_high`, `tau2`, `tau2_ci_low`, `tau2_ci_high`, `i2`,
+            `i2_ci_low`, `i2_ci_high`, `h2`, `q`, `q_df`, `q_pval`, `k`, `method`, `measure`,
+            `conf_level`, `hartung_knapp` and `pi_type`.
+
+        Examples
+        --------
+        ```{python}
+        import glassdelta as gd
+
+        es = gd.EffectSizeResult(
+            yi=[0.21, 0.48, 0.12, 0.39, 0.30], vi=[0.04, 0.05, 0.03, 0.06, 0.02], measure="SMD"
+        )
+        m = gd.meta(es)
+        m.to_dataframe(studies=True)
+        ```
+        """
+        if not studies:
+            return super().to_dataframe(backend=backend)
+        es = self.es
+        z = float(norm.ppf(1.0 - (1.0 - self.conf_level) / 2.0))
+        return self._frame(
+            {
+                "label": es._labels(),
+                "yi": es.yi,
+                "vi": es.vi,
+                "se": es.sei,
+                "ci_low": es.yi - z * es.sei,
+                "ci_high": es.yi + z * es.sei,
+                "weight": self.weights,
+            },
+            backend,
+        )
+
+    def _columns(self) -> dict[str, Any]:
+        return _row(
+            estimate=self.estimate,
+            se=self.se,
+            zval=self.zval,
+            pval=self.pval,
+            ci_low=self.ci_low,
+            ci_high=self.ci_high,
+            pred_low=self.pred_low,
+            pred_high=self.pred_high,
+            tau2=self.tau2,
+            tau2_ci_low=self.tau2_ci_low,
+            tau2_ci_high=self.tau2_ci_high,
+            i2=self.i2,
+            i2_ci_low=self.i2_ci_low,
+            i2_ci_high=self.i2_ci_high,
+            h2=self.h2,
+            q=self.q,
+            q_df=self.q_df,
+            q_pval=self.q_pval,
+            k=self.k,
+            method=self.method,
+            measure=self.measure,
+            conf_level=self.conf_level,
+            hartung_knapp=self.hartung_knapp,
+            pi_type=self.pi_type,
+        )
+
+    def _summary(self, fmt: _Format, back_transform: bool) -> Summary:
+        level = fmt.level(self.conf_level)
+        method = f"{self.method} (Hartung-Knapp)" if self.hartung_knapp else self.method
+        pooled = [("Method", method), ("k (studies)", str(self.k))]
+        pooled += _estimate_rows(
+            fmt,
+            self.measure,
+            self.estimate,
+            self.ci_low,
+            self.ci_high,
+            self.conf_level,
+            back_transform,
+        )
+        if self.pred_low is not None and self.pred_high is not None:
+            pooled.append((f"{level} PI", fmt.ci(self.pred_low, self.pred_high)))
+            if back_transform and self.measure in _BT_MEASURES:
+                low, high = (
+                    float(_back_transform(x, self.measure)) for x in (self.pred_low, self.pred_high)
+                )
+                pooled.append((f"{level} PI (back-transformed)", fmt.ci(low, high)))
+        stat = f"t({self.k - 1})" if self.hartung_knapp else "z"
+        pooled += [
+            ("SE", fmt.num(self.se)),
+            (stat, fmt.num(self.zval)),
+            ("p-value", fmt.p(self.pval)),
+        ]
+        heterogeneity = [
+            ("Q", fmt.num(self.q)),
+            ("df", str(self.q_df)),
+            ("p(Q)", fmt.p(self.q_pval)),
+            ("I²", fmt.pct(self.i2)),
+        ]
+        if self.i2_ci_low is not None and self.i2_ci_high is not None:
+            heterogeneity.append((f"I² {level} CI", fmt.pct_ci(self.i2_ci_low, self.i2_ci_high)))
+        heterogeneity.append(("τ²", fmt.num(self.tau2)))
+        if self.tau2_ci_low is not None and self.tau2_ci_high is not None:
+            heterogeneity.append((f"τ² {level} CI", fmt.ci(self.tau2_ci_low, self.tau2_ci_high)))
+        heterogeneity.append(("H²", fmt.num(self.h2)))
+        return Summary(
+            "Meta-Analysis Results",
+            subtitle=[f"measure = {self.measure}"],
+            sections=[("Pooled estimate", pooled), ("Heterogeneity", heterogeneity)],
+        )
 
     def __repr__(self) -> str:
         hk = ", HK" if self.hartung_knapp else ""
@@ -1343,7 +1455,7 @@ def meta(
 # ── Egger's test ──────────────────────────────────────────────────────────────
 
 
-class EggerResult:
+class EggerResult(Result):
     """Result of Egger's regression test for funnel-plot asymmetry.
 
     The test regresses the observed effects on a measure of precision, by default their standard
@@ -1422,6 +1534,53 @@ class EggerResult:
     def stat_label(self) -> str:
         """Label for the test statistic, e.g. `"z"` or `"t(11)"`."""
         return "z" if self.df is None else f"t({self.df})"
+
+    def _columns(self) -> dict[str, Any]:
+        return _row(
+            bias=self.bias,
+            se=self.se,
+            stat=self.stat,
+            df=self.df,
+            pval=self.pval,
+            limit_estimate=self.limit_estimate,
+            limit_ci_low=self.limit_ci_low,
+            limit_ci_high=self.limit_ci_high,
+            tau2=self.tau2,
+            k=self.k,
+            model=self.model,
+            method=self.method,
+            predictor=self.predictor,
+            conf_level=self.conf_level,
+        )
+
+    def _summary(self, fmt: _Format, back_transform: bool) -> Summary:
+        model = (
+            "weighted regression (lm)" if self.model == "lm" else f"meta-regression ({self.method})"
+        )
+        test = [
+            ("Model", model),
+            ("Predictor", self.predictor),
+            ("k (studies)", str(self.k)),
+            ("Bias (slope)", fmt.num(self.bias)),
+            ("SE", fmt.num(self.se)),
+            (self.stat_label, fmt.num(self.stat)),
+            ("p-value", fmt.p(self.pval)),
+        ]
+        if self.model != "lm":
+            test.append(("τ² (residual)", fmt.num(self.tau2)))
+        sections = [("Asymmetry test", test)]
+        if np.isfinite(self.limit_estimate):
+            level = fmt.level(self.conf_level)
+            sections.append(
+                (
+                    "Limit estimate",
+                    [
+                        ("Estimate (as the predictor → 0)", fmt.num(self.limit_estimate)),
+                        (f"{level} CI", fmt.ci(self.limit_ci_low, self.limit_ci_high)),
+                    ],
+                )
+            )
+        return Summary("Egger's regression test", sections=sections)
 
     def __repr__(self) -> str:
         return (
@@ -1589,7 +1748,7 @@ def egger_test(
         limit = float(beta[0])
         limit_lo = limit - crit * float(se_all[0])
         limit_hi = limit + crit * float(se_all[0])
-    return EggerResult(
+    result = EggerResult(
         bias=bias,
         se=se_bias,
         stat=stat,
@@ -1605,12 +1764,13 @@ def egger_test(
         k=k,
         predictor=predictor,
     )
+    return _with_backend(result, es)
 
 
 # ── Begg's rank correlation test ─────────────────────────────────────────────
 
 
-class BeggResult:
+class BeggResult(Result):
     """Result of Begg & Mazumdar's rank correlation test for funnel-plot asymmetry.
 
     Attributes
@@ -1633,6 +1793,18 @@ class BeggResult:
         self.zval = zval
         self.pval = pval
         self.k = k
+
+    def _columns(self) -> dict[str, Any]:
+        return _row(tau=self.tau, zval=self.zval, pval=self.pval, k=self.k)
+
+    def _summary(self, fmt: _Format, back_transform: bool) -> Summary:
+        rows = [
+            ("k (studies)", str(self.k)),
+            ("Kendall's τ", fmt.num(self.tau)),
+            ("z", fmt.num(self.zval)),
+            ("p-value", fmt.p(self.pval)),
+        ]
+        return Summary("Begg's rank correlation test", sections=[("Rank correlation", rows)])
 
     def __repr__(self) -> str:
         return f"BeggResult(k={self.k}, tau={self.tau:.4f}, z={self.zval:.4f}, p={self.pval:.4f})"
@@ -1698,13 +1870,13 @@ def begg_test(es: EffectSizeResult) -> BeggResult:
     se_tau = float(np.sqrt(2.0 * (2 * k + 5) / (9.0 * k * (k - 1))))
     z_stat = tau_val / se_tau
 
-    return BeggResult(tau=tau_val, zval=z_stat, pval=pval, k=k)
+    return _with_backend(BeggResult(tau=tau_val, zval=z_stat, pval=pval, k=k), es)
 
 
 # ── Leave-one-out sensitivity ─────────────────────────────────────────────────
 
 
-class LooResult:
+class LooResult(Result):
     """Results of a leave-one-out sensitivity analysis.
 
     Each row corresponds to one study being excluded and the model re-fitted
@@ -1853,6 +2025,46 @@ class LooResult:
             width=width,
         )
 
+    def _columns(self) -> dict[str, Any]:
+        return {
+            "label": list(self.labels),
+            "estimate": self.estimates,
+            "se": self.ses,
+            "pval": self.pvals,
+            "ci_low": self.ci_lows,
+            "ci_high": self.ci_highs,
+            "tau2": self.tau2s,
+            "i2": self.i2s,
+            "h2": self.h2s,
+            "q": self.qs,
+        }
+
+    def _summary(self, fmt: _Format, back_transform: bool) -> Summary:
+        columns: dict[str, list[str]] = {"Omitted": [str(label) for label in self.labels]}
+        columns |= _estimate_columns(
+            fmt,
+            self.measure,
+            self.estimates,
+            self.ses,
+            self.ci_lows,
+            self.ci_highs,
+            self.conf_level,
+            back_transform,
+        )
+        columns |= {
+            "p-value": [fmt.p(p) for p in self.pvals],
+            "τ²": [fmt.num(t) for t in self.tau2s],
+            "I²": [fmt.pct(i) for i in self.i2s],
+            "Q": [fmt.num(q) for q in self.qs],
+        }
+        method = f"{self.method}, Hartung-Knapp" if self.hartung_knapp else self.method
+        return Summary(
+            "Leave-one-out analysis",
+            subtitle=[f"method = {method}, k = {self.k}"],
+            columns=columns,
+            notes=[_pooled_note(fmt, self.original, back_transform, "All studies")],
+        )
+
     def __repr__(self) -> str:
         level_pct = int(self.conf_level * 100)
         header = f"LooResult(method={self.method!r}, k={self.k}, {level_pct}% CI)\n"
@@ -1974,7 +2186,7 @@ def loo(result: MetaResult) -> LooResult:
 # ── Subgroup analysis ─────────────────────────────────────────────────────────
 
 
-class SubgroupResult:
+class SubgroupResult(Result):
     """Results of a subgroup analysis.
 
     Each subgroup is pooled independently using the same settings as the original model, with its
@@ -2112,6 +2324,55 @@ class SubgroupResult:
             x_label=x_label,
             back_transform=back_transform,
             width=width,
+        )
+
+    def _columns(self) -> dict[str, Any]:
+        results = [self.results[g] for g in self.group_names]
+        return {
+            "group": [str(g) for g in self.group_names],
+            "k": [r.k for r in results],
+            "estimate": [r.estimate for r in results],
+            "se": [r.se for r in results],
+            "zval": [r.zval for r in results],
+            "pval": [r.pval for r in results],
+            "ci_low": [r.ci_low for r in results],
+            "ci_high": [r.ci_high for r in results],
+            "tau2": [r.tau2 for r in results],
+            "i2": [r.i2 for r in results],
+            "q": [r.q for r in results],
+        }
+
+    def _summary(self, fmt: _Format, back_transform: bool) -> Summary:
+        results = [self.results[g] for g in self.group_names] + [self.original]
+        columns: dict[str, list[str]] = {
+            "Subgroup": [str(g) for g in self.group_names] + ["Overall"],
+            "k": [str(r.k) for r in results],
+        }
+        columns |= _estimate_columns(
+            fmt,
+            self.measure,
+            [r.estimate for r in results],
+            [r.se for r in results],
+            [r.ci_low for r in results],
+            [r.ci_high for r in results],
+            self.conf_level,
+            back_transform,
+        )
+        columns |= {
+            "p-value": [fmt.p(r.pval) for r in results],
+            "τ²": [fmt.num(r.tau2) for r in results],
+            "I²": [fmt.pct(r.i2) for r in results],
+        }
+        method = f"{self.method}, Hartung-Knapp" if self.hartung_knapp else self.method
+        note = (
+            f"Test for subgroup differences: Q_between({self.q_between_df}) = "
+            f"{fmt.num(self.q_between)}, {fmt.p_eq(self.q_between_pval)}."
+        )
+        return Summary(
+            "Subgroup analysis",
+            subtitle=[f"method = {method}, k = {self.k}"],
+            columns=columns,
+            notes=[note],
         )
 
     def __repr__(self) -> str:
@@ -2332,7 +2593,7 @@ def _moderator_values(
     return arr, [v for v in declared if v in present] + sorted(present.difference(declared))
 
 
-class MetaRegResult:
+class MetaRegResult(Result):
     """Results of a meta-regression.
 
     Attributes
@@ -2574,6 +2835,47 @@ class MetaRegResult:
 
         return qq_plot(self, width=width, height=height)
 
+    def _columns(self) -> dict[str, Any]:
+        names = self.predictor_names
+        return {
+            "term": list(names),
+            "coef": [self.coef[n] for n in names],
+            "se": [self.se[n] for n in names],
+            "stat": [self.stat[n] for n in names],
+            "pval": [self.pval[n] for n in names],
+            "ci_low": [self.ci_low[n] for n in names],
+            "ci_high": [self.ci_high[n] for n in names],
+        }
+
+    def _summary(self, fmt: _Format, back_transform: bool) -> Summary:
+        names = self.predictor_names
+        level = fmt.level(self.conf_level)
+        stat = "z" if self.df is None else f"t({self.df})"
+        columns = {
+            "Term": list(names),
+            "Estimate": [fmt.num(self.coef[n]) for n in names],
+            "SE": [fmt.num(self.se[n]) for n in names],
+            stat: [fmt.num(self.stat[n]) for n in names],
+            "p-value": [fmt.p(self.pval[n]) for n in names],
+            f"{level} CI": [fmt.ci(self.ci_low[n], self.ci_high[n]) for n in names],
+        }
+        method = f"{self.method}, Hartung-Knapp" if self.hartung_knapp else self.method
+        fit = f"τ² = {fmt.num(self.tau2)}, I² = {fmt.pct(self.i2)}"
+        if not np.isnan(self.r2):
+            fit += f", R² = {fmt.pct(100 * self.r2)}"
+        notes = [
+            f"Test of moderators: {self._q_model_label()} = {fmt.num(self.q_model)}, "
+            f"{fmt.p_eq(self.q_model_pval)}.",
+            f"Residual heterogeneity: Q_E({self.q_residual_df}) = {fmt.num(self.q_residual)}, "
+            f"{fmt.p_eq(self.q_residual_pval)}.",
+        ]
+        return Summary(
+            "Meta-regression",
+            subtitle=[f"method = {method}, k = {self.k}", fit],
+            columns=columns,
+            notes=notes,
+        )
+
     def __repr__(self) -> str:
         level_pct = int(self.conf_level * 100)
         lines = [
@@ -2771,7 +3073,7 @@ def metareg(
 # ── Cumulative meta-analysis ──────────────────────────────────────────────────
 
 
-class CumulativeResult:
+class CumulativeResult(Result):
     """Results of a cumulative meta-analysis.
 
     Each step adds one study in the specified accumulation order and re-fits the model on the
@@ -2923,6 +3225,47 @@ class CumulativeResult:
             x_label=x_label,
             back_transform=back_transform,
             width=width,
+        )
+
+    def _columns(self) -> dict[str, Any]:
+        return {
+            "label": list(self.labels),
+            "k": list(range(1, len(self.labels) + 1)),
+            "estimate": self.estimates,
+            "se": self.ses,
+            "pval": self.pvals,
+            "ci_low": self.ci_lows,
+            "ci_high": self.ci_highs,
+            "tau2": self.tau2s,
+            "i2": self.i2s,
+            "h2": self.h2s,
+            "q": self.qs,
+        }
+
+    def _summary(self, fmt: _Format, back_transform: bool) -> Summary:
+        columns: dict[str, list[str]] = {"Added": [str(label) for label in self.labels]}
+        columns["k"] = [str(i) for i in range(1, len(self.labels) + 1)]
+        columns |= _estimate_columns(
+            fmt,
+            self.measure,
+            self.estimates,
+            self.ses,
+            self.ci_lows,
+            self.ci_highs,
+            self.conf_level,
+            back_transform,
+        )
+        columns |= {
+            "p-value": [fmt.p(p) for p in self.pvals],
+            "τ²": [fmt.num(t) for t in self.tau2s],
+            "I²": [fmt.pct(i) for i in self.i2s],
+            "Q": [fmt.num(q) for q in self.qs],
+        }
+        method = f"{self.method}, Hartung-Knapp" if self.hartung_knapp else self.method
+        return Summary(
+            "Cumulative meta-analysis",
+            subtitle=[f"method = {method}, k = {self.k}"],
+            columns=columns,
         )
 
     def __repr__(self) -> str:
@@ -3109,7 +3452,7 @@ def _tf_estimate_k0(yi_c: NDArray[_F64], estimator: str) -> tuple[float, float]:
     return k0, float(se)
 
 
-class TrimFillResult:
+class TrimFillResult(Result):
     """Results of a trim-and-fill publication-bias correction.
 
     Attributes
@@ -3197,6 +3540,63 @@ class TrimFillResult:
         from glassdelta._render_gt import trimfill_plot
 
         return trimfill_plot(self, back_transform=back_transform, width=width)
+
+    def _columns(self) -> dict[str, Any]:
+        adjusted = self.adjusted
+        return _row(
+            k0=self.k0,
+            se_k0=self.se_k0,
+            side=self.side,
+            estimator=self.estimator,
+            estimate=adjusted.estimate,
+            se=adjusted.se,
+            zval=adjusted.zval,
+            pval=adjusted.pval,
+            ci_low=adjusted.ci_low,
+            ci_high=adjusted.ci_high,
+            tau2=adjusted.tau2,
+            i2=adjusted.i2,
+            k=self.k,
+            method=self.method,
+            measure=self.measure,
+            conf_level=self.conf_level,
+        )
+
+    def _summary(self, fmt: _Format, back_transform: bool) -> Summary:
+        def model_rows(result: MetaResult) -> list[tuple[str, str]]:
+            rows = _estimate_rows(
+                fmt,
+                self.measure,
+                result.estimate,
+                result.ci_low,
+                result.ci_high,
+                self.conf_level,
+                back_transform,
+            )
+            return rows + [
+                ("SE", fmt.num(result.se)),
+                ("p-value", fmt.p(result.pval)),
+                ("τ²", fmt.num(result.tau2)),
+                ("I²", fmt.pct(result.i2)),
+            ]
+
+        missing = [
+            ("Estimator", self.estimator),
+            ("Side", self.side),
+            ("Imputed studies (k0)", str(self.k0)),
+            ("SE of k0", fmt.num(self.se_k0)),
+            ("k (with imputed)", str(self.k + self.k0)),
+        ]
+        method = f"{self.method}, Hartung-Knapp" if self.hartung_knapp else self.method
+        return Summary(
+            "Trim-and-fill",
+            subtitle=[f"method = {method}, k = {self.k}"],
+            sections=[
+                ("Missing studies", missing),
+                ("Original", model_rows(self.original)),
+                ("Adjusted", model_rows(self.adjusted)),
+            ],
+        )
 
     def __repr__(self) -> str:
         level_pct = int(self.conf_level * 100)
@@ -3377,7 +3777,7 @@ def trimfill(
 # ── Baujat plot ───────────────────────────────────────────────────────────────
 
 
-class BaujatResult:
+class BaujatResult(Result):
     """Results for a Baujat diagnostic plot.
 
     Each study is characterised by two quantities, as in metafor's `baujat()`:
@@ -3447,6 +3847,37 @@ class BaujatResult:
         from glassdelta._render_gt import baujat_plot
 
         return baujat_plot(self, width=width, height=height)
+
+    def _columns(self) -> dict[str, Any]:
+        return {
+            "label": list(self.labels),
+            "heterogeneity": self.heterogeneity,
+            "influence": self.influence,
+        }
+
+    def _summary(self, fmt: _Format, back_transform: bool) -> Summary:
+        columns = {
+            "Study": [str(label) for label in self.labels],
+            "Heterogeneity": [fmt.num(x) for x in self.heterogeneity],
+            "Influence": [fmt.num(x) for x in self.influence],
+        }
+        max_het = int(np.argmax(self.heterogeneity))
+        max_inf = int(np.argmax(self.influence))
+        highest = (
+            f"Highest heterogeneity: {self.labels[max_het]} "
+            f"({fmt.num(self.heterogeneity[max_het])}). Highest influence: "
+            f"{self.labels[max_inf]} ({fmt.num(self.influence[max_inf])})."
+        )
+        note = (
+            "Heterogeneity: the study's contribution to Cochran's Q. Influence: the standardized "
+            "squared change in the pooled estimate when the study is left out."
+        )
+        return Summary(
+            "Baujat diagnostics",
+            subtitle=[f"method = {self.method}, k = {self.k}"],
+            columns=columns,
+            notes=[highest, note],
+        )
 
     def __repr__(self) -> str:
         lines = [f"BaujatResult(method={self.method!r}, k={self.k})"]
@@ -3530,7 +3961,7 @@ def baujat(result: MetaResult) -> BaujatResult:
 # ── Influence diagnostics ─────────────────────────────────────────────────────
 
 
-class InfluenceResult:
+class InfluenceResult(Result):
     """Per-study influence diagnostics for a meta-analysis.
 
     The diagnostics are those of metafor's `influence()`. Each study i is deleted in turn and the
@@ -3640,6 +4071,46 @@ class InfluenceResult:
         from glassdelta._render_gt import influence_plot
 
         return influence_plot(self, stat=stat, width=width, height=height, threshold=threshold)
+
+    def _columns(self) -> dict[str, Any]:
+        return {
+            "label": list(self.labels),
+            "rstudent": self.rstudent,
+            "dffits": self.dffits,
+            "cook_d": self.cook_d,
+            "cov_r": self.cov_r,
+            "tau2_del": self.tau2_del,
+            "q_del": self.q_del,
+            "hat": self.hat,
+            "weight": self.weight,
+            "dfbetas": self.dfbetas,
+            "is_influential": [bool(x) for x in self.is_influential],
+        }
+
+    def _summary(self, fmt: _Format, back_transform: bool) -> Summary:
+        columns = {
+            "Study": [str(label) for label in self.labels],
+            "rstudent": [fmt.num(x) for x in self.rstudent],
+            "DFFITS": [fmt.num(x) for x in self.dffits],
+            "Cook's D": [fmt.num(x) for x in self.cook_d],
+            "COVRATIO": [fmt.num(x) for x in self.cov_r],
+            "τ²(−i)": [fmt.num(x) for x in self.tau2_del],
+            "Q(−i)": [fmt.num(x) for x in self.q_del],
+            "hat": [fmt.num(x) for x in self.hat],
+            "weight (%)": [fmt.num(x) for x in self.weight],
+            "DFBETAS": [fmt.num(x) for x in self.dfbetas],
+            "Influential": ["*" if x else "" for x in self.is_influential],
+        }
+        note = (
+            "* Influential by metafor's criteria: |DFFITS| > 3√(1/(k − 1)), the χ²(1) CDF of "
+            "Cook's D > 0.5, hat > 3/k, or |DFBETAS| > 1."
+        )
+        return Summary(
+            "Influence diagnostics",
+            subtitle=[f"method = {self.method}, k = {self.k}"],
+            columns=columns,
+            notes=[note],
+        )
 
     def __repr__(self) -> str:
         k = self.k
@@ -3779,7 +4250,7 @@ def influence(
 # ── Doi plot ──────────────────────────────────────────────────────────────────
 
 
-class DoiResult:
+class DoiResult(Result):
     """Results of the Doi plot and LFK index for publication-bias assessment.
 
     Attributes
@@ -3881,6 +4352,34 @@ class DoiResult:
             height=height,
         )
 
+    def _columns(self) -> dict[str, Any]:
+        return {
+            "label": list(self.labels),
+            "yi": self.yi,
+            "vi": self.vi,
+            "percentile": self.percentile,
+            "zscore": self.zscore,
+            "abs_zscore": self.abs_zscore,
+        }
+
+    def _summary(self, fmt: _Format, back_transform: bool) -> Summary:
+        bt_label, raw_label = _measure_labels(self.measure)
+        if back_transform and self.measure in _BT_MEASURES:
+            effect = {bt_label: [fmt.num(x) for x in _back_transform(self.yi, self.measure)]}
+        else:
+            effect = {raw_label: [fmt.num(x) for x in self.yi]}
+        columns = {
+            "Study": [str(label) for label in self.labels],
+            **effect,
+            "Percentile": [fmt.num(x) for x in self.percentile],
+            "z": [fmt.num(x) for x in self.zscore],
+        }
+        return Summary(
+            "Doi plot and LFK index",
+            subtitle=[f"LFK index = {self.lfk:.2f} ({self.lfk_interpretation}), k = {self.k}"],
+            columns=columns,
+        )
+
     def __repr__(self) -> str:
         return (
             f"DoiResult(k={self.k})\n"
@@ -3978,7 +4477,7 @@ def doi(x: EffectSizeResult | MetaResult) -> DoiResult:
     scale = (zscore.max() - zscore.min()) / (d.max() - d.min())
     lfk = float(5.0 / (2.0 * k) * np.sum(zscore + scale * d))
 
-    return DoiResult(
+    result = DoiResult(
         yi=yi,
         vi=vi,
         labels=[labels_raw[i] for i in order],
@@ -3990,6 +4489,7 @@ def doi(x: EffectSizeResult | MetaResult) -> DoiResult:
         measure=es.measure,
         original=result,
     )
+    return _with_backend(result, x)
 
 
 # ── GOSH plot ─────────────────────────────────────────────────────────────────
@@ -4028,7 +4528,7 @@ def _compute_gosh_subset(
     return mu, float(100.0 * tau2 / (vt + tau2)), k_s
 
 
-class GoshResult:
+class GoshResult(Result):
     """Results of a GOSH (Generating Optimal Subsets Homogeneity) analysis.
 
     Attributes
@@ -4107,6 +4607,31 @@ class GoshResult:
         from glassdelta._render_gt import gosh_plot
 
         return gosh_plot(self, back_transform=back_transform, width=width, height=height)
+
+    def _columns(self) -> dict[str, Any]:
+        return {"estimate": self.estimates, "i2": self.i2s, "k": self.subset_sizes}
+
+    def _summary(self, fmt: _Format, back_transform: bool) -> Summary:
+        subsets = [
+            ("Fitted", fmt.count(self.n_subsets)),
+            ("Possible", fmt.count(self.n_possible)),
+            ("Selection", "random sample" if self.sampled else "all"),
+        ]
+        estimates = [
+            ("Mean", fmt.num(self.estimates.mean())),
+            ("Minimum", fmt.num(self.estimates.min())),
+            ("Maximum", fmt.num(self.estimates.max())),
+        ]
+        i2s = [
+            ("Mean", fmt.pct(self.i2s.mean())),
+            ("Minimum", fmt.pct(self.i2s.min())),
+            ("Maximum", fmt.pct(self.i2s.max())),
+        ]
+        return Summary(
+            "GOSH analysis",
+            subtitle=[f"method = {self.method}, k = {self.k}"],
+            sections=[("Subsets", subsets), ("Estimate", estimates), ("I²", i2s)],
+        )
 
     def __repr__(self) -> str:
         subset_note = "exhaustive" if not self.sampled else "sampled"
@@ -4245,7 +4770,7 @@ def _round_fsn(n: float) -> int | float:
     return int(round(n))
 
 
-class FailsafeResult:
+class FailsafeResult(Result):
     """Results of the Rosenthal, Orwin and Rosenberg fail-safe N calculations.
 
     Attributes
@@ -4312,6 +4837,53 @@ class FailsafeResult:
         self.alpha = alpha
         self.measure = measure
         self.original = original
+
+    def _columns(self) -> dict[str, Any]:
+        return _row(
+            n_rosenthal=self.n_rosenthal,
+            rosenthal_pval=self.rosenthal_pval,
+            n_orwin=self.n_orwin,
+            orwin_estimate=self.orwin_estimate,
+            d_target=self.d_target,
+            d_missing=self.d_missing,
+            weighted=self.weighted,
+            n_rosenberg=self.n_rosenberg,
+            rosenberg_pval=self.rosenberg_pval,
+            k=self.k,
+            alpha=self.alpha,
+            measure=self.measure,
+        )
+
+    def _summary(self, fmt: _Format, back_transform: bool) -> Summary:
+        mean = "Weighted" if self.weighted else "Unweighted"
+        sections = [
+            (
+                "Rosenthal",
+                [
+                    ("N", fmt.count(self.n_rosenthal)),
+                    ("p-value (Stouffer, one-sided)", fmt.p(self.rosenthal_pval)),
+                ],
+            ),
+            (
+                "Orwin",
+                [
+                    ("N", fmt.count(self.n_orwin)),
+                    (f"{mean} mean effect", fmt.num(self.orwin_estimate)),
+                    ("Target effect", fmt.num(self.d_target)),
+                    ("Missing studies' effect", fmt.num(self.d_missing)),
+                ],
+            ),
+            (
+                "Rosenberg",
+                [
+                    ("N", fmt.count(self.n_rosenberg)),
+                    ("p-value (fixed-effect z, two-sided)", fmt.p(self.rosenberg_pval)),
+                ],
+            ),
+        ]
+        return Summary(
+            "Fail-safe N", subtitle=[f"k = {self.k}, α = {self.alpha:g}"], sections=sections
+        )
 
     def __repr__(self) -> str:
         def fmt_n(n: int | float) -> str:
@@ -4449,7 +5021,7 @@ def failsafe(
     z_half = float(norm.isf(alpha / 2.0))
     n_rosenberg = int(_round_fsn(max(0.0, ((sum_wy / z_half) ** 2 - sum_w) * k / sum_w)))
 
-    return FailsafeResult(
+    result = FailsafeResult(
         n_rosenthal=n_rosenthal,
         rosenthal_pval=rosenthal_pval,
         n_orwin=n_orwin,
@@ -4464,6 +5036,7 @@ def failsafe(
         measure=es.measure,
         original=result,
     )
+    return _with_backend(result, x)
 
 
 # ── 3-level meta-analysis ─────────────────────────────────────────────────────
@@ -4580,7 +5153,7 @@ def _meta3_fit(
     return theta, False
 
 
-class Meta3Result:
+class Meta3Result(Result):
     """Results of a 3-level (multilevel) meta-analysis.
 
     Attributes
@@ -4671,6 +5244,69 @@ class Meta3Result:
         self.measure = measure
         self.conf_level = conf_level
         self.converged = converged
+
+    def _columns(self) -> dict[str, Any]:
+        return _row(
+            estimate=self.estimate,
+            se=self.se,
+            zval=self.zval,
+            pval=self.pval,
+            ci_low=self.ci_low,
+            ci_high=self.ci_high,
+            tau2_within=self.tau2_within,
+            tau2_between=self.tau2_between,
+            i2_within=self.i2_within,
+            i2_between=self.i2_between,
+            q=self.q,
+            q_df=self.q_df,
+            q_pval=self.q_pval,
+            k=self.k,
+            n_clusters=self.n_clusters,
+            method=self.method,
+            measure=self.measure,
+            conf_level=self.conf_level,
+            hartung_knapp=self.hartung_knapp,
+            converged=self.converged,
+        )
+
+    def _summary(self, fmt: _Format, back_transform: bool) -> Summary:
+        method = f"{self.method} (Hartung-Knapp)" if self.hartung_knapp else self.method
+        pooled = [
+            ("Method", method),
+            ("k (effect sizes)", str(self.k)),
+            ("Clusters", str(self.n_clusters)),
+        ]
+        pooled += _estimate_rows(
+            fmt,
+            self.measure,
+            self.estimate,
+            self.ci_low,
+            self.ci_high,
+            self.conf_level,
+            back_transform,
+        )
+        stat = f"t({self.k - 1})" if self.hartung_knapp else "z"
+        pooled += [
+            ("SE", fmt.num(self.se)),
+            (stat, fmt.num(self.zval)),
+            ("p-value", fmt.p(self.pval)),
+        ]
+        heterogeneity = [
+            ("Q", fmt.num(self.q)),
+            ("df", str(self.q_df)),
+            ("p(Q)", fmt.p(self.q_pval)),
+            ("τ² (within clusters)", fmt.num(self.tau2_within)),
+            ("τ² (between clusters)", fmt.num(self.tau2_between)),
+            ("I² (within clusters)", fmt.pct(self.i2_within)),
+            ("I² (between clusters)", fmt.pct(self.i2_between)),
+        ]
+        notes = [] if self.converged else ["The optimizer did not converge."]
+        return Summary(
+            "Three-level meta-analysis",
+            subtitle=[f"measure = {self.measure}"],
+            sections=[("Pooled estimate", pooled), ("Heterogeneity", heterogeneity)],
+            notes=notes,
+        )
 
     def __repr__(self) -> str:
         pct = int(self.conf_level * 100)
@@ -4817,7 +5453,7 @@ def meta3(
     i2_within = 100.0 * tau2_w / denom
     i2_between = 100.0 * tau2_b / denom
 
-    return Meta3Result(
+    result = Meta3Result(
         estimate=float(mu),
         se=float(se),
         ci_low=float(mu - crit * se),
@@ -4839,6 +5475,7 @@ def meta3(
         conf_level=conf_level,
         converged=converged,
     )
+    return _with_backend(result, es)
 
 
 # ── Selection model (step function) ───────────────────────────────────────────
@@ -4977,7 +5614,7 @@ def _norm_loglik(yi: NDArray[_F64], vi: NDArray[_F64], mu: float, tau2: float) -
     return float(-0.5 * np.sum(np.log(2.0 * np.pi * s2) + (yi - mu) ** 2 / s2))
 
 
-class SelectionResult:
+class SelectionResult(Result):
     """Results of the step-function selection model.
 
     Attributes
@@ -5104,6 +5741,65 @@ class SelectionResult:
         self.conf_level = conf_level
         self.converged = converged
         self.original = original
+
+    def _columns(self) -> dict[str, Any]:
+        cuts = [float(c) for c in self.cuts]
+        return {
+            "p_low": [0.0, *cuts[:-1]],
+            "p_high": cuts,
+            "k": [int(n) for n in self.n_per_interval],
+            "weight": self.weights,
+            "se": self.weights_se,
+            "ci_low": self.weights_ci_low,
+            "ci_high": self.weights_ci_high,
+            "pval": self.weights_pval,
+        }
+
+    def _summary(self, fmt: _Format, back_transform: bool) -> Summary:
+        adjusted = [("Unadjusted estimate", fmt.num(self.original.estimate))]
+        adjusted += _estimate_rows(
+            fmt,
+            self.measure,
+            self.estimate,
+            self.ci_low,
+            self.ci_high,
+            self.conf_level,
+            back_transform,
+        )
+        adjusted += [
+            ("SE", fmt.num(self.se)),
+            ("z", fmt.num(self.zval)),
+            ("p-value", fmt.p(self.pval)),
+            ("τ²", fmt.num(self.tau2)),
+        ]
+        cuts = [float(c) for c in self.cuts]
+        weights = []
+        for j, (high, n) in enumerate(zip(cuts, self.n_per_interval, strict=True)):
+            interval = f"p ≤ {high:g}" if j == 0 else f"{cuts[j - 1]:g} < p ≤ {high:g}"
+            if j == 0:
+                value = f"1 (reference), k = {int(n)}"
+            else:
+                ci = fmt.ci(self.weights_ci_low[j], self.weights_ci_high[j])
+                value = f"{fmt.num(self.weights[j])} {ci}, k = {int(n)}"
+            weights.append((interval, value))
+        tests = [
+            (f"Selection: χ²({self.lrt_df})", f"{fmt.num(self.lrt)}, {fmt.p_eq(self.lrt_pval)}")
+        ]
+        if self.lrt_tau2 is not None and self.lrt_tau2_pval is not None:
+            tests.append(
+                ("τ² = 0: χ²(1)", f"{fmt.num(self.lrt_tau2)}, {fmt.p_eq(self.lrt_tau2_pval)}")
+            )
+        notes = [] if self.converged else ["The optimizer did not converge."]
+        return Summary(
+            "Selection model",
+            subtitle=[f"step function, alternative = {self.alternative}, k = {self.k}"],
+            sections=[
+                ("Adjusted estimate", adjusted),
+                ("Selection weights", weights),
+                ("Likelihood-ratio tests", tests),
+            ],
+            notes=notes,
+        )
 
     def __repr__(self) -> str:
         pct = int(self.conf_level * 100)
@@ -5377,7 +6073,7 @@ def _mvmeta_negll(
     return -ll, -(2.0 * grad_T @ L)[lower]
 
 
-class MvmetaResult:
+class MvmetaResult(Result):
     """Results of a multivariate (multi-outcome) meta-analysis.
 
     Attributes
@@ -5487,6 +6183,51 @@ class MvmetaResult:
         self.converged = converged
         self.outcomes = outcomes
         self.labels = labels
+
+    def _columns(self) -> dict[str, Any]:
+        return {
+            "outcome": [str(o) for o in self.outcomes],
+            "estimate": self.estimates,
+            "se": self.se,
+            "zval": self.zval,
+            "pval": self.pval,
+            "ci_low": self.ci_low,
+            "ci_high": self.ci_high,
+            "tau2": self.tau2,
+        }
+
+    def _summary(self, fmt: _Format, back_transform: bool) -> Summary:
+        level = fmt.level(self.conf_level)
+        columns = {
+            "Outcome": [str(o) for o in self.outcomes],
+            "Estimate": [fmt.num(x) for x in self.estimates],
+            "SE": [fmt.num(x) for x in self.se],
+            "z": [fmt.num(x) for x in self.zval],
+            "p-value": [fmt.p(x) for x in self.pval],
+            f"{level} CI": [fmt.ci(a, b) for a, b in zip(self.ci_low, self.ci_high, strict=True)],
+            "τ²": [fmt.num(x) for x in self.tau2],
+        }
+        notes = []
+        if self.p > 1:
+            pairs = [
+                f"{self.outcomes[i]}–{self.outcomes[j]} {self.rho[i, j]:.3f}"
+                for i in range(self.p)
+                for j in range(i + 1, self.p)
+            ]
+            notes.append("Between-study correlations ρ: " + "; ".join(pairs) + ".")
+        notes += [
+            f"Residual heterogeneity: Q({self.q_df}) = {fmt.num(self.q)}, {fmt.p_eq(self.q_pval)}.",
+            f"Test of all effects: QM({self.qm_df}) = {fmt.num(self.qm)}, "
+            f"{fmt.p_eq(self.qm_pval)}.",
+        ]
+        if not self.converged:
+            notes.append("The optimizer did not converge.")
+        return Summary(
+            "Multivariate meta-analysis",
+            subtitle=[f"method = {self.method}, k = {self.k}, outcomes = {self.p}"],
+            columns=columns,
+            notes=notes,
+        )
 
     def __repr__(self) -> str:
         def fmt_p(pv: float) -> str:
@@ -5735,7 +6476,7 @@ def mvmeta(
     q_df = n_obs - p
     qm = float(mu @ W @ mu)
 
-    return MvmetaResult(
+    result = MvmetaResult(
         estimates=mu,
         se=se,
         ci_low=mu - z_crit * se,
@@ -5761,6 +6502,7 @@ def mvmeta(
         outcomes=outcomes,
         labels=study_labels,
     )
+    return _with_backend(result, frame)
 
 
 def _mvmeta_frame(
@@ -5820,7 +6562,7 @@ def _mvmeta_frame(
 # ── Power analysis ────────────────────────────────────────────────────────────
 
 
-class MetaPowerResult:
+class MetaPowerResult(Result):
     """Results of a meta-analytic power analysis.
 
     Attributes
@@ -5872,6 +6614,44 @@ class MetaPowerResult:
         self.hartung_knapp = hartung_knapp
         self.ncp = ncp
         self.target_power = target_power
+
+    def _columns(self) -> dict[str, Any]:
+        return _row(
+            power=self.power,
+            k=self.k,
+            avg_vi=self.avg_vi,
+            mu=self.mu,
+            tau2=self.tau2,
+            alpha=self.alpha,
+            two_tailed=self.two_tailed,
+            hartung_knapp=self.hartung_knapp,
+            ncp=self.ncp,
+            target_power=self.target_power,
+        )
+
+    def _summary(self, fmt: _Format, back_transform: bool) -> Summary:
+        test = "two-tailed" if self.two_tailed else "one-tailed"
+        if self.hartung_knapp:
+            test += ", Hartung-Knapp"
+        design = [
+            ("k (studies)", str(self.k)),
+            ("μ (true effect)", fmt.num(self.mu)),
+            ("τ²", fmt.num(self.tau2)),
+            ("Average vᵢ", fmt.num(self.avg_vi)),
+            ("α", f"{self.alpha:g}"),
+            ("Test", test),
+        ]
+        notes = []
+        if self.target_power is not None:
+            design.append(("Target power", fmt.pct(100 * self.target_power)))
+            notes.append("k is the smallest number of studies that reaches the target power.")
+        power = [
+            ("Noncentrality", fmt.num(self.ncp)),
+            ("Power", f"{fmt.num(self.power)} ({fmt.pct(100 * self.power)})"),
+        ]
+        return Summary(
+            "Power analysis", sections=[("Design", design), ("Power", power)], notes=notes
+        )
 
     def __repr__(self) -> str:
         tail_str = "two-tailed" if self.two_tailed else "one-tailed"
@@ -6122,7 +6902,7 @@ def _pu_solve(g: Any, x0: float, step: float, increasing: bool) -> float:
     return _pu_expand_root(g, x0, step, direction)
 
 
-class PuniformResult:
+class PuniformResult(Result):
     """Results of a p-uniform publication-bias correction.
 
     Attributes
@@ -6207,6 +6987,63 @@ class PuniformResult:
         self.alpha = alpha
         self.conf_level = conf_level
         self.original = original
+
+    def _columns(self) -> dict[str, Any]:
+        return _row(
+            estimate=self.estimate,
+            ci_low=self.ci_low,
+            ci_high=self.ci_high,
+            effect_stat=self.effect_stat,
+            effect_pval=self.effect_pval,
+            bias_stat=self.bias_stat,
+            bias_pval=self.bias_pval,
+            fe_estimate=self.fe_estimate,
+            fe_se=self.fe_se,
+            fe_ci_low=self.fe_ci_low,
+            fe_ci_high=self.fe_ci_high,
+            k_sig=self.k_sig,
+            k=self.k,
+            method=self.method,
+            side=self.side,
+            alpha=self.alpha,
+            conf_level=self.conf_level,
+        )
+
+    def _summary(self, fmt: _Format, back_transform: bool) -> Summary:
+        level = fmt.level(self.conf_level)
+        measure = self._measure()
+        adjusted = [
+            ("Method", self.method),
+            ("Significant studies", f"{self.k_sig} of {self.k}"),
+            ("Unadjusted estimate", fmt.num(self.original.estimate)),
+        ]
+        adjusted += _estimate_rows(
+            fmt, measure, self.estimate, self.ci_low, self.ci_high, self.conf_level, back_transform
+        )
+        sections = [
+            ("Adjusted estimate", adjusted),
+            (
+                "Test of no effect",
+                [("Statistic", fmt.num(self.effect_stat)), ("p-value", fmt.p(self.effect_pval))],
+            ),
+            (
+                "Publication bias test",
+                [("Statistic", fmt.num(self.bias_stat)), ("p-value", fmt.p(self.bias_pval))],
+            ),
+            (
+                "Fixed effect (all studies)",
+                [
+                    ("Estimate", fmt.num(self.fe_estimate)),
+                    ("SE", fmt.num(self.fe_se)),
+                    (f"{level} CI", fmt.ci(self.fe_ci_low, self.fe_ci_high)),
+                ],
+            ),
+        ]
+        return Summary(
+            "p-uniform",
+            subtitle=[f"side = {self.side}, α = {self.alpha:g}"],
+            sections=sections,
+        )
 
     def __repr__(self) -> str:
         pct = int(self.conf_level * 100)
@@ -6510,7 +7347,7 @@ def _rve_moments_hier(
     return tau2, omega2
 
 
-class RveResult:
+class RveResult(Result):
     """Results of a robust variance estimation (RVE) analysis.
 
     Attributes
@@ -6598,6 +7435,47 @@ class RveResult:
         self.small_sample = small_sample
         self.conf_level = conf_level
         self.predictor_names = predictor_names
+
+    def _columns(self) -> dict[str, Any]:
+        return {
+            "term": list(self.predictor_names),
+            "coef": self.coef,
+            "se": self.se,
+            "stat": self.stat,
+            "df": self.df,
+            "pval": self.pval,
+            "ci_low": self.ci_low,
+            "ci_high": self.ci_high,
+        }
+
+    def _summary(self, fmt: _Format, back_transform: bool) -> Summary:
+        level = fmt.level(self.conf_level)
+        columns = {
+            "Term": list(self.predictor_names),
+            "Estimate": [fmt.num(x) for x in self.coef],
+            "SE": [fmt.num(x) for x in self.se],
+            "t": [fmt.num(x) for x in self.stat],
+            "df": [f"{x:.2f}" for x in self.df],
+            "p-value": [fmt.p(x) for x in self.pval],
+            f"{level} CI": [fmt.ci(a, b) for a, b in zip(self.ci_low, self.ci_high, strict=True)],
+        }
+        correction = "CR2" if self.small_sample else "CR1p"
+        if self.model == "CORR":
+            fit = f"τ² = {fmt.num(self.tau2)}, I² = {fmt.pct(self.i2)} (ρ = {self.rho:g})"
+        else:
+            fit = f"τ² = {fmt.num(self.tau2)}, ω² = {fmt.num(self.omega2)}"
+        notes = []
+        if self.small_sample and np.any(self.df < 4.0):
+            notes.append("df < 4 for some coefficients; their tests are unreliable.")
+        return Summary(
+            "Robust variance estimation",
+            subtitle=[
+                f"model = {self.model}, k = {self.k}, clusters = {self.n_clusters}, {correction}",
+                fit,
+            ],
+            columns=columns,
+            notes=notes,
+        )
 
     def __repr__(self) -> str:
         pct = int(self.conf_level * 100)
@@ -6726,6 +7604,7 @@ def rve(
     cluster_arr = np.asarray(cluster)
     if cluster_arr.shape != (k,):
         raise ValueError(f"`cluster` must have one label per effect size ({k}).")
+    frame = None
     if X is None:
         X_mat = np.ones((k, 1))
     else:
@@ -6847,7 +7726,7 @@ def rve(
     t_crit = t_dist.ppf((1.0 + conf_level) / 2.0, df=df_arr)
     pval = 2.0 * t_dist.sf(np.abs(stat), df=df_arr)
 
-    return RveResult(
+    result = RveResult(
         coef=beta,
         se=se_arr,
         ci_low=beta - t_crit * se_arr,
@@ -6868,12 +7747,13 @@ def rve(
         conf_level=conf_level,
         predictor_names=list(predictor_names),
     )
+    return _with_backend(result, frame if frame is not None else es)
 
 
 # ── Mantel-Haenszel pooling ───────────────────────────────────────────────────
 
 
-class MetaMHResult:
+class MetaMHResult(Result):
     """Results of a Mantel-Haenszel meta-analysis for 2×2 table data.
 
     Attributes
@@ -6971,6 +7851,67 @@ class MetaMHResult:
         self.k = k
         self.measure = measure
         self.conf_level = conf_level
+
+    def _columns(self) -> dict[str, Any]:
+        return _row(
+            estimate=self.estimate,
+            se=self.se,
+            zval=self.zval,
+            pval=self.pval,
+            ci_low=self.ci_low,
+            ci_high=self.ci_high,
+            q=self.q,
+            q_df=self.q_df,
+            q_pval=self.q_pval,
+            i2=self.i2,
+            h2=self.h2,
+            cmh=self.cmh,
+            cmh_pval=self.cmh_pval,
+            tarone=self.tarone,
+            tarone_df=self.tarone_df,
+            tarone_pval=self.tarone_pval,
+            k=self.k,
+            measure=self.measure,
+            conf_level=self.conf_level,
+        )
+
+    def _summary(self, fmt: _Format, back_transform: bool) -> Summary:
+        pooled = [("Method", "Mantel-Haenszel"), ("k (studies)", str(self.k))]
+        pooled += _estimate_rows(
+            fmt,
+            self.measure,
+            self.estimate,
+            self.ci_low,
+            self.ci_high,
+            self.conf_level,
+            back_transform,
+        )
+        pooled += [
+            ("SE", fmt.num(self.se)),
+            ("z", fmt.num(self.zval)),
+            ("p-value", fmt.p(self.pval)),
+        ]
+        heterogeneity = [
+            ("Q", fmt.num(self.q)),
+            ("df", str(self.q_df)),
+            ("p(Q)", fmt.p(self.q_pval)),
+            ("I²", fmt.pct(self.i2)),
+            ("H²", fmt.num(self.h2)),
+        ]
+        sections = [("Pooled estimate", pooled), ("Heterogeneity", heterogeneity)]
+        if self.measure == "OR":
+            tests = [
+                ("Cochran-Mantel-Haenszel", fmt.num(self.cmh)),
+                ("p (CMH)", fmt.p(self.cmh_pval)),
+                (f"Tarone, df = {self.tarone_df}", fmt.num(self.tarone)),
+                ("p (Tarone)", fmt.p(self.tarone_pval)),
+            ]
+            sections.append(("Odds-ratio tests", tests))
+        return Summary(
+            "Mantel-Haenszel meta-analysis",
+            subtitle=[f"measure = {self.measure}"],
+            sections=sections,
+        )
 
     def __repr__(self) -> str:
         def fmt_p(p: float) -> str:
@@ -7128,6 +8069,7 @@ def meta_mh(
     """
     columns = {"ai": ai, "bi": bi, "ci": ci, "di": di}
     names: list[str] | None
+    frame = None
     if isinstance(data, EffectSizeResult):
         if any(col is not None for col in columns.values()) or labels is not None:
             raise ValueError(
@@ -7191,6 +8133,7 @@ def meta_mh(
         es = _compute_effects(
             measure, {"ai": a, "bi": b, "ci": c, "di": d}, names, cc, stacklevel=2
         )
+    _with_backend(es, data if isinstance(data, EffectSizeResult) else frame)
     keep = np.isfinite(es.yi) & np.isfinite(es.vi)
     if drop00:
         keep &= ~(((a == 0) & (c == 0)) | ((b == 0) & (d == 0)))
@@ -7331,7 +8274,7 @@ def meta_mh(
 # ── Equivalence testing (TOST) ────────────────────────────────────────────────
 
 
-class EquivResult:
+class EquivResult(Result):
     """Results of a TOST (Two One-Sided Tests) equivalence analysis.
 
     Attributes
@@ -7408,6 +8351,48 @@ class EquivResult:
         self.ci_high = ci_high
         self.conf_level = conf_level
         self.original = original
+
+    def _columns(self) -> dict[str, Any]:
+        return _row(
+            estimate=self.estimate,
+            se=self.se,
+            df=self.df,
+            lower=self.lower,
+            upper=self.upper,
+            stat_lower=self.stat_lower,
+            stat_upper=self.stat_upper,
+            pval_lower=self.pval_lower,
+            pval_upper=self.pval_upper,
+            pval=self.pval,
+            alpha=self.alpha,
+            equivalent=self.equivalent,
+            ci_low=self.ci_low,
+            ci_high=self.ci_high,
+            conf_level=self.conf_level,
+        )
+
+    def _summary(self, fmt: _Format, back_transform: bool) -> Summary:
+        level = fmt.level(self.conf_level)
+        estimate = [
+            ("Estimate", fmt.num(self.estimate)),
+            ("SE", fmt.num(self.se)),
+            (f"{level} CI", fmt.ci(self.ci_low, self.ci_high)),
+            ("Reference distribution", "normal" if self.df is None else f"t({self.df})"),
+        ]
+        tests = [
+            ("Statistic (lower bound)", fmt.num(self.stat_lower)),
+            ("p (lower bound)", fmt.p(self.pval_lower)),
+            ("Statistic (upper bound)", fmt.num(self.stat_upper)),
+            ("p (upper bound)", fmt.p(self.pval_upper)),
+            ("p (TOST)", fmt.p(self.pval)),
+            ("Conclusion", "equivalent" if self.equivalent else "equivalence not established"),
+        ]
+        bounds = fmt.ci(self.lower, self.upper)
+        return Summary(
+            "Equivalence test (TOST)",
+            subtitle=[f"bounds = {bounds}, α = {self.alpha:g}"],
+            sections=[("Estimate", estimate), ("Two one-sided tests", tests)],
+        )
 
     def __repr__(self) -> str:
         verdict = "EQUIVALENT" if self.equivalent else "not established"
@@ -7580,7 +8565,7 @@ def _profile_limit(f: Any, start: float, direction: float, step: float) -> float
     raise RuntimeError("profile_ci() could not bracket a confidence limit.")
 
 
-class ProfileCIResult:
+class ProfileCIResult(Result):
     """Results of a profile likelihood confidence interval for μ.
 
     Attributes
@@ -7643,6 +8628,58 @@ class ProfileCIResult:
         self.k = k
         self.symmetric = symmetric
         self.original = original
+
+    def _columns(self) -> dict[str, Any]:
+        return _row(
+            estimate=self.estimate,
+            se=self.se,
+            tau2=self.tau2,
+            ci_low=self.ci_low,
+            ci_high=self.ci_high,
+            wald_ci_low=self.wald_ci_low,
+            wald_ci_high=self.wald_ci_high,
+            loglik=self.loglik,
+            method=self.method,
+            k=self.k,
+            symmetric=self.symmetric,
+            conf_level=self.conf_level,
+        )
+
+    def _summary(self, fmt: _Format, back_transform: bool) -> Summary:
+        level = fmt.level(self.conf_level)
+        measure = self._measure()
+        bt_label, raw_label = _measure_labels(measure)
+        rows = [
+            (f"Estimate ({raw_label})", fmt.num(self.estimate)),
+            (f"{level} profile CI", fmt.ci(self.ci_low, self.ci_high)),
+            (f"{level} Wald CI", fmt.ci(self.wald_ci_low, self.wald_ci_high)),
+        ]
+        if back_transform and measure in _BT_MEASURES:
+            est, low, high = (
+                float(_back_transform(x, measure))
+                for x in (self.estimate, self.ci_low, self.ci_high)
+            )
+            rows += [
+                (f"Estimate ({bt_label})", fmt.num(est)),
+                (f"{level} profile CI (back-transformed)", fmt.ci(low, high)),
+            ]
+        rows += [
+            ("SE", fmt.num(self.se)),
+            ("τ²", fmt.num(self.tau2)),
+            ("Log-likelihood", fmt.num(self.loglik)),
+        ]
+        notes = []
+        if self.method == "ML" and self.original.method != "ML":
+            notes.append(
+                f"The profile is of the ML likelihood; the {self.original.method} estimate is "
+                f"{fmt.num(self.original.estimate)}."
+            )
+        return Summary(
+            "Profile likelihood CI",
+            subtitle=[f"method = {self.method}, k = {self.k}"],
+            sections=[("Estimate", rows)],
+            notes=notes,
+        )
 
     def __repr__(self) -> str:
         sym = " (≈ Wald)" if self.symmetric else ""
