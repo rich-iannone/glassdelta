@@ -61,14 +61,14 @@ mr = gd.metareg(m, {"ablat": bcg["ablat"]})
 mr
 ```
 
-The output shows:
+The summary shows:
 
 - **τ², I²**: the residual between-study variance, and the share of the residual
   variability it accounts for
 - **R²**: pseudo-R², the proportion of the τ² of the intercept-only model that the
   moderators explain (`nan` for a model without moderators)
-- **coef**: regression coefficient for each predictor (log-scale for OR)
-- **SE / z / p**: standard error, z-statistic, and two-sided p-value
+- **Estimate**: regression coefficient for each predictor (log-scale for OR), stored as `coef`
+- **SE / z / p-value**: standard error, z-statistic, and two-sided p-value
 - **Q_model**: omnibus Wald test for all non-intercept coefficients (χ² with p − 1 df);
   for a model without moderators (`moderators={}`), the test of the intercept on 1 df, as in
   metafor
