@@ -344,6 +344,13 @@ es_smd.k      # number of studies
 ```
 
 The arrays can be passed directly to NumPy operations or used as inputs to custom pooling logic.
+`to_dataframe()` gives a data frame with a row per study, `summary()` a table of the effects with
+their confidence intervals, and `to_json()` the values as JSON (see
+[Working with results](43-results.qmd)):
+
+```{python}
+es_smd.to_dataframe()
+```
 
 ## Backend-agnostic input
 
@@ -369,4 +376,5 @@ gd.effect_size(pl_data.lazy(), measure="COR", ri="r", ni="n")
 The other functions that read a data frame (`meta_mh()`, `mvmeta()`, the moderators of
 `metareg()` and the `X` of `rve()`) take the same frames, and per-study arguments such as
 subgroups and clusters may be series of any of these libraries. pandas itself is optional: the
-plots and `summary_table()` don't need it.
+plots and `summary_table()` don't need it. The data frames that the results give back
+(`to_dataframe()`) come in the library of the input, so a polars frame in gives polars frames out.
