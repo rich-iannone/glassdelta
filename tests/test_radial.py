@@ -1,4 +1,4 @@
-"""Tests for radial_plot() (glassdelta._render_gt)."""
+"""Tests for radial_plot() (glassdelta._render._funnel)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import pytest
 
 from glassdelta._effect_sizes import EffectSizeResult
 from glassdelta._models import meta
-from glassdelta._render_gt import radial_plot
+from glassdelta._render import radial_plot
 
 # ── Shared fixtures ───────────────────────────────────────────────────────────
 
