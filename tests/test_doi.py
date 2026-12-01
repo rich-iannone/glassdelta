@@ -1,4 +1,4 @@
-"""Tests for doi() and doi_plot() (glassdelta._models / glassdelta._render_gt).
+"""Tests for doi() and doi_plot() (glassdelta._pubbias / glassdelta._render._funnel).
 
 Numeric parity with metasens's `lfkindex()` is tested in tests/test_rparity.py.
 """
@@ -10,7 +10,8 @@ import pytest
 from scipy.stats import norm
 
 from glassdelta._effect_sizes import EffectSizeResult
-from glassdelta._models import DoiResult, doi, meta
+from glassdelta._models import meta
+from glassdelta._pubbias import DoiResult, doi
 
 # ── Shared fixtures ───────────────────────────────────────────────────────────
 
@@ -152,7 +153,7 @@ class TestValidation:
 class TestDoiPlot:
     def test_returns_layer_chart(self) -> None:
         alt = pytest.importorskip("altair")
-        from glassdelta._render_gt import doi_plot
+        from glassdelta._render import doi_plot
 
         d = doi(_result())
         chart = doi_plot(d)
@@ -166,7 +167,7 @@ class TestDoiPlot:
 
     def test_line_points_and_reversed_axis(self) -> None:
         pytest.importorskip("altair")
-        from glassdelta._render_gt import doi_plot
+        from glassdelta._render import doi_plot
 
         spec = doi_plot(doi(_es())).to_dict()
         marks = [layer["mark"]["type"] for layer in spec["layer"]]
@@ -175,7 +176,7 @@ class TestDoiPlot:
 
     def test_pooled_line_only_with_result(self) -> None:
         pytest.importorskip("altair")
-        from glassdelta._render_gt import doi_plot
+        from glassdelta._render import doi_plot
 
         spec = doi_plot(doi(_result())).to_dict()
         assert spec["layer"][0]["mark"]["type"] == "rule"
@@ -184,7 +185,7 @@ class TestDoiPlot:
 
     def test_footer_has_lfk_and_interpretation(self) -> None:
         pytest.importorskip("altair")
-        from glassdelta._render_gt import doi_plot
+        from glassdelta._render import doi_plot
 
         d = doi(_result())
         spec_str = str(doi_plot(d).to_dict())
@@ -193,7 +194,7 @@ class TestDoiPlot:
 
     def test_back_transform_default_or(self) -> None:
         pytest.importorskip("altair")
-        from glassdelta._render_gt import doi_plot
+        from glassdelta._render import doi_plot
 
         es = _es("OR")
         d = doi(meta(es))
@@ -202,7 +203,7 @@ class TestDoiPlot:
 
     def test_back_transform_false(self) -> None:
         pytest.importorskip("altair")
-        from glassdelta._render_gt import doi_plot
+        from glassdelta._render import doi_plot
 
         es = _es("OR")
         d = doi(meta(es))
@@ -211,7 +212,7 @@ class TestDoiPlot:
 
     def test_custom_width_height(self) -> None:
         pytest.importorskip("altair")
-        from glassdelta._render_gt import doi_plot
+        from glassdelta._render import doi_plot
 
         d = doi(_result())
         spec = doi_plot(d, width=600, height=350).to_dict()
