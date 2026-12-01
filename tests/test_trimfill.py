@@ -1,4 +1,4 @@
-"""Tests for trimfill() and TrimFillResult (glassdelta._models / glassdelta._render_gt)."""
+"""Tests for trimfill() and TrimFillResult (glassdelta._pubbias / glassdelta._render._funnel)."""
 
 from __future__ import annotations
 
@@ -7,8 +7,9 @@ import pytest
 
 import glassdelta as gd
 from glassdelta._effect_sizes import EffectSizeResult
-from glassdelta._models import TrimFillResult, meta, trimfill
-from glassdelta._render_gt import trimfill_plot
+from glassdelta._models import meta
+from glassdelta._pubbias import TrimFillResult, trimfill
+from glassdelta._render import trimfill_plot
 
 # ── Shared fixture data ───────────────────────────────────────────────────────
 
@@ -231,7 +232,7 @@ class TestTrimFillNumerics:
     def test_l0_formula(self) -> None:
         # Duval & Tweedie (2000): L0 = (4 S_r - k(k + 1)) / (2k - 1), with S_r the sum of the
         # ranks of |y_i - mu| over studies with y_i > mu.
-        from glassdelta._models import _tf_estimate_k0
+        from glassdelta._pubbias import _tf_estimate_k0
 
         yc = np.array([-0.5, -0.2, 0.1, 0.3, 0.6, 0.9])  # ranks of |yc|: 4, 2, 1, 3, 5, 6
         s_r = 1 + 3 + 5 + 6
@@ -242,7 +243,7 @@ class TestTrimFillNumerics:
 
     def test_r0_formula(self) -> None:
         # R0 = gamma* - 1, where gamma* is the length of the rightmost run of positive ranks.
-        from glassdelta._models import _tf_estimate_k0
+        from glassdelta._pubbias import _tf_estimate_k0
 
         yc = np.array([-0.5, -0.2, 0.1, 0.3, 0.6, 0.9])  # largest negative rank is 4
         k0, se = _tf_estimate_k0(yc, "R0")
