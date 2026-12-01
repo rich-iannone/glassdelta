@@ -1,4 +1,4 @@
-"""Tests for rve() and RveResult (glassdelta._models)."""
+"""Tests for rve() and RveResult (glassdelta._multilevel)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import pytest
 
 import glassdelta as gd
 from glassdelta._effect_sizes import EffectSizeResult
-from glassdelta._models import RveResult, rve
+from glassdelta._multilevel import RveResult, rve
 
 # ── Shared fixtures ───────────────────────────────────────────────────────────
 
