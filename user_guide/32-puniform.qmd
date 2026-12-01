@@ -46,15 +46,14 @@ pu = gd.puniform(m)
 pu
 ```
 
-The output shows:
+The summary shows:
 
-- **unadjusted**: the pooled estimate of the `MetaResult`.
-- **fixed effect**: the fixed-effect estimate from all studies, which the bias
+- **Adjusted estimate**: the p-uniform estimate, with its CI, from the `k_sig`
+  significant studies, next to the unadjusted pooled estimate of the `MetaResult`.
+- **Test of no effect**: a test of whether the true effect is 0.
+- **Publication bias test**: a test for publication bias.
+- **Fixed effect (all studies)**: the fixed-effect estimate from all studies, which the bias
   test uses.
-- **adjusted**: the p-uniform estimate, with its CI, from the `k_sig`
-  significant studies.
-- **effect test**: a test of whether the true effect is 0.
-- **bias test**: a test for publication bias.
 
 `puniform()` can also be called as a method on `MetaResult`:
 
