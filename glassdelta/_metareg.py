@@ -417,7 +417,8 @@ def _moderator_values(
         if isinstance(dtype, nw.Enum):
             declared = [str(level) for level in dtype.categories]
         elif isinstance(dtype, nw.Categorical) and series.implementation.is_pandas_like():
-            declared = [str(level) for level in series.cat.get_categories()]
+            # narwhals' `cat.get_categories()` now gives the levels present, not the declared ones
+            declared = [str(level) for level in series.to_native().cat.categories]
         arr = series.to_numpy()
     elif hasattr(values, "categories") and hasattr(values, "codes"):  # a pandas Categorical
         declared = [str(level) for level in values.categories]
