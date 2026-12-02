@@ -46,6 +46,8 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
+    "altair>=6",
+    "great-tables>=0.23",
     "narwhals>=2.0",
     "numpy>=1.24",
     "scipy>=1.11",
@@ -56,22 +58,21 @@ dependencies = [
 pd = ["pandas>=2.0"]
 pl = ["polars>=1.0"]
 pa = ["pyarrow>=15"]
-altair = ["altair>=6", "vl-convert-python>=1.9"]
-tables = ["great-tables>=0.23"]
-all = ["glassdelta[pd,pl,pa,altair,tables]"]
+save = ["vl-convert-python>=1.9"]
+all = ["glassdelta[pd,pl,pa,save]"]
 dev = [
     "pytest>=8",
     "pytest-cov",
     "pytest-snapshot",
     "pytest-randomly",
     "hypothesis>=6.100",
-    "ruff",
-    "pyright",
+    "ruff==0.16.4",
+    "pyright==1.1.411",
+    "pre-commit>=4",
     "build",
     "pandas>=2.0",
     "polars>=1.0",
     "pyarrow>=15",
-    "altair>=6",
     "vl-convert-python>=1.9",
 ]
 docs = [
@@ -82,9 +83,7 @@ docs = [
     "pandas>=2.0",
     "polars>=1.0",
     "pyarrow>=15",
-    "altair>=6",
     "vl-convert-python>=1.9",
-    "great-tables>=0.23",
     "duckdb>=1.0",
 ]
 
@@ -93,16 +92,6 @@ Homepage = "https://github.com/rich-iannone/glassdelta"
 Repository = "https://github.com/rich-iannone/glassdelta"
 Documentation = "https://rich-iannone.github.io/glassdelta/"
 "Bug Tracker" = "https://github.com/rich-iannone/glassdelta/issues"
-
-[tool.pyright]
-include = ["glassdelta"]
-pythonVersion = "3.10"
-typeCheckingMode = "strict"
-reportPrivateUsage = false
-reportMissingTypeStubs = false
-reportUnknownMemberType = false
-reportUnknownArgumentType = false
-reportUnknownVariableType = false
 
 [tool.ruff]
 line-length = 100
