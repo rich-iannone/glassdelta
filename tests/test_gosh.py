@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import altair as alt
 import numpy as np
 import pytest
 from scipy import stats
@@ -171,7 +172,6 @@ class TestGosh:
 
 class TestGoshPlot:
     def test_returns_layer_chart(self) -> None:
-        alt = pytest.importorskip("altair")
         from glassdelta._render import gosh_plot
 
         es = _es()
@@ -180,14 +180,12 @@ class TestGoshPlot:
         assert isinstance(chart, alt.LayerChart)
 
     def test_plot_method(self) -> None:
-        pytest.importorskip("altair")
         es = _es()
         gr = gosh(_result(es))
         chart = gr.plot()
         assert chart is not None
 
     def test_spec_has_layer(self) -> None:
-        pytest.importorskip("altair")
         from glassdelta._render import gosh_plot
 
         es = _es()
@@ -196,7 +194,6 @@ class TestGoshPlot:
         assert "layer" in spec
 
     def test_footer_has_k(self) -> None:
-        pytest.importorskip("altair")
         from glassdelta._render import gosh_plot
 
         es = _es()
@@ -205,7 +202,6 @@ class TestGoshPlot:
         assert f"k={gr.k}" in spec_str
 
     def test_footer_has_method(self) -> None:
-        pytest.importorskip("altair")
         from glassdelta._render import gosh_plot
 
         es = _es()
@@ -214,7 +210,6 @@ class TestGoshPlot:
         assert gr.method in spec_str
 
     def test_back_transform_for_or(self) -> None:
-        pytest.importorskip("altair")
         from glassdelta._render import gosh_plot
 
         es = EffectSizeResult(yi=YI.copy(), vi=VI.copy(), measure="OR")
@@ -224,7 +219,6 @@ class TestGoshPlot:
 
     def test_more_than_5000_subsets(self) -> None:
         # Altair's default transformer refuses > 5000 rows; the plot inlines its data instead.
-        pytest.importorskip("altair")
         from glassdelta._render import gosh_plot
 
         es = _es(k=13)
@@ -235,7 +229,6 @@ class TestGoshPlot:
         assert len(points[0]["data"]["values"]) == 8191
 
     def test_custom_width_height(self) -> None:
-        pytest.importorskip("altair")
         from glassdelta._render import gosh_plot
 
         es = _es()
@@ -245,7 +238,6 @@ class TestGoshPlot:
         assert spec["height"] == 350
 
     def test_accessible_from_top_level(self) -> None:
-        pytest.importorskip("altair")
         import glassdelta as gd
 
         es = _es()
