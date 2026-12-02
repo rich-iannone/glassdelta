@@ -1,11 +1,11 @@
-"""The public API on each data-frame backend (pandas, polars, pyarrow, lazy frames) and without
-pandas."""
+"""The public API on each data-frame backend (pandas, polars, pyarrow, lazy frames) and with only
+one of them."""
 
 from __future__ import annotations
 
 import subprocess
 import sys
-import textwrap
+from pathlib import Path
 from typing import Any
 
 import narwhals as nw
@@ -16,21 +16,11 @@ import pytest
 import glassdelta as gd
 from glassdelta._render._common import _json_column, _records
 from glassdelta._result import _native_frame
+from tests.smoke import BCG
 
 pl = pytest.importorskip("polars")
 pa = pytest.importorskip("pyarrow")
 
-_ALLOC = ["random"] * 4 + ["alternate"] * 2 + ["random"] * 3 + ["systematic"] * 4
-BCG: dict[str, list[Any]] = {
-    "trial": [f"T{i}" for i in range(1, 14)],
-    "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
-    "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
-    "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
-    "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
-    "ablat": [44, 55, 42, 52, 13, 44, 19, 13, 27, 42, 18, 33, 33],
-    "alloc": _ALLOC,
-    "cluster": [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7],
-}
 COUNTS = {"ai": "tpos", "bi": "tneg", "ci": "cpos", "di": "cneg"}
 FRAMES = ["pandas", "polars", "pyarrow", "narwhals", "polars-lazy", "duckdb"]
 SERIES = ["list", "numpy", "pandas", "polars", "pyarrow"]
@@ -297,78 +287,18 @@ class TestNativeFrame:
             _native_frame({"a": ["x"]})
 
 
-# ── Without pandas ────────────────────────────────────────────────────────────
+# ── With one frame library ────────────────────────────────────────────────────
 
-_NO_PANDAS = """
-import importlib.abc
-import sys
-import warnings
-
-BLOCKED = sys.argv[1].split(",")
+_SMOKE = Path(__file__).with_name("smoke.py")
 
 
-class Block(importlib.abc.MetaPathFinder):
-    def find_spec(self, name, path, target=None):
-        if name.split(".")[0] in BLOCKED:
-            raise ModuleNotFoundError(f"No module named {name!r}")
-
-
-sys.meta_path.insert(0, Block())
-warnings.simplefilter("error")
-warnings.filterwarnings("ignore", category=UserWarning)
-
-import glassdelta as gd
-import narwhals as nw
-
-cols = {cols!r}
-backend = "polars" if "polars" not in BLOCKED else "pyarrow"
-data = nw.from_dict(cols, backend=backend).to_native()
-counts = dict(ai="tpos", bi="tneg", ci="cpos", di="cneg")
-es = gd.effect_size(data, measure="OR", labels="trial", **counts)
-m = gd.meta(es)
-mods = nw.from_native(data).select("ablat", "alloc").to_native()
-reg = gd.metareg(m, mods)
-assert reg.predictor_names == ["intercept", "ablat", "alloc[random]", "alloc[systematic]"]
-sg = gd.subgroup(m, cols["alloc"])
-mh = gd.meta_mh(data, labels="trial", **counts)
-mv = gd.mvmeta(data, yi=["tpos", "cpos"], vi=["tneg", "cneg"], rho=0.5)
-rv = gd.rve(es, cols["cluster"], X=nw.from_native(data).select("ablat").to_native())
-m3 = gd.meta3(es, cols["cluster"])
-
-charts = [
-    m.forest(), m.funnel(), m.labbe(), gd.radial_plot(m), mh.labbe(),
-    gd.loo(m).plot(), gd.loo(m).forest(), sg.plot(), sg.forest(),
-    gd.cumulative(m).plot(), gd.cumulative(m).forest(), gd.trimfill(m).plot(),
-    gd.influence(m).plot(), gd.baujat(m).plot(), gd.doi(m).plot(),
-    gd.gosh(m, max_subsets=50).plot(), reg.plot(), reg.bubble(moderator="ablat"),
-    reg.residual_plot(), reg.qq_plot(),
-]
-for chart in charts:
-    chart.to_dict()
-table = gd.summary_table(m)
-assert type(table).__name__ == "GT", type(table)
-table.as_raw_html()
-m.to_gt()
-repr(m), repr(reg), repr(mh)
-# The tables come in the input's library.
-for result in (es, m, reg, sg, mh, mv, rv, m3, gd.loo(m), gd.trimfill(m)):
-    frame = result.to_dataframe()
-    assert type(frame).__module__.split(".")[0] == backend, type(frame)
-    assert type(result.summary().to_dataframe()).__module__.split(".")[0] == backend
-    assert "<table" in result._repr_html_()
-    result.to_json()
-    str(result.summary())
-m.to_dataframe(studies=True)
-assert "pandas" not in sys.modules
-print("ok", len(charts))
-"""
-
-
-@pytest.mark.parametrize("blocked", ["pandas", "pandas,polars"])
-def test_public_api_without_pandas(blocked: str) -> None:
-    script = textwrap.dedent(_NO_PANDAS).replace("{cols!r}", repr(BCG))
+@pytest.mark.parametrize(
+    ("blocked", "backend"),
+    [("pandas", "polars"), ("pandas,polars", "pyarrow"), ("polars,pyarrow", "pandas")],
+)
+def test_public_api_with_one_frame_library(blocked: str, backend: str) -> None:
     proc = subprocess.run(
-        [sys.executable, "-c", script, blocked], capture_output=True, text=True, timeout=300
+        [sys.executable, str(_SMOKE), blocked], capture_output=True, text=True, timeout=300
     )
     assert proc.returncode == 0, proc.stderr
-    assert proc.stdout.strip() == "ok 20"
+    assert proc.stdout.strip() == f"ok {backend}"
