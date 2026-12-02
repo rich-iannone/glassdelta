@@ -5,17 +5,25 @@ selection models and p-uniform.
 from __future__ import annotations
 
 import warnings
-from typing import Any
+from collections.abc import Callable, Sequence
+from typing import Any, cast
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.optimize import brentq
 from scipy.stats import chi2, norm, rankdata
 from scipy.stats import kendalltau as _kendalltau
 from scipy.stats import t as t_dist
 
 from glassdelta._effect_sizes import EffectSizeResult
-from glassdelta._heterogeneity import _F64, _METHODS_ALL, _METHODS_FE, _tau2, _tau2_mixed, _wls_fit
+from glassdelta._heterogeneity import (
+    _F64,
+    _METHODS_ALL,
+    _METHODS_FE,
+    _brentq,
+    _tau2,
+    _tau2_mixed,
+    _wls_fit,
+)
 from glassdelta._models import (
     _DEFAULT_CUTS,
     MetaResult,
@@ -469,7 +477,8 @@ def begg_test(es: EffectSizeResult) -> BeggResult:
     # As metafor: the exact p-value unless there are ties, where R's cor.test() falls back to
     # the tie-corrected normal approximation.
     ties = len(np.unique(z_std)) < k or len(np.unique(vi)) < k
-    tau_val, pval = _kendalltau(z_std, vi, method="asymptotic" if ties else "exact")
+    kendall = _kendalltau(z_std, vi, method="asymptotic" if ties else "exact")
+    tau_val, pval = cast("tuple[float, float]", kendall)
     tau_val = float(tau_val)
     pval = min(1.0, float(pval))
 
@@ -1469,7 +1478,7 @@ def _sel_negll(
     return -ll, -np.concatenate([grad, g_delta])
 
 
-def _sel_hessian(x: NDArray[_F64], free: NDArray[np.bool_], args: tuple) -> NDArray[_F64]:
+def _sel_hessian(x: NDArray[_F64], free: NDArray[np.bool_], args: tuple[Any, ...]) -> NDArray[_F64]:
     """Hessian of `_sel_negll` over the parameters in `free`, by central differences of the
     analytic gradient."""
     idx = np.flatnonzero(free)
@@ -1484,7 +1493,7 @@ def _sel_hessian(x: NDArray[_F64], free: NDArray[np.bool_], args: tuple) -> NDAr
 
 
 def _sel_optimize(
-    x0: NDArray[_F64], bounds: list, args: tuple
+    x0: NDArray[_F64], bounds: Sequence[tuple[float | None, float | None]], args: tuple[Any, ...]
 ) -> tuple[NDArray[_F64], float, bool]:
     """Maximize the selection-model likelihood; returns `(x, loglik, converged)`."""
     from scipy.optimize import minimize
@@ -1585,35 +1594,35 @@ class SelectionResult(Result):
     def __init__(
         self,
         *,
-        estimate,
-        se,
-        zval,
-        pval,
-        ci_low,
-        ci_high,
-        tau2,
-        se_tau2,
-        weights,
-        weights_se,
-        weights_ci_low,
-        weights_ci_high,
-        weights_pval,
-        n_per_interval,
-        cuts,
-        alternative,
-        loglik,
-        loglik0,
-        lrt,
-        lrt_df,
-        lrt_pval,
-        lrt_tau2,
-        lrt_tau2_pval,
-        k,
-        measure,
-        conf_level,
-        converged,
-        original,
-    ):
+        estimate: float,
+        se: float,
+        zval: float,
+        pval: float,
+        ci_low: float,
+        ci_high: float,
+        tau2: float,
+        se_tau2: float,
+        weights: NDArray[_F64],
+        weights_se: NDArray[_F64],
+        weights_ci_low: NDArray[_F64],
+        weights_ci_high: NDArray[_F64],
+        weights_pval: NDArray[_F64],
+        n_per_interval: NDArray[np.intp],
+        cuts: tuple[float, ...],
+        alternative: str,
+        loglik: float,
+        loglik0: float,
+        lrt: float,
+        lrt_df: int,
+        lrt_pval: float,
+        lrt_tau2: float | None,
+        lrt_tau2_pval: float | None,
+        k: int,
+        measure: str,
+        conf_level: float,
+        converged: bool,
+        original: MetaResult,
+    ) -> None:
         self.estimate = estimate
         self.se = se
         self.zval = zval
@@ -2012,10 +2021,10 @@ def _irwin_hall_ppf(p: float, k: int) -> float:
         terms = ((-1) ** j * comb(k, j) * (xf - j) ** k for j in range(min(k, floor(x)) + 1))
         return float(sum(terms) / factorial(k))
 
-    return float(brentq(lambda x: cdf(x) - p, 0.0, float(k), xtol=1e-14))
+    return _brentq(lambda x: cdf(x) - p, 0.0, float(k), xtol=1e-14)
 
 
-def _pu_expand_root(g: Any, x0: float, step: float, direction: float) -> float:
+def _pu_expand_root(g: Callable[[float], float], x0: float, step: float, direction: float) -> float:
     """Root of the monotone `g` on the `direction` side of `x0`, widening the search until it
     brackets one; `nan` if none is found."""
     g0 = g(x0)
@@ -2026,12 +2035,12 @@ def _pu_expand_root(g: Any, x0: float, step: float, direction: float) -> float:
         g1 = g(x1)
         if np.sign(g1) != np.sign(g0):
             lo, hi = sorted((x0, x1))
-            return float(brentq(g, lo, hi, xtol=1e-14, maxiter=1000))
+            return _brentq(g, lo, hi, xtol=1e-14, maxiter=1000)
         step *= 2.0
     return float("nan")
 
 
-def _pu_solve(g: Any, x0: float, step: float, increasing: bool) -> float:
+def _pu_solve(g: Callable[[float], float], x0: float, step: float, increasing: bool) -> float:
     """Root of the monotone `g`, searching from `x0` in the direction of the sign change."""
     direction = 1.0 if (g(x0) < 0.0) == increasing else -1.0
     return _pu_expand_root(g, x0, step, direction)
@@ -2344,7 +2353,7 @@ def puniform(
             t_lo, t_hi = _irwin_hall_ppf(tail, k_sig), _irwin_hall_ppf(1.0 - tail, k_sig)
         else:
             target = float(k_sig)
-            t_lo, t_hi = gamma.ppf(tail, k_sig), gamma.ppf(1.0 - tail, k_sig)
+            t_lo, t_hi = float(gamma.ppf(tail, k_sig)), float(gamma.ppf(1.0 - tail, k_sig))
             if method == "LNP":
                 t_lo, t_hi = t_hi, t_lo
         est = _pu_solve(lambda d: stat(d) - target, x0, step, increasing)
