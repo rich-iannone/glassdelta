@@ -184,6 +184,9 @@ The returned object is an Altair `Chart`. Use `.save()` to write it to disk:
 ```python
 chart = m.forest()
 chart.save("forest.html")   # interactive HTML
-chart.save("forest.png")    # PNG (requires vl-convert-python)
+chart.save("forest.png")    # PNG
 chart.save("forest.svg")    # SVG
 ```
+
+HTML and JSON need nothing more. PNG, SVG and PDF need vl-convert-python, which the `save` extra
+installs (`pip install "glassdelta[save]"`).
