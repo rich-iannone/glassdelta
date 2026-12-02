@@ -262,6 +262,6 @@
     "anchor": "start",
     "color": "#666",
     "fontSize": 10,
-    "text": "Q_between(2) = 2.589, p = 0.274  (method: REML);  orange line = overall pooled estimate"
+    "text": "Q_between(2) = 2.589, p = 0.274  (95% CI, method: REML);  orange line = overall pooled estimate"
   }
 }
