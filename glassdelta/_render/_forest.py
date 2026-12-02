@@ -106,12 +106,7 @@ def forest_plot(
     """
     _check_result(result, "MetaResult", "forest_plot", "meta()")
     es = result.es
-    try:
-        import altair as alt  # pyright: ignore[reportMissingImports]
-    except ImportError as exc:  # pragma: no cover
-        raise ImportError(  # pragma: no cover
-            "Altair is required for forest_plot. Install it with `pip install altair`."
-        ) from exc
+    import altair as alt
 
     # ── Back-transform and axis label ─────────────────────────────────────────
 
@@ -502,12 +497,7 @@ def loo_plot(
     loo_result.plot()
     ```
     """
-    try:
-        import altair as alt  # pyright: ignore[reportMissingImports]
-    except ImportError as exc:  # pragma: no cover
-        raise ImportError(  # pragma: no cover
-            "Altair is required for loo_plot. Install it with `pip install altair`."
-        ) from exc
+    import altair as alt
 
     # -- Back-transform --------------------------------------------------------
 
@@ -694,12 +684,7 @@ def loo_forest_plot(
     lr.forest()
     ```
     """
-    try:
-        import altair as alt  # pyright: ignore[reportMissingImports]
-    except ImportError as exc:  # pragma: no cover
-        raise ImportError(  # pragma: no cover
-            "Altair is required for loo_forest_plot. Install it with `pip install altair`."
-        ) from exc
+    import altair as alt
 
     # -- Back-transform --------------------------------------------------------
 
@@ -932,12 +917,7 @@ def subgroup_plot(
     sg.plot()
     ```
     """
-    try:
-        import altair as alt  # pyright: ignore[reportMissingImports]
-    except ImportError as exc:  # pragma: no cover
-        raise ImportError(  # pragma: no cover
-            "Altair is required for subgroup_plot. Install it with `pip install altair`."
-        ) from exc
+    import altair as alt
 
     # -- Back-transform --------------------------------------------------------
 
@@ -1053,7 +1033,7 @@ def subgroup_plot(
     footer = (
         f"Q_between({sg_result.q_between_df}) = {sg_result.q_between:.3f}, "
         f"p = {sg_result.q_between_pval:.3f}  "
-        f"(method: {sg_result.method}{hk_note});  "
+        f"({level_pct}% CI, method: {sg_result.method}{hk_note});  "
         f"orange line = overall pooled estimate"
     )
 
@@ -1135,12 +1115,7 @@ def grouped_forest_plot(
     """
     _check_result(sg_result, "SubgroupResult", "grouped_forest_plot", "subgroup()")
     es = sg_result.original.es
-    try:
-        import altair as alt  # pyright: ignore[reportMissingImports]
-    except ImportError as exc:  # pragma: no cover
-        raise ImportError(  # pragma: no cover
-            "Altair is required for grouped_forest_plot. Install it with `pip install altair`."
-        ) from exc
+    import altair as alt
 
     # ── Back-transform and axis label ─────────────────────────────────────────
 
@@ -1175,9 +1150,9 @@ def grouped_forest_plot(
     # Overall summary at end (optional)
 
     current_row = 1
-    ghdr_data: list[dict] = []
-    study_data: list[dict] = []
-    gsum_data: list[dict] = []
+    ghdr_data: list[dict[str, Any]] = []
+    study_data: list[dict[str, Any]] = []
+    gsum_data: list[dict[str, Any]] = []
     sep_y_vals: list[float] = []
 
     for gi, g in enumerate(group_names):
@@ -1237,7 +1212,7 @@ def grouped_forest_plot(
             current_row += 1
 
     # Overall summary row
-    overall_data: list[dict] = []
+    overall_data: list[dict[str, Any]] = []
     if add_overall:
         orig = sg_result.original
         est_s = _bt(orig.estimate)
@@ -1643,12 +1618,7 @@ def cumulative_forest_plot(
     m_cum.forest()
     ```
     """
-    try:
-        import altair as alt  # pyright: ignore[reportMissingImports]
-    except ImportError as exc:  # pragma: no cover
-        raise ImportError(  # pragma: no cover
-            "Altair is required for cumulative_forest_plot. Install it with `pip install altair`."
-        ) from exc
+    import altair as alt
 
     # ── Back-transform and axis label ─────────────────────────────────────────
 
@@ -1668,9 +1638,9 @@ def cumulative_forest_plot(
 
     # ── Build data rows ───────────────────────────────────────────────────────
 
-    all_data_rows: list[dict] = []
-    valid_rows: list[dict] = []
-    nan_rows: list[dict] = []
+    all_data_rows: list[dict[str, Any]] = []
+    valid_rows: list[dict[str, Any]] = []
+    nan_rows: list[dict[str, Any]] = []
 
     for i in range(k):
         row_num = float(i + 1)
@@ -1681,7 +1651,7 @@ def cumulative_forest_plot(
         k_step = i + 1
 
         if np.isnan(est_raw):
-            r: dict = {
+            r: dict[str, Any] = {
                 "row": row_num,
                 "label": lbl,
                 "k_str": f"k = {k_step}",
