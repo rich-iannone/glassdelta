@@ -5,6 +5,7 @@ Numeric parity with metasens's `lfkindex()` is tested in tests/test_rparity.py.
 
 from __future__ import annotations
 
+import altair as alt
 import numpy as np
 import pytest
 from scipy.stats import norm
@@ -152,7 +153,6 @@ class TestValidation:
 
 class TestDoiPlot:
     def test_returns_layer_chart(self) -> None:
-        alt = pytest.importorskip("altair")
         from glassdelta._render import doi_plot
 
         d = doi(_result())
@@ -160,13 +160,11 @@ class TestDoiPlot:
         assert isinstance(chart, alt.LayerChart)
 
     def test_plot_method(self) -> None:
-        pytest.importorskip("altair")
         d = doi(_result())
         chart = d.plot()
         assert chart is not None
 
     def test_line_points_and_reversed_axis(self) -> None:
-        pytest.importorskip("altair")
         from glassdelta._render import doi_plot
 
         spec = doi_plot(doi(_es())).to_dict()
@@ -175,7 +173,6 @@ class TestDoiPlot:
         assert spec["layer"][0]["encoding"]["y"]["scale"]["reverse"] is True
 
     def test_pooled_line_only_with_result(self) -> None:
-        pytest.importorskip("altair")
         from glassdelta._render import doi_plot
 
         spec = doi_plot(doi(_result())).to_dict()
@@ -184,7 +181,6 @@ class TestDoiPlot:
         assert "pooled estimate" not in str(doi_plot(doi(_es())).to_dict())
 
     def test_footer_has_lfk_and_interpretation(self) -> None:
-        pytest.importorskip("altair")
         from glassdelta._render import doi_plot
 
         d = doi(_result())
@@ -193,7 +189,6 @@ class TestDoiPlot:
         assert d.lfk_interpretation in spec_str
 
     def test_back_transform_default_or(self) -> None:
-        pytest.importorskip("altair")
         from glassdelta._render import doi_plot
 
         es = _es("OR")
@@ -202,7 +197,6 @@ class TestDoiPlot:
         assert "Odds Ratio" in spec_str
 
     def test_back_transform_false(self) -> None:
-        pytest.importorskip("altair")
         from glassdelta._render import doi_plot
 
         es = _es("OR")
@@ -211,7 +205,6 @@ class TestDoiPlot:
         assert "Log Odds Ratio" in spec_str
 
     def test_custom_width_height(self) -> None:
-        pytest.importorskip("altair")
         from glassdelta._render import doi_plot
 
         d = doi(_result())
@@ -220,7 +213,6 @@ class TestDoiPlot:
         assert spec["height"] == 350
 
     def test_accessible_from_top_level(self) -> None:
-        pytest.importorskip("altair")
         import glassdelta as gd
 
         d = gd.doi(_result())
