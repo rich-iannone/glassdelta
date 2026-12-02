@@ -362,7 +362,6 @@ class Summary:
             if self.sections is not None:
                 table = (
                     gt.GT(df, rowname_col="Statistic", groupname_col="Section")
-                    .cols_hide("Section")
                     .tab_style(style=gt.style.text(weight="bold"), locations=gt.loc.row_groups())
                     .tab_options(table_width="400px")
                 )
