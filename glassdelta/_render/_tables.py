@@ -19,8 +19,7 @@ def summary_table(
 ) -> Any:
     """Produce a formatted summary table of any result.
 
-    The same as `result.to_gt()`, except that without great_tables the table comes as a data
-    frame.
+    The same as `result.to_gt()`: a great_tables table of `result.summary()`.
 
     Parameters
     ----------
@@ -37,16 +36,15 @@ def summary_table(
 
     Returns
     -------
-    great_tables.GT or DataFrame
-        A `GT` object when `great_tables` is installed. Otherwise the table's rows as a data frame
-        (in the library of the data the analysis started from, or pandas, polars or pyarrow): for
-        a summary of statistics the columns `Section`, `Statistic` and `Value`, for a table its
-        columns.
+    great_tables.GT
+        The table, which can be styled further or saved.
 
     Raises
     ------
     TypeError
         If `result` isn't a glassdelta result.
+    ImportError
+        If none of pandas, polars and pyarrow is installed (great_tables needs one of them).
 
     Examples
     --------
@@ -76,9 +74,4 @@ def summary_table(
     """
     if not isinstance(result, Result):
         raise TypeError(f"summary_table() needs a glassdelta result; got {type(result).__name__}.")
-    summary = result.summary(back_transform=back_transform, digits=digits)
-    try:
-        import great_tables  # noqa: F401
-    except ImportError:
-        return summary.to_dataframe()
-    return summary.to_gt()
+    return result.to_gt(back_transform=back_transform, digits=digits)
