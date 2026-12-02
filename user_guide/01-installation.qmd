@@ -40,4 +40,6 @@ make install   # pip install -e ".[dev]", plus the pre-commit hook
 make check     # ruff + pyright + pytest
 ```
 
-The version is derived from git tags by `setuptools_scm`. No version string is committed.
+The version is derived from git tags by `setuptools_scm`. No version string is committed. The
+[contributing guide](../contributing.qmd) covers the tests, the R-parity fixtures and the docs
+build.
