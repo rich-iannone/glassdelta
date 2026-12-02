@@ -9,10 +9,10 @@ meta-regression, a subgroup analysis, a publication-bias test, and the others. E
 the same table as its `to_gt()` method, which is also what a notebook shows for a result at the
 end of a cell.
 
-The table is a great_tables `GT` object, so it can be styled further or saved. great_tables is an
-optional dependency (`pip install glassdelta[tables]`). Without it, `summary_table()` returns the
-table's rows as a data frame instead, in the library of the data the analysis started from (or
-pandas, polars or PyArrow, the first that is installed), while `to_gt()` raises an `ImportError`.
+The table is a great_tables `GT` object, so it can be styled further or saved. great_tables builds
+it from a data frame in the library of the data the analysis started from (or pandas, polars or
+PyArrow, the first that is installed), so it needs one of these libraries but not pandas itself.
+`summary().to_dataframe()` gives the same rows as a data frame.
 
 ## Basic usage
 
