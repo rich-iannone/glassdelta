@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import warnings
+from collections.abc import Callable
+from typing import Any, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -13,6 +15,11 @@ _F64 = np.float64
 _METHODS_FE: frozenset[str] = frozenset({"FE", "CE"})
 _METHODS_RE: frozenset[str] = frozenset({"DL", "REML", "ML", "PM", "EB", "SJ"})
 _METHODS_ALL: frozenset[str] = _METHODS_FE | _METHODS_RE
+
+
+def _brentq(f: Callable[[float], float], a: float, b: float, **kwargs: Any) -> float:
+    """The root of `f` in `[a, b]`, by `scipy.optimize.brentq()`."""
+    return float(cast(float, brentq(f, a, b, **kwargs)))
 
 
 # ── τ² estimators ─────────────────────────────────────────────────────────────
@@ -139,10 +146,8 @@ def _tau2_score_root(
         if lo == 0.0 and f_lo <= 0.0:
             return 0.0
         if f_lo > 0.0 > _tau2_fisher_step(yi, vi, X, hi, reml):
-            return float(
-                brentq(  # pyright: ignore[reportArgumentType]
-                    lambda t: _tau2_fisher_step(yi, vi, X, t, reml), lo, hi, xtol=1e-15 * scale
-                )
+            return _brentq(
+                lambda t: _tau2_fisher_step(yi, vi, X, t, reml), lo, hi, xtol=1e-15 * scale
             )
         width *= 10.0
     return tau2
@@ -206,7 +211,7 @@ def _tau2_mixed(
         while q_gen(upper) > 0.0:
             upper *= 10.0
         xtol = 1e-12 * float(np.mean(vi))
-        return float(brentq(q_gen, 0.0, upper, xtol=xtol))  # pyright: ignore[reportArgumentType]
+        return _brentq(q_gen, 0.0, upper, xtol=xtol)
 
     reml = method == "REML"
     tau2_hat = _tau2_fisher(yi, vi, X, reml)
@@ -217,10 +222,14 @@ def _tau2_mixed(
             RuntimeWarning,
             stacklevel=3,
         )
+
+        def neg_ll(t: float) -> float:
+            return _tau2_neg_ll(yi, vi, X, t, reml)
+
         upper = _tau2_upper(yi, vi)
         while True:
             opt = minimize_scalar(
-                lambda t: _tau2_neg_ll(yi, vi, X, t, reml),
+                neg_ll,
                 bounds=(0.0, upper),
                 method="bounded",
                 options={"xatol": 1e-12 * float(np.mean(vi))},
@@ -292,13 +301,13 @@ def _tau2_ci_qprofile(
         tau2_max = float(np.var(yi, ddof=1)) + 10.0 * float(np.mean(vi))
         while _q_tau2(tau2_max) > chi2_lo:
             tau2_max *= 10.0
-        ci_high = float(brentq(lambda t: _q_tau2(t) - chi2_lo, 0.0, tau2_max, xtol=xtol))
+        ci_high = _brentq(lambda t: _q_tau2(t) - chi2_lo, 0.0, tau2_max, xtol=xtol)
 
     # Lower CI bound: Q(τ²) = chi2_hi  (large Q → small τ²)
     if q_at_0 < chi2_hi:
         ci_low = 0.0
     else:
         tau2_max2 = max(ci_high, 1.0)
-        ci_low = float(brentq(lambda t: _q_tau2(t) - chi2_hi, 0.0, tau2_max2, xtol=xtol))
+        ci_low = _brentq(lambda t: _q_tau2(t) - chi2_hi, 0.0, tau2_max2, xtol=xtol)
 
     return max(0.0, ci_low), max(0.0, ci_high)
