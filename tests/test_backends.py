@@ -14,7 +14,6 @@ import pandas as pd
 import pytest
 
 import glassdelta as gd
-from glassdelta._render import summary_table
 from glassdelta._render._common import _json_column, _records
 from glassdelta._result import _native_frame
 
@@ -280,27 +279,10 @@ class TestJsonColumn:
         assert rows == [{"a": 1, "b": None}, {"a": 2, "b": "x"}]
 
 
-# ── summary_table() without great_tables or pandas ────────────────────────────
+# ── Table frames without pandas ───────────────────────────────────────────────
 
 
-class TestSummaryTableFallback:
-    def test_without_great_tables_gives_a_pandas_frame(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setitem(sys.modules, "great_tables", None)
-        table = summary_table(gd.meta(_es()))
-        assert isinstance(table, pd.DataFrame)
-        assert list(table.columns) == ["Section", "Statistic", "Value"]
-        assert table["Statistic"].iloc[0] == "Method"
-
-    def test_without_pandas_gives_a_polars_frame(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        m = gd.meta(_es())
-        monkeypatch.setitem(sys.modules, "great_tables", None)
-        monkeypatch.setitem(sys.modules, "pandas", None)
-        table = summary_table(m)
-        assert isinstance(table, pl.DataFrame)
-        assert table["Value"][0] == "REML"
-
+class TestNativeFrame:
     def test_without_pandas_or_polars_gives_a_pyarrow_table(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
