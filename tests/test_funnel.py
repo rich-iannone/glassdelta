@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import altair as alt
 import numpy as np
 import pytest
 from scipy.stats import norm
@@ -302,31 +303,26 @@ class TestEggerTestMethod:
 
 class TestFunnelPlotBasic:
     def test_returns_layer_chart(self) -> None:
-        alt = pytest.importorskip("altair")
         es = _es()
         chart = funnel_plot(_result(es))
         assert isinstance(chart, alt.LayerChart)
 
     def test_method_on_meta_result(self) -> None:
-        pytest.importorskip("altair")
         es = _es()
         chart = _result(es).funnel()
         assert chart is not None
 
     def test_chart_has_spec(self) -> None:
-        pytest.importorskip("altair")
         es = _es()
         spec = funnel_plot(_result(es)).to_dict()
         assert "layer" in spec
 
     def test_egger_footer_in_spec(self) -> None:
-        pytest.importorskip("altair")
         es = _es()
         spec_str = str(funnel_plot(_result(es)).to_dict())
         assert "Egger" in spec_str
 
     def test_k2_footer_message(self) -> None:
-        pytest.importorskip("altair")
         es2 = EffectSizeResult(yi=np.array([0.2, 0.4]), vi=np.array([0.01, 0.02]), measure="SMD")
         result = meta(es2)
         spec_str = str(funnel_plot(result).to_dict())
@@ -335,21 +331,18 @@ class TestFunnelPlotBasic:
 
 class TestFunnelPlotBackTransform:
     def test_default_no_back_transform_for_or(self) -> None:
-        pytest.importorskip("altair")
         es_or = EffectSizeResult(yi=YI.copy(), vi=VI.copy(), measure="OR")
         result = _result(es_or)
         spec_str = str(funnel_plot(result).to_dict())
         assert "Log Odds Ratio" in spec_str
 
     def test_explicit_back_transform_for_or(self) -> None:
-        pytest.importorskip("altair")
         es_or = EffectSizeResult(yi=YI.copy(), vi=VI.copy(), measure="OR")
         result = _result(es_or)
         spec_str = str(funnel_plot(result, back_transform=True).to_dict())
         assert "Odds Ratio" in spec_str
 
     def test_custom_x_label(self) -> None:
-        pytest.importorskip("altair")
         es = _es()
         spec_str = str(funnel_plot(_result(es), x_label="Custom").to_dict())
         assert "Custom" in spec_str
@@ -357,13 +350,11 @@ class TestFunnelPlotBackTransform:
 
 class TestFunnelPlotWidth:
     def test_custom_width_accepted(self) -> None:
-        pytest.importorskip("altair")
         es = _es()
         chart = funnel_plot(_result(es), width=400)
         assert chart is not None
 
     def test_wide_width_accepted(self) -> None:
-        pytest.importorskip("altair")
         es = _es()
         chart = funnel_plot(_result(es), width=700)
         assert chart is not None
@@ -372,7 +363,6 @@ class TestFunnelPlotWidth:
 class TestFunnelPlotMethods:
     @pytest.mark.parametrize("method", ["FE", "DL", "REML", "ML", "PM", "EB", "SJ"])
     def test_all_methods_render(self, method: str) -> None:
-        pytest.importorskip("altair")
         es = _es()
         result = meta(es, method=method)
         chart = funnel_plot(result)
@@ -380,7 +370,6 @@ class TestFunnelPlotMethods:
 
     @pytest.mark.parametrize("measure", ["SMD", "MD", "OR", "RR", "COR", "PLO", "IRR"])
     def test_all_measures_render(self, measure: str) -> None:
-        pytest.importorskip("altair")
         es = EffectSizeResult(yi=YI.copy(), vi=VI.copy(), measure=measure)
         result = meta(es, method="REML")
         chart = funnel_plot(result)
@@ -495,7 +484,6 @@ class TestBeggTest:
 
 class TestFunnelContours:
     def test_add_contours_true_differs_from_false(self) -> None:
-        pytest.importorskip("altair")
         es = _es6()
         result = meta(es)
         spec_true = str(funnel_plot(result, add_contours=True).to_dict())
@@ -503,14 +491,12 @@ class TestFunnelContours:
         assert spec_true != spec_false
 
     def test_add_contours_false_produces_valid_chart(self) -> None:
-        alt = pytest.importorskip("altair")
         es = _es6()
         result = meta(es)
         chart = funnel_plot(result, add_contours=False)
         assert isinstance(chart, alt.LayerChart)
 
     def test_contours_spec_has_more_stroke_dash(self) -> None:
-        pytest.importorskip("altair")
         es = _es6()
         result = meta(es)
         spec_true = str(funnel_plot(result, add_contours=True).to_dict())
@@ -518,35 +504,30 @@ class TestFunnelContours:
         assert spec_true.count("strokeDash") > spec_false.count("strokeDash")
 
     def test_meta_result_funnel_add_contours_true(self) -> None:
-        pytest.importorskip("altair")
         es = _es6()
         result = meta(es)
         chart = result.funnel(add_contours=True)
         assert chart is not None
 
     def test_meta_result_funnel_add_contours_false(self) -> None:
-        pytest.importorskip("altair")
         es = _es6()
         result = meta(es)
         chart = result.funnel(add_contours=False)
         assert chart is not None
 
     def test_footer_contains_begg_when_k_gte_3(self) -> None:
-        pytest.importorskip("altair")
         es = _es6()
         result = meta(es)
         spec_str = str(funnel_plot(result).to_dict())
         assert "Begg" in spec_str
 
     def test_footer_contains_egger_when_k_gte_3(self) -> None:
-        pytest.importorskip("altair")
         es = _es6()
         result = meta(es)
         spec_str = str(funnel_plot(result).to_dict())
         assert "Egger" in spec_str
 
     def test_add_contours_does_not_break_back_transform(self) -> None:
-        pytest.importorskip("altair")
         es_or = EffectSizeResult(yi=YI6.copy(), vi=VI6.copy(), measure="OR")
         result = meta(es_or)
         spec_str = str(funnel_plot(result, add_contours=True, back_transform=True).to_dict())
