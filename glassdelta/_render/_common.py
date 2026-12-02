@@ -90,7 +90,7 @@ def _inline(data: dict[str, Any] | list[dict[str, Any]]) -> Any:
     into the spec's `datasets`, named by a hash of the values. Rows from `_records()` pass through
     unchanged.
     """
-    import altair as alt  # pyright: ignore[reportMissingImports]
+    import altair as alt
 
     return alt.InlineData(values=_records(data))
 
@@ -117,7 +117,7 @@ def _row_encoders(
     `x(field)` puts a quantitative field on `x_scale`, with an axis titled `x_label`; `y(axis)`
     puts the `row` field on `y_scale`, with `axis` (Altair's default axis when `None`).
     """
-    import altair as alt  # pyright: ignore[reportMissingImports]
+    import altair as alt
 
     x_ax = alt.Axis(title=x_label, titleFontSize=11, labelFontSize=10, tickCount=5)
 
@@ -132,6 +132,6 @@ def _row_encoders(
 
 def _hidden_axis() -> Any:
     """An axis with nothing drawn, for the panels that share a forest plot's rows."""
-    import altair as alt  # pyright: ignore[reportMissingImports]
+    import altair as alt
 
     return alt.Axis(labels=False, ticks=False, domain=False, grid=False, title=None)
