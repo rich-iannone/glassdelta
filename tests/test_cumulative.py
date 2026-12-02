@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import altair as alt
 import numpy as np
 import pytest
 
@@ -186,58 +187,49 @@ class TestCumulative:
 
 class TestCumulativePlot:
     def test_returns_hconcat_chart(self) -> None:
-        alt = pytest.importorskip("altair")
         r = cumulative(_result())
         chart = cumulative_plot(r)
         assert isinstance(chart, alt.HConcatChart)
 
     def test_plot_method_returns_hconcat(self) -> None:
-        alt = pytest.importorskip("altair")
         r = cumulative(_result())
         chart = r.plot()
         assert isinstance(chart, alt.HConcatChart)
 
     def test_back_transform_true_or_produces_odds_ratio(self) -> None:
-        pytest.importorskip("altair")
         es_or = EffectSizeResult(yi=YI.copy(), vi=VI.copy(), measure="OR")
         r = cumulative(meta(es_or))
         spec_str = str(cumulative_plot(r, back_transform=True).to_dict())
         assert "Odds Ratio" in spec_str
 
     def test_back_transform_false_or_produces_log_odds_ratio(self) -> None:
-        pytest.importorskip("altair")
         es_or = EffectSizeResult(yi=YI.copy(), vi=VI.copy(), measure="OR")
         r = cumulative(meta(es_or))
         spec_str = str(cumulative_plot(r, back_transform=False).to_dict())
         assert "Log Odds Ratio" in spec_str
 
     def test_x_label_reflected_in_spec(self) -> None:
-        pytest.importorskip("altair")
         r = cumulative(_result())
         spec_str = str(cumulative_plot(r, x_label="Custom Label").to_dict())
         assert "Custom Label" in spec_str
 
     def test_width_accepted(self) -> None:
-        pytest.importorskip("altair")
         r = cumulative(_result())
         chart = cumulative_plot(r, width=900)
         assert chart is not None
 
     def test_hk_note_in_footer(self) -> None:
-        pytest.importorskip("altair")
         m = meta(_es(), hartung_knapp=True)
         r = cumulative(m)
         spec_str = str(cumulative_plot(r).to_dict())
         assert "HK-adjusted" in spec_str
 
     def test_no_hk_note_without_hartung_knapp(self) -> None:
-        pytest.importorskip("altair")
         r = cumulative(_result())
         spec_str = str(cumulative_plot(r).to_dict())
         assert "HK-adjusted" not in spec_str
 
     def test_orange_reference_line_value_in_footer(self) -> None:
-        pytest.importorskip("altair")
         m = _result()
         r = cumulative(m)
         spec_str = str(cumulative_plot(r).to_dict())
@@ -274,64 +266,54 @@ class TestCumulativeRepr:
 
 class TestCumulativeForestPlot:
     def test_returns_hconcat_chart(self) -> None:
-        alt = pytest.importorskip("altair")
         r = cumulative(_result())
         chart = cumulative_forest_plot(r)
         assert isinstance(chart, alt.HConcatChart)
 
     def test_method_on_cumulative_result(self) -> None:
-        pytest.importorskip("altair")
         r = cumulative(_result())
         chart = r.forest()
         assert chart is not None
 
     def test_spec_has_hconcat(self) -> None:
-        pytest.importorskip("altair")
         r = cumulative(_result())
         spec_str = str(cumulative_forest_plot(r).to_dict())
         assert "hconcat" in spec_str
 
     def test_study_labels_appear(self) -> None:
-        pytest.importorskip("altair")
         r = cumulative(_result())
         spec_str = str(cumulative_forest_plot(r).to_dict())
         assert "Study" in spec_str
 
     def test_footer_contains_method(self) -> None:
-        pytest.importorskip("altair")
         r = cumulative(_result(method="DL"))
         spec_str = str(cumulative_forest_plot(r).to_dict())
         assert "DL" in spec_str
 
     def test_back_transform_or(self) -> None:
-        pytest.importorskip("altair")
         es_or = EffectSizeResult(yi=YI.copy(), vi=VI.copy(), measure="OR")
         r = cumulative(meta(es_or))
         spec_str = str(cumulative_forest_plot(r, back_transform=True).to_dict())
         assert "Odds Ratio" in spec_str
 
     def test_no_back_transform(self) -> None:
-        pytest.importorskip("altair")
         es_or = EffectSizeResult(yi=YI.copy(), vi=VI.copy(), measure="OR")
         r = cumulative(meta(es_or))
         spec_str = str(cumulative_forest_plot(r, back_transform=False).to_dict())
         assert "Log" in spec_str
 
     def test_custom_width(self) -> None:
-        pytest.importorskip("altair")
         r = cumulative(_result())
         chart = cumulative_forest_plot(r, width=900)
         assert chart is not None
 
     def test_custom_x_label(self) -> None:
-        pytest.importorskip("altair")
         r = cumulative(_result())
         spec_str = str(cumulative_forest_plot(r, x_label="My Label").to_dict())
         assert "My Label" in spec_str
 
     @pytest.mark.parametrize("method", ["DL", "REML", "ML", "PM", "EB", "SJ", "FE"])
     def test_all_methods_render(self, method: str) -> None:
-        pytest.importorskip("altair")
         r = cumulative(_result(method=method))
         chart = cumulative_forest_plot(r)
         assert chart is not None
