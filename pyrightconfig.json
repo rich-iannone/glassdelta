@@ -1,9 +1,19 @@
 {
   "include": ["glassdelta"],
   "pythonVersion": "3.10",
-  "typeCheckingMode": "standard",
-  "reportMissingTypeArgument": false,
-  "reportUnknownParameterType": false,
-  "reportConstantRedefinition": false,
-  "reportUnknownLambdaType": false
+  "typeCheckingMode": "strict",
+  // NumPy, SciPy and Altair are only partly typed, so their values are often Unknown.
+  "reportUnknownMemberType": false,
+  "reportUnknownArgumentType": false,
+  "reportUnknownVariableType": false,
+  "reportMissingTypeStubs": false,
+  // The underscore helpers are shared between the private modules, which pyright checks one at
+  // a time: it reports a helper used only by other modules as unused, and each import of it as
+  // private usage.
+  "reportPrivateUsage": false,
+  "reportUnusedFunction": false,
+  // The public functions check their arguments at run time, whatever the annotations say.
+  "reportUnnecessaryIsInstance": false,
+  // Matrices are named as in the statistics (X, S, W), and some are reassigned.
+  "reportConstantRedefinition": false
 }
