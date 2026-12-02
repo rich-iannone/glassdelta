@@ -208,7 +208,7 @@ def _influence_stat_plot(
     total_height = k * height
 
     rows = [{"label": result.labels[i], "value": float(values[i])} for i in range(k)]
-    sort_order = [r["label"] for r in rows]
+    sort_order = list(result.labels[:k])
 
     df = _inline(rows)
     base = alt.Chart(df)
@@ -352,7 +352,7 @@ def influence_plot(
         for i in range(k)
     ]
 
-    sort_order = [r["label"] for r in rows]
+    sort_order = list(result.labels[:k])
 
     base = alt.Chart(alt.Data(values=rows))
 
@@ -608,12 +608,7 @@ def labbe_plot(
     gd.labbe_plot(gd.meta(es), ci=True)
     ```
     """
-    try:
-        import altair as alt  # pyright: ignore[reportMissingImports]
-    except ImportError as exc:  # pragma: no cover
-        raise ImportError(  # pragma: no cover
-            "Altair is required for labbe_plot. Install it with `pip install altair`."
-        ) from exc
+    import altair as alt
 
     from glassdelta._inference import MetaMHResult
     from glassdelta._models import MetaResult
@@ -767,10 +762,7 @@ def gosh_plot(
     gr.plot()
     ```
     """
-    try:
-        import altair as alt
-    except ImportError as exc:  # pragma: no cover
-        raise ImportError("Altair is required for gosh_plot.") from exc
+    import altair as alt
 
     measure = gosh_result.measure
     if back_transform is None:
