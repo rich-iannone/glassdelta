@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from scipy.stats import norm
 
-from glassdelta._render._common import _check_result, _inline
+from glassdelta._render._common import _back_transformer, _check_result, _fmt_ci, _inline
 from glassdelta._result import (
     _ASIN2_MEASURES,
     _LOG_MEASURES,
@@ -79,12 +79,7 @@ def funnel_plot(
     """
     _check_result(result, "MetaResult", "funnel_plot", "meta()")
     es = result.es
-    try:
-        import altair as alt  # pyright: ignore[reportMissingImports]
-    except ImportError as exc:  # pragma: no cover
-        raise ImportError(  # pragma: no cover
-            "Altair is required for funnel_plot. Install it with `pip install altair`."
-        ) from exc
+    import altair as alt
 
     # ── Back-transform and axis label ─────────────────────────────────────────
 
@@ -456,12 +451,12 @@ def trimfill_plot(
     )
 
     level_pct = int(result.conf_level * 100)
+    _bt = _back_transformer(measure, do_bt)
+    orig, adj = result.original, result.adjusted
     footer_parts = [
         f"Trim-and-fill ({result.estimator}, side={result.side!r}): k0={result.k0} imputed studies",
-        f"Original: {x_orig:.3f} [{float(_back_transform(result.original.ci_low, measure) if do_bt else result.original.ci_low):.3f}, "
-        f"{float(_back_transform(result.original.ci_high, measure) if do_bt else result.original.ci_high):.3f}]  "
-        f"Adjusted: {x_adj:.3f} [{float(_back_transform(result.adjusted.ci_low, measure) if do_bt else result.adjusted.ci_low):.3f}, "
-        f"{float(_back_transform(result.adjusted.ci_high, measure) if do_bt else result.adjusted.ci_high):.3f}]  ({level_pct}% CI)",
+        f"Original: {_fmt_ci(x_orig, _bt(orig.ci_low), _bt(orig.ci_high))}  "
+        f"Adjusted: {_fmt_ci(x_adj, _bt(adj.ci_low), _bt(adj.ci_high))}  ({level_pct}% CI)",
     ]
     footer = "  |  ".join(footer_parts)
 
@@ -543,12 +538,7 @@ def radial_plot(
     """
     _check_result(result, "MetaResult", "radial_plot", "meta()")
     es = result.es
-    try:
-        import altair as alt  # pyright: ignore[reportMissingImports]
-    except ImportError as exc:  # pragma: no cover
-        raise ImportError(  # pragma: no cover
-            "Altair is required for radial_plot. Install it with `pip install altair`."
-        ) from exc
+    import altair as alt
 
     k = es.k
     sei = es.sei
@@ -683,10 +673,7 @@ def doi_plot(
     d.plot()
     ```
     """
-    try:
-        import altair as alt
-    except ImportError as exc:  # pragma: no cover
-        raise ImportError("Altair is required for doi_plot.") from exc
+    import altair as alt
 
     measure = doi_result.measure
     if back_transform is None:
