@@ -356,10 +356,7 @@ def residual_plot(
     """
     _check_result(reg_result, "MetaRegResult", "residual_plot", "metareg()")
     es = reg_result.original.es
-    try:
-        import altair as alt
-    except ImportError as exc:  # pragma: no cover
-        raise ImportError("Altair is required for residual_plot.") from exc
+    import altair as alt
 
     yi_arr = es.yi
     vi_arr = es.vi
@@ -480,10 +477,7 @@ def qq_plot(
     """
     _check_result(reg_result, "MetaRegResult", "qq_plot", "metareg()")
     es = reg_result.original.es
-    try:
-        import altair as alt
-    except ImportError as exc:  # pragma: no cover
-        raise ImportError("Altair is required for qq_plot.") from exc
+    import altair as alt
 
     yi_arr = es.yi
     vi_arr = es.vi
