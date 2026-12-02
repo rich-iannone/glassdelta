@@ -288,7 +288,7 @@ The formatted summary of a result (`gd.Summary`), returned by `Result.summary()`
 strings with `digits` decimal places, and the estimates of log-scale, `ZCOR` and `PFT` measures are
 back-transformed unless `back_transform=False`. It prints as aligned text, shows as a great_tables
 table in a notebook, and converts with `to_gt()` and `to_dataframe()`. `summary_table(result)` is
-`result.to_gt()`, but returns the summary's data frame when great_tables isn't installed.
+`result.to_gt()`.
 
 **CumulativeResult**
 The return type of `cumulative()`. Holds per-step arrays of pooled estimates, CIs, p-values, τ², I²,
