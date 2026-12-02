@@ -90,3 +90,7 @@ make docs-preview                              # preview it locally
 The executed pages are cached in `_freeze/`, which is committed. A page runs again only when its
 source changes. If a code change alters a page's output, delete that page's directory under
 `_freeze/` (for example, `_freeze/user-guide/subgroup`), rebuild, and commit the new cache.
+
+The README is also the site's home page. `tests/test_readme.py` runs its example and checks the
+values it quotes. If a change alters the forest plot, run `make readme-image` to redraw
+`assets/readme-forest.png`.
