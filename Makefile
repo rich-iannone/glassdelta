@@ -8,8 +8,9 @@ help: ## Show this help message
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "  %-20s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 .PHONY: install
-install: ## Install the package with dev extras into .venv
+install: ## Install the package with dev extras into .venv, and the pre-commit hook
 	@$(PYTHON) -m pip install -e ".[dev]"
+	@$(PYTHON) -m pre_commit install
 
 .PHONY: test
 test: ## Run the full test suite with coverage
