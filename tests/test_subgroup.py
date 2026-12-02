@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import altair as alt
 import numpy as np
 import pytest
 from scipy.stats import chi2
@@ -237,71 +238,64 @@ class TestSubgroup:
 
 class TestSubgroupPlot:
     def test_returns_hconcat_chart(self) -> None:
-        alt = pytest.importorskip("altair")
         sg = _sg()
         chart = subgroup_plot(sg)
         assert isinstance(chart, alt.HConcatChart)
 
     def test_plot_method_on_subgroup_result(self) -> None:
-        pytest.importorskip("altair")
         sg = _sg()
         chart = sg.plot()
         assert chart is not None
 
     def test_chart_has_spec(self) -> None:
-        pytest.importorskip("altair")
         sg = _sg()
         spec = subgroup_plot(sg).to_dict()
         assert "hconcat" in spec
 
     def test_footer_has_q_between(self) -> None:
-        pytest.importorskip("altair")
         sg = _sg()
         spec_str = str(subgroup_plot(sg).to_dict())
         assert "Q_between" in spec_str
 
     def test_group_labels_in_spec(self) -> None:
-        pytest.importorskip("altair")
         sg = _sg()
         spec_str = str(subgroup_plot(sg).to_dict())
         assert "A" in spec_str
         assert "B" in spec_str
 
     def test_back_transform_default_for_or(self) -> None:
-        pytest.importorskip("altair")
         sg = _sg(measure="OR")
         spec_str = str(subgroup_plot(sg).to_dict())
         assert "Odds Ratio" in spec_str
 
     def test_back_transform_false(self) -> None:
-        pytest.importorskip("altair")
         sg = _sg(measure="OR")
         spec_str = str(subgroup_plot(sg, back_transform=False).to_dict())
         assert "Log Odds Ratio" in spec_str
 
     def test_custom_x_label(self) -> None:
-        pytest.importorskip("altair")
         sg = _sg()
         spec_str = str(subgroup_plot(sg, x_label="Custom").to_dict())
         assert "Custom" in spec_str
 
     def test_custom_width_accepted(self) -> None:
-        pytest.importorskip("altair")
         sg = _sg()
         chart = subgroup_plot(sg, width=800)
         assert chart is not None
 
     def test_hk_note_in_footer(self) -> None:
-        pytest.importorskip("altair")
         es = _es()
         m = meta(es, hartung_knapp=True)
         sg = subgroup(m, GROUPS)
         spec_str = str(subgroup_plot(sg).to_dict())
         assert "HK-adjusted" in spec_str
 
+    def test_footer_names_the_conf_level(self) -> None:
+        sg = subgroup(meta(_es(), conf_level=0.90), GROUPS)
+        assert "(90% CI, method: REML)" in subgroup_plot(sg).to_dict()["title"]["text"]
+
     @pytest.mark.parametrize("method", ["FE", "DL", "REML", "ML", "PM", "EB", "SJ"])
     def test_all_methods_render(self, method: str) -> None:
-        pytest.importorskip("altair")
         chart = subgroup_plot(_sg(method=method))
         assert chart is not None
 
@@ -311,50 +305,42 @@ class TestSubgroupPlot:
 
 class TestGroupedForestPlot:
     def test_returns_hconcat_chart(self) -> None:
-        altair = pytest.importorskip("altair")
         sg = _sg()
         chart = grouped_forest_plot(sg)
-        assert isinstance(chart, altair.HConcatChart)
+        assert isinstance(chart, alt.HConcatChart)
 
     def test_method_on_subgroup_result(self) -> None:
-        pytest.importorskip("altair")
         sg = _sg()
         chart = sg.forest()
         assert chart is not None
 
     def test_spec_has_hconcat(self) -> None:
-        pytest.importorskip("altair")
         sg = _sg()
         spec = grouped_forest_plot(sg).to_dict()
         assert "hconcat" in spec
 
     def test_subtotal_rows_appear(self) -> None:
-        pytest.importorskip("altair")
         sg = _sg()
         spec_str = str(grouped_forest_plot(sg).to_dict())
         assert "Subtotal" in spec_str
 
     def test_overall_row_appears_by_default(self) -> None:
-        pytest.importorskip("altair")
         sg = _sg()
         spec_str = str(grouped_forest_plot(sg).to_dict())
         assert "Overall" in spec_str
 
     def test_overall_row_suppressed(self) -> None:
-        pytest.importorskip("altair")
         sg = _sg()
         spec_str = str(grouped_forest_plot(sg, add_overall=False).to_dict())
         assert "Overall" not in spec_str
 
     def test_group_names_appear(self) -> None:
-        pytest.importorskip("altair")
         sg = _sg()
         spec_str = str(grouped_forest_plot(sg).to_dict())
         assert "A" in spec_str
         assert "B" in spec_str
 
     def test_study_labels_appear(self) -> None:
-        pytest.importorskip("altair")
         labels = ["S1", "S2", "S3", "S4", "S5", "S6"]
         es = EffectSizeResult(yi=YI.copy(), vi=VI.copy(), measure="SMD", labels=labels)
         m = meta(es)
@@ -364,19 +350,16 @@ class TestGroupedForestPlot:
             assert label in spec_str
 
     def test_footer_contains_q_between(self) -> None:
-        pytest.importorskip("altair")
         sg = _sg()
         spec_str = str(grouped_forest_plot(sg).to_dict())
         assert "Q_between" in spec_str
 
     def test_footer_contains_weight_note(self) -> None:
-        pytest.importorskip("altair")
         sg = _sg()
         spec_str = str(grouped_forest_plot(sg).to_dict())
         assert "weight within subgroup" in spec_str
 
     def test_back_transform_or(self) -> None:
-        pytest.importorskip("altair")
         es_or = EffectSizeResult(yi=YI.copy(), vi=VI.copy(), measure="OR")
         m = meta(es_or)
         sg = subgroup(m, GROUPS)
@@ -384,7 +367,6 @@ class TestGroupedForestPlot:
         assert "Odds Ratio" in spec_str
 
     def test_no_back_transform_or(self) -> None:
-        pytest.importorskip("altair")
         es_or = EffectSizeResult(yi=YI.copy(), vi=VI.copy(), measure="OR")
         m = meta(es_or)
         sg = subgroup(m, GROUPS)
@@ -392,19 +374,16 @@ class TestGroupedForestPlot:
         assert "Log Odds Ratio" in spec_str
 
     def test_custom_x_label(self) -> None:
-        pytest.importorskip("altair")
         sg = _sg()
         spec_str = str(grouped_forest_plot(sg, x_label="Custom").to_dict())
         assert "Custom" in spec_str
 
     def test_custom_width(self) -> None:
-        pytest.importorskip("altair")
         sg = _sg()
         chart = grouped_forest_plot(sg, width=900)
         assert chart is not None
 
     def test_three_groups(self) -> None:
-        pytest.importorskip("altair")
         yi = np.array([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9])
         vi = np.array([0.01] * 9)
         groups = ["A", "A", "A", "B", "B", "B", "C", "C", "C"]
@@ -417,7 +396,6 @@ class TestGroupedForestPlot:
 
     @pytest.mark.parametrize("method", ["FE", "DL", "REML", "ML", "PM", "EB", "SJ"])
     def test_all_methods_render(self, method: str) -> None:
-        pytest.importorskip("altair")
         es = _es()
         m = meta(es, method=method)
         sg = subgroup(m, GROUPS)
