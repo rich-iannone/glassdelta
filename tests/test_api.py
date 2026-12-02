@@ -9,6 +9,8 @@ of the same name in the same way.
 from __future__ import annotations
 
 import inspect
+import subprocess
+import sys
 from collections.abc import Callable
 from typing import Any
 
@@ -108,6 +110,14 @@ def test_all_names_exist() -> None:
         assert hasattr(gd, name)
 
 
+def test_import_loads_no_plot_table_or_frame_library() -> None:
+    # Altair and great_tables are core dependencies but load with the first chart or table.
+    libraries = {"altair", "great_tables", "pandas", "polars", "pyarrow"}
+    code = f"import sys, glassdelta; print(sorted({libraries!r} & set(sys.modules)))"
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert proc.stdout.strip() == "[]"
+
+
 # ── Plot methods ──────────────────────────────────────────────────────────────
 
 
@@ -134,20 +144,17 @@ def test_plot_method_has_the_function_signature(
 def test_plot_method_draws_the_function_chart(
     cls: str, method: str, function: str, build: Callable[[], Any]
 ) -> None:
-    pytest.importorskip("altair")
     result = build()
     assert getattr(result, method)().to_json() == getattr(R, function)(result).to_json()
 
 
 def test_influence_method_passes_the_single_statistic_options() -> None:
-    pytest.importorskip("altair")
     inf = gd.influence(_meta())
     kwargs = {"stat": "dffits", "width": 520, "height": 30, "threshold": 0.8}
     assert inf.plot(**kwargs).to_json() == gd.influence_plot(inf, **kwargs).to_json()
 
 
 def test_loo_plot_widths() -> None:
-    pytest.importorskip("altair")
     lo = gd.loo(_meta())
     assert lo.plot().to_json() == gd.loo_plot(lo, width=600).to_json()
     assert lo.forest().to_json() == gd.loo_forest_plot(lo, width=700).to_json()
@@ -292,7 +299,6 @@ def test_unknown_choice_raises(
 
 
 def test_plot_choices_ignore_case() -> None:
-    pytest.importorskip("altair")
     m = _meta()
     assert m.forest(sort_by="Weight").to_json() == m.forest(sort_by="weight").to_json()
     inf = gd.influence(m)
