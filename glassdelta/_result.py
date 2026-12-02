@@ -13,9 +13,12 @@ import importlib
 import json
 import math
 import warnings
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from narwhals.typing import EagerAllowed
 
 __all__ = ["Result", "Summary"]
 
@@ -77,15 +80,16 @@ def _native_frame(
     and pyarrow that is installed."""
     import narwhals as nw
 
+    # The names come from Narwhals (`_frame_library()`) or `_FRAME_LIBRARIES`.
     if backend is not None:
-        return nw.from_dict(data, backend=backend).to_native()
+        return nw.from_dict(data, backend=cast("EagerAllowed", backend)).to_native()
     candidates = dict.fromkeys(name for name in (preferred, *_FRAME_LIBRARIES) if name)
     for name in candidates:
         try:
             importlib.import_module(name)
         except ImportError:
             continue
-        return nw.from_dict(data, backend=name).to_native()
+        return nw.from_dict(data, backend=cast("EagerAllowed", name)).to_native()
     raise ImportError(f"{func}() needs pandas, polars or pyarrow to build its table.")
 
 
@@ -345,14 +349,10 @@ class Summary:
         Raises
         ------
         ImportError
-            If great_tables, or all of pandas, polars and pyarrow, aren't installed.
+            If none of pandas, polars and pyarrow is installed (great_tables needs one of them).
         """
-        try:
-            import great_tables as gt
-        except ImportError as exc:
-            raise ImportError(
-                "to_gt() needs great_tables; install it with `pip install glassdelta[tables]`."
-            ) from exc
+        import great_tables as gt
+
         # great_tables takes pandas and polars frames, and pyarrow tables experimentally
         preferred = self._backend if self._backend in ("pandas", "polars") else None
         df = _native_frame(self._data(), preferred=preferred, func="to_gt")
@@ -569,16 +569,12 @@ class Result:
         Raises
         ------
         ImportError
-            If great_tables isn't installed (`pip install glassdelta[tables]`).
+            If none of pandas, polars and pyarrow is installed (great_tables needs one of them).
         """
         return self.summary(back_transform=back_transform, digits=digits).to_gt()
 
     def _repr_html_(self) -> str | None:
-        """The summary table for notebooks, or `None` (text) without great_tables."""
-        try:
-            import great_tables  # noqa: F401
-        except ImportError:
-            return None
+        """The summary table for notebooks, or `None` (text) without a frame library."""
         summary = self.summary()
         if summary.columns is not None and summary.n_rows > _HTML_MAX_ROWS:
             summary = summary._head(_HTML_HEAD)
