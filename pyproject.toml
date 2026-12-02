@@ -50,14 +50,14 @@ dependencies = [
     "great-tables>=0.23",
     "narwhals>=2.0",
     "numpy>=1.24",
-    "scipy>=1.11",
+    "scipy>=1.14",
     "typing_extensions>=4.0",
 ]
 
 [project.optional-dependencies]
 pd = ["pandas>=2.0"]
 pl = ["polars>=1.0"]
-pa = ["pyarrow>=15"]
+pa = ["pyarrow>=16"]
 save = ["vl-convert-python>=1.9"]
 all = ["glassdelta[pd,pl,pa,save]"]
 dev = [
@@ -72,7 +72,7 @@ dev = [
     "build",
     "pandas>=2.0",
     "polars>=1.0",
-    "pyarrow>=15",
+    "pyarrow>=16",
     "vl-convert-python>=1.9",
 ]
 docs = [
@@ -82,7 +82,7 @@ docs = [
     "nbformat",
     "pandas>=2.0",
     "polars>=1.0",
-    "pyarrow>=15",
+    "pyarrow>=16",
     "vl-convert-python>=1.9",
     "duckdb>=1.0",
 ]
