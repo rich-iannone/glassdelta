@@ -11,29 +11,32 @@ pip install glassdelta
 
 ## Optional extras
 
-The core depends only on Narwhals, NumPy, and SciPy. Visualization and DataFrame backends are
-optional extras. Install the data-frame library you work with; none of them is required, and the
-plots and tables work without pandas.
+The core depends on Narwhals, NumPy and SciPy for the analyses, and on Altair and Great Tables for
+the plots and tables. The data-frame backends are optional extras. Install the data-frame library
+you work with. None of them is required: the plots work without any of them, and the tables use
+whichever is installed.
 
 | Extra | Adds |
 |---|---|
 | `pd` | pandas (for DataFrame input) |
 | `pl` | Polars (for DataFrame input) |
 | `pa` | PyArrow (for DataFrame input) |
-| `altair` | Altair + vl-convert-python (for the plots) |
-| `tables` | Great Tables (for summary tables) |
-| `all` | pd, pl, pa, altair, tables |
+| `save` | vl-convert-python (for saving plots as PNG, SVG or PDF) |
+| `all` | pd, pl, pa, save |
 
 ```bash
 pip install "glassdelta[all]"
 ```
+
+Altair and Great Tables are imported only when the first plot or table is made, so
+`import glassdelta` stays quick.
 
 ## From source
 
 ```bash
 git clone https://github.com/rich-iannone/glassdelta.git
 cd glassdelta
-make install   # pip install -e ".[dev]"
+make install   # pip install -e ".[dev]", plus the pre-commit hook
 make check     # ruff + pyright + pytest
 ```
 
