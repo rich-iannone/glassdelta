@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import altair as alt
 import numpy as np
 import pytest
 
@@ -371,51 +372,43 @@ class TestTrimFillRepr:
 
 class TestTrimFillPlot:
     def test_returns_layer_chart(self) -> None:
-        alt = pytest.importorskip("altair")
         r = trimfill(_result())
         chart = trimfill_plot(r)
         assert isinstance(chart, alt.LayerChart)
 
     def test_plot_method_on_trimfill_result(self) -> None:
-        pytest.importorskip("altair")
         r = trimfill(_result())
         chart = r.plot()
         assert chart is not None
 
     def test_chart_has_to_dict(self) -> None:
-        pytest.importorskip("altair")
         r = trimfill(_result())
         spec = trimfill_plot(r).to_dict()
         assert isinstance(spec, dict)
 
     def test_footer_contains_trim_and_fill(self) -> None:
-        pytest.importorskip("altair")
         r = trimfill(_result())
         spec_str = str(trimfill_plot(r).to_dict())
         assert "Trim-and-fill" in spec_str
 
     def test_footer_contains_k0(self) -> None:
-        pytest.importorskip("altair")
         r = trimfill(_result())
         spec_str = str(trimfill_plot(r).to_dict())
         assert "k0=" in spec_str
 
     def test_back_transform_true_or_shows_odds_ratio(self) -> None:
-        pytest.importorskip("altair")
         es_or = _es(measure="OR")
         r = trimfill(_result(es_or))
         spec_str = str(trimfill_plot(r, back_transform=True).to_dict())
         assert "Odds Ratio" in spec_str
 
     def test_back_transform_false_or_shows_log_odds_ratio(self) -> None:
-        pytest.importorskip("altair")
         es_or = _es(measure="OR")
         r = trimfill(_result(es_or))
         spec_str = str(trimfill_plot(r, back_transform=False).to_dict())
         assert "Log Odds Ratio" in spec_str
 
     def test_width_parameter_accepted(self) -> None:
-        pytest.importorskip("altair")
         r = trimfill(_result())
         chart = trimfill_plot(r, width=800)
         assert chart is not None
@@ -426,20 +419,17 @@ class TestTrimFillPlot:
 
 class TestTrimFillFunnelShape:
     def test_trimfill_plot_returns_layer_chart(self) -> None:
-        alt = pytest.importorskip("altair")
         r = trimfill(_result())
         chart = trimfill_plot(r)
         assert isinstance(chart, alt.LayerChart)
 
     def test_trimfill_plot_has_funnel_area(self) -> None:
-        pytest.importorskip("altair")
         r = trimfill(_result())
         spec_str = str(trimfill_plot(r).to_dict())
         assert "area" in spec_str
 
     def test_funnel_x_scale_covers_funnel_boundaries(self) -> None:
         """x-scale must include funnel boundaries, not just study point range."""
-        pytest.importorskip("altair")
         r = trimfill(_result())
         chart = trimfill_plot(r)
         spec_str = str(chart.to_dict())
@@ -447,20 +437,17 @@ class TestTrimFillFunnelShape:
         assert "domain" in spec_str
 
     def test_imputed_points_visible(self) -> None:
-        pytest.importorskip("altair")
         r = trimfill(_result())
         spec_str = str(trimfill_plot(r).to_dict())
         assert "Imputed" in spec_str
 
     def test_observed_points_visible(self) -> None:
-        pytest.importorskip("altair")
         r = trimfill(_result())
         spec_str = str(trimfill_plot(r).to_dict())
         assert "Observed" in spec_str
 
     def test_k0_zero_still_renders(self) -> None:
         """Chart renders without error even when trim-and-fill finds k0=0."""
-        pytest.importorskip("altair")
         # Symmetric data most likely to produce k0=0
         yi_sym = np.array([-0.3, -0.1, 0.0, 0.0, 0.1, 0.3])
         vi_sym = np.ones(6) * 0.01
