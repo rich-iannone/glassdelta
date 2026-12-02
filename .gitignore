@@ -225,4 +225,7 @@ great-docs/
 /*.md
 !README.md
 !ROADMAP.md
+!CHANGELOG.md
+!CONTRIBUTING.md
+!SECURITY.md
 .DS_Store
