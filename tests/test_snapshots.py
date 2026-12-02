@@ -6,13 +6,13 @@ update the snapshots with
 
     pytest tests/test_snapshots.py --snapshot-update
 
-and review the diff before committing. An Altair upgrade that changes the Vega-Lite schema
-version changes every snapshot.
+and review the diff before committing.
 
-The snapshots are normalized so that they don't depend on the platform. Altair names each
-inline dataset after a hash of its contents, so a difference in the last digit of one value would
-rename the dataset and reorder the `datasets` block. The datasets are renamed `data-0`,
-`data-1`, … in the order the spec first refers to them, and floats are rounded to 10
+The snapshots are normalized so that they don't depend on the platform or the Altair version.
+The `$schema` URL, which names the Vega-Lite version of the installed Altair, is dropped. Altair
+names each inline dataset after a hash of its contents, so a difference in the last digit of one
+value would rename the dataset and reorder the `datasets` block. The datasets are renamed
+`data-0`, `data-1`, … in the order the spec first refers to them, and floats are rounded to 10
 significant digits. `test_spec_is_byte_identical` checks the unnormalized specs.
 """
 
@@ -113,8 +113,9 @@ def _round(obj: Any) -> Any:
 
 
 def _normalized(chart: Any) -> str:
-    """The chart's spec as sorted, indented JSON, with platform-independent dataset names."""
+    """The chart's spec as sorted, indented JSON, normalized as described above."""
     spec = chart.to_dict()
+    del spec["$schema"]
     datasets = spec.pop("datasets", {})
     body = json.dumps(spec, sort_keys=True)
     order = list(dict.fromkeys(_DATA_NAME.findall(body)))
