@@ -9,13 +9,13 @@ from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.optimize import brentq, minimize_scalar
+from scipy.optimize import minimize_scalar
 from scipy.stats import chi2, nct, norm
 from scipy.stats import t as t_dist
 
 from glassdelta._effect_sizes import EffectSizeResult, _to_frame
 from glassdelta._effect_sizes import _compute as _compute_effects
-from glassdelta._heterogeneity import _F64, _METHODS_FE, _tau2
+from glassdelta._heterogeneity import _F64, _METHODS_FE, _brentq, _tau2
 from glassdelta._models import (
     MetaResult,
     _check_choice,
@@ -555,8 +555,8 @@ def meta_mh(
         Study-level data with one row per study. Accepts pandas, polars, PyArrow, or any
         Narwhals-compatible frame, lazy frames included. Or the effect sizes `effect_size()`
         computed from 2×2 tables, whose counts, labels and measure are used (and then `ai`, `bi`,
-        `ci`, `di` and `labels` are not given). Studies with a missing (NaN) count are omitted with a warning, as in
-        metafor.
+        `ci`, `di` and `labels` are not given). Studies with a missing (NaN) count are omitted
+        with a warning, as in metafor.
     ai : str
         Column name for events in group 1 (e.g. treatment). Required with a data frame.
     bi : str
@@ -1087,8 +1087,12 @@ def _ml_profile_loglik(mu: float, yi: NDArray[_F64], vi: NDArray[_F64]) -> float
     best = float(vals[i])
     if r2_max == 0.0:
         return best
+
+    def neg_ll(t: float) -> float:
+        return -float(ll(np.array([t]))[0])
+
     res = minimize_scalar(
-        lambda t: -float(ll(np.array([t]))[0]),
+        neg_ll,
         bounds=(float(grid[max(i - 1, 0)]), float(grid[min(i + 1, 100)])),
         method="bounded",
         options={"xatol": 1e-14 * r2_max},
@@ -1103,7 +1107,7 @@ def _profile_limit(f: Any, start: float, direction: float, step: float) -> float
         edge = start + direction * h
         if f(edge) < 0.0:
             a, b = sorted((start, edge))
-            return float(brentq(f, a, b, xtol=1e-13 * step, maxiter=1000))
+            return _brentq(f, a, b, xtol=1e-13 * step, maxiter=1000)
         h *= 2.0
     raise RuntimeError("profile_ci() could not bracket a confidence limit.")
 
