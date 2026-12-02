@@ -487,7 +487,7 @@ def _mvmeta_negll(
     diagonal, so T can be singular: a boundary solution (a τ² of 0, or ρ = ±1) is an interior
     optimum in L.
     """
-    k, p = yi.shape
+    _, p = yi.shape
     lower = np.tril_indices(p)
     L = np.zeros((p, p))
     L[lower] = theta
