@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import altair as alt
 import numpy as np
 import pytest
 
@@ -180,49 +181,41 @@ class TestBaujatRepr:
 
 class TestBaujatPlot:
     def test_returns_layer_chart(self) -> None:
-        alt = pytest.importorskip("altair")
         r = _baujat()
         chart = baujat_plot(r)
         assert isinstance(chart, alt.LayerChart)
 
     def test_plot_method_on_baujat_result(self) -> None:
-        pytest.importorskip("altair")
         r = _baujat()
         chart = r.plot()
         assert chart is not None
 
     def test_chart_has_to_dict(self) -> None:
-        pytest.importorskip("altair")
         r = _baujat()
         spec = baujat_plot(r).to_dict()
         assert isinstance(spec, dict)
 
     def test_footer_contains_baujat(self) -> None:
-        pytest.importorskip("altair")
         r = _baujat()
         spec_str = str(baujat_plot(r).to_dict())
         assert "Baujat" in spec_str
 
     def test_re_x_axis_is_squared_pearson_residual(self) -> None:
-        pytest.importorskip("altair")
         r = _baujat()
         spec_str = str(baujat_plot(r).to_dict())
         assert "Squared Pearson residual" in spec_str
 
     def test_fe_x_axis_is_contribution_to_heterogeneity(self) -> None:
-        pytest.importorskip("altair")
         r = _baujat(method="FE")
         spec_str = str(baujat_plot(r).to_dict())
         assert "Contribution to overall heterogeneity" in spec_str
 
     def test_influence_appears_in_spec(self) -> None:
-        pytest.importorskip("altair")
         r = _baujat()
         spec_str = str(baujat_plot(r).to_dict())
         assert "Influence" in spec_str
 
     def test_width_and_height_parameters_accepted(self) -> None:
-        pytest.importorskip("altair")
         r = _baujat()
         chart = baujat_plot(r, width=800, height=600)
         assert chart is not None
