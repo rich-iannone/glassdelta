@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import altair as alt
 import numpy as np
 import pytest
 from scipy.stats import chi2
@@ -241,49 +242,41 @@ class TestInfluenceRepr:
 
 class TestInfluencePlot:
     def test_returns_hconcat_chart(self) -> None:
-        alt = pytest.importorskip("altair")
         r = _influence()
         chart = influence_plot(r)
         assert isinstance(chart, alt.HConcatChart)
 
     def test_plot_method_on_influence_result(self) -> None:
-        pytest.importorskip("altair")
         r = _influence()
         chart = r.plot()
         assert chart is not None
 
     def test_to_dict_works(self) -> None:
-        pytest.importorskip("altair")
         r = _influence()
         spec = influence_plot(r).to_dict()
         assert isinstance(spec, dict)
 
     def test_hat_in_spec(self) -> None:
-        pytest.importorskip("altair")
         r = _influence()
         spec_str = str(influence_plot(r).to_dict())
         assert "Hat" in spec_str
 
     def test_cook_in_spec(self) -> None:
-        pytest.importorskip("altair")
         r = _influence()
         spec_str = str(influence_plot(r).to_dict())
         assert "Cook" in spec_str
 
     def test_dffits_in_spec(self) -> None:
-        pytest.importorskip("altair")
         r = _influence()
         spec_str = str(influence_plot(r).to_dict())
         assert "DFFITS" in spec_str
 
     def test_width_parameter_accepted(self) -> None:
-        pytest.importorskip("altair")
         r = _influence()
         chart = influence_plot(r, width=800)
         assert chart is not None
 
     def test_footer_shows_metafor_cutoffs(self) -> None:
-        pytest.importorskip("altair")
         spec_str = str(influence_plot(_influence()).to_dict())
         assert "hat > 3/k=0.500" in spec_str
         assert "Cook's D > 0.455" in spec_str
@@ -302,7 +295,6 @@ class TestInfluencePlot:
     def test_single_stat_default_thresholds(
         self, stat: str, label: str, cutoff: float | None
     ) -> None:
-        pytest.importorskip("altair")
         spec = influence_plot(_influence(), stat=stat).to_dict()
         assert label in str(spec)
         rules = [v["x"] for d in spec["datasets"].values() for v in d if set(v) == {"x"}]

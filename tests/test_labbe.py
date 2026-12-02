@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import altair as alt
 import numpy as np
 import pandas as pd
 import pytest
@@ -15,8 +16,6 @@ import glassdelta as gd
 from glassdelta._effect_sizes import EffectSizeResult
 from glassdelta._render import labbe_plot
 from glassdelta._render._diagnostics import _labbe_data
-
-alt = pytest.importorskip("altair")
 
 # ── Shared fixtures ───────────────────────────────────────────────────────────
 

@@ -592,7 +592,6 @@ def test_result_functions_reject_es(name: str) -> None:
     ],
 )
 def test_plots_reject_es(name: str, expected: str) -> None:
-    pytest.importorskip("altair")
     article, cls = expected.split()
     with pytest.raises(
         TypeError,
@@ -814,7 +813,6 @@ class TestTau2CI:
         assert "tau2_ci=" not in r
 
     def test_forest_footer_shows_tau2_ci(self) -> None:
-        pytest.importorskip("altair")
         m = meta(_make_es(), method="DL")
         assert m.tau2_ci_low is not None and m.tau2_ci_high is not None
 
@@ -916,7 +914,6 @@ class TestI2CI:
         assert "i2_ci" not in r.lower()
 
     def test_forest_footer_shows_i2_ci(self) -> None:
-        pytest.importorskip("altair")
         m = meta(_make_es(), method="DL")
         assert m.i2_ci_low is not None and m.i2_ci_high is not None
 
@@ -925,7 +922,6 @@ class TestI2CI:
         assert f"{m.i2_ci_high:.1f}%" in spec
 
     def test_forest_footer_no_i2_ci_for_fe(self) -> None:
-        pytest.importorskip("altair")
         m = meta(_make_es(), method="FE")
 
         spec = m.forest().to_json()

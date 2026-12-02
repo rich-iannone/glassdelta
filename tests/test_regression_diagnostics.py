@@ -2,6 +2,7 @@
 
 import inspect
 
+import altair as alt
 import numpy as np
 import pytest
 
@@ -34,34 +35,28 @@ def reg(es_reg):
 
 class TestResidualsPlot:
     def test_returns_layer_chart(self, es_reg, reg) -> None:
-        alt = pytest.importorskip("altair")
         chart = residual_plot(reg)
         assert isinstance(chart, alt.LayerChart)
 
     def test_spec_has_layer(self, es_reg, reg) -> None:
-        pytest.importorskip("altair")
         spec = residual_plot(reg).to_dict()
         assert "layer" in spec
 
     def test_method_on_reg_result(self, es_reg, reg) -> None:
-        pytest.importorskip("altair")
         chart = reg.residual_plot()
         assert chart is not None
 
     def test_custom_dimensions(self, es_reg, reg) -> None:
-        pytest.importorskip("altair")
         chart = residual_plot(reg, width=300, height=200)
         spec = chart.to_dict()
         assert spec["width"] == 300
         assert spec["height"] == 200
 
     def test_footer_contains_residual(self, es_reg, reg) -> None:
-        pytest.importorskip("altair")
         spec_str = str(residual_plot(reg).to_dict())
         assert "residual" in spec_str.lower()
 
     def test_accessible_from_top_level(self, es_reg, reg) -> None:
-        pytest.importorskip("altair")
         chart = gd.residual_plot(reg)
         assert chart is not None
 
@@ -71,34 +66,28 @@ class TestResidualsPlot:
 
 class TestQQPlot:
     def test_returns_layer_chart(self, es_reg, reg) -> None:
-        alt = pytest.importorskip("altair")
         chart = qq_plot(reg)
         assert isinstance(chart, alt.LayerChart)
 
     def test_spec_has_layer(self, es_reg, reg) -> None:
-        pytest.importorskip("altair")
         spec = qq_plot(reg).to_dict()
         assert "layer" in spec
 
     def test_method_on_reg_result(self, es_reg, reg) -> None:
-        pytest.importorskip("altair")
         chart = reg.qq_plot()
         assert chart is not None
 
     def test_custom_dimensions(self, es_reg, reg) -> None:
-        pytest.importorskip("altair")
         chart = qq_plot(reg, width=300, height=300)
         spec = chart.to_dict()
         assert spec["width"] == 300
         assert spec["height"] == 300
 
     def test_footer_contains_qq(self, es_reg, reg) -> None:
-        pytest.importorskip("altair")
         spec_str = str(qq_plot(reg).to_dict())
         assert "Q-Q" in spec_str or "quantile" in spec_str.lower()
 
     def test_accessible_from_top_level(self, es_reg, reg) -> None:
-        pytest.importorskip("altair")
         chart = gd.qq_plot(reg)
         assert chart is not None
 
@@ -114,14 +103,12 @@ def _without_design(reg) -> MetaRegResult:
 
 @pytest.mark.parametrize("plot", [residual_plot, qq_plot], ids=["residual", "qq"])
 def test_needs_the_design_matrix(plot, es_reg, reg) -> None:
-    pytest.importorskip("altair")
     with pytest.raises(ValueError, match=rf"{plot.__name__}\(\) needs the design matrix"):
         plot(_without_design(reg))
 
 
 @pytest.mark.parametrize("plot", [residual_plot, qq_plot], ids=["residual", "qq"])
 def test_needs_a_metareg_result(plot, es_reg) -> None:
-    pytest.importorskip("altair")
     name = plot.__name__
     with pytest.raises(TypeError, match=rf"{name}\(\) needs a MetaRegResult.*got MetaResult"):
         plot(meta(es_reg))

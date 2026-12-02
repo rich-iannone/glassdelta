@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import altair as alt
 import numpy as np
 import pytest
 from scipy.stats import chi2, f, norm, t
@@ -373,57 +374,48 @@ class TestMetaregRepr:
 
 class TestMetaregPlot:
     def test_returns_altair_chart(self) -> None:
-        alt = pytest.importorskip("altair")
         mr = _mr()
         chart = metareg_plot(mr)
         assert isinstance(chart, alt.TopLevelMixin)
 
     def test_exclude_intercept_default(self) -> None:
-        pytest.importorskip("altair")
         mr = _mr()
         spec_str = str(metareg_plot(mr).to_dict())
         assert "intercept" not in spec_str
 
     def test_exclude_intercept_false_shows_intercept(self) -> None:
-        pytest.importorskip("altair")
         mr = _mr()
         spec_str = str(metareg_plot(mr, exclude_intercept=False).to_dict())
         assert "intercept" in spec_str
 
     def test_width_parameter_accepted(self) -> None:
-        pytest.importorskip("altair")
         mr = _mr()
         chart = metareg_plot(mr, width=800)
         assert chart is not None
 
     def test_plot_method_on_result(self) -> None:
-        pytest.importorskip("altair")
         mr = _mr()
         chart = mr.plot()
         assert chart is not None
 
     def test_plot_method_exclude_intercept_false(self) -> None:
-        pytest.importorskip("altair")
         mr = _mr()
         chart = mr.plot(exclude_intercept=False)
         spec_str = str(chart.to_dict())
         assert "intercept" in spec_str
 
     def test_chart_has_to_dict(self) -> None:
-        pytest.importorskip("altair")
         mr = _mr()
         chart = metareg_plot(mr)
         spec = chart.to_dict()
         assert isinstance(spec, dict)
 
     def test_moderator_name_in_spec(self) -> None:
-        pytest.importorskip("altair")
         mr = _mr()
         spec_str = str(metareg_plot(mr, exclude_intercept=False).to_dict())
         assert "x" in spec_str
 
     def test_footer_names_the_omnibus_test(self) -> None:
-        pytest.importorskip("altair")
         es = _es()
         assert "Q_model(1)=" in str(metareg_plot(_mr()).to_dict())
         mr = metareg(meta(es, hartung_knapp=True), {"x": X_MOD})
