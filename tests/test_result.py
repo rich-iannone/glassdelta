@@ -630,23 +630,25 @@ def test_gt_from_a_pyarrow_summary() -> None:
     assert type(summary.to_gt()).__name__ == "GT"
 
 
-def test_to_gt_without_great_tables_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_to_gt_without_a_frame_library_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     m = _meta()
-    monkeypatch.setitem(sys.modules, "great_tables", None)
-    with pytest.raises(ImportError, match=r"glassdelta\[tables\]"):
+    m.to_gt()  # great_tables looks pandas up in `sys.modules` while it loads
+    for name in ("pandas", "polars", "pyarrow"):
+        monkeypatch.setitem(sys.modules, name, None)
+    with pytest.raises(ImportError, match=r"^to_gt\(\) needs pandas, polars or pyarrow"):
         m.to_gt()
+    with pytest.raises(ImportError, match=r"^to_gt\(\) needs pandas, polars or pyarrow"):
+        gd.summary_table(m)
     assert m._repr_html_() is None
     assert m.summary()._repr_html_() is None
 
 
-def test_summary_table_without_great_tables_gives_the_frame(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_summary_table_is_to_gt() -> None:
     loo = gd.loo(_meta(pl.from_pandas(BCG)))
-    monkeypatch.setitem(sys.modules, "great_tables", None)
-    table = gd.summary_table(loo)
-    assert isinstance(table, pl.DataFrame)
-    assert table.columns[0] == "Omitted"
+    table = gd.summary_table(loo, back_transform=False, digits=2)
+    assert type(table).__name__ == "GT"
+    want = loo.to_gt(back_transform=False, digits=2)
+    assert table.with_id("t").as_raw_html() == want.with_id("t").as_raw_html()
 
 
 def test_summary_table_needs_a_result() -> None:
