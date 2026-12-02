@@ -31,8 +31,6 @@ import pytest
 import glassdelta as gd
 from glassdelta import _render as R
 
-pytest.importorskip("altair")
-
 SNAPSHOT_DIR = Path(__file__).parent / "snapshots" / "plots"
 
 # dat.bcg (Colditz et al., 1994), as in metafor.
