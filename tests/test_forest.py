@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import altair as alt
 import numpy as np
 import pytest
 
@@ -30,21 +31,18 @@ def _result(es: EffectSizeResult | None = None, method: str = "REML") -> MetaRes
 
 class TestForestPlotReturnsChart:
     def test_returns_altair_chart(self) -> None:
-        altair = pytest.importorskip("altair")
         es = _es()
         result = _result(es)
         chart = forest_plot(result)
-        assert isinstance(chart, altair.HConcatChart)
+        assert isinstance(chart, alt.HConcatChart)
 
     def test_method_on_meta_result(self) -> None:
-        altair = pytest.importorskip("altair")
         es = _es()
         result = _result(es)
         chart = result.forest()
         assert chart is not None
 
     def test_chart_has_spec(self) -> None:
-        pytest.importorskip("altair")
         es = _es()
         result = _result(es)
         chart = forest_plot(result)
@@ -57,7 +55,6 @@ class TestForestPlotReturnsChart:
 
 class TestBackTransform:
     def test_log_measures_default_back_transform(self) -> None:
-        pytest.importorskip("altair")
         es_or = EffectSizeResult(yi=YI.copy(), vi=VI.copy(), measure="OR")
         result = _result(es_or)
         chart = forest_plot(result)
@@ -67,7 +64,6 @@ class TestBackTransform:
         assert "Odds Ratio" in spec_str
 
     def test_smd_no_back_transform_by_default(self) -> None:
-        pytest.importorskip("altair")
         es = _es("SMD")
         result = _result(es)
         chart = forest_plot(result)
@@ -75,7 +71,6 @@ class TestBackTransform:
         assert "Hedges" in spec_str
 
     def test_explicit_back_transform_false(self) -> None:
-        pytest.importorskip("altair")
         es_or = EffectSizeResult(yi=YI.copy(), vi=VI.copy(), measure="OR")
         result = _result(es_or)
         chart = forest_plot(result, back_transform=False)
@@ -83,7 +78,6 @@ class TestBackTransform:
         assert "Log Odds Ratio" in spec_str
 
     def test_explicit_back_transform_true_for_smd(self) -> None:
-        pytest.importorskip("altair")
         es = _es("SMD")
         result = _result(es)
         # Should not error; x values will be exp(yi) but that's the user's choice
@@ -96,7 +90,6 @@ class TestBackTransform:
 
 class TestXLabel:
     def test_custom_x_label(self) -> None:
-        pytest.importorskip("altair")
         es = _es()
         result = _result(es)
         chart = forest_plot(result, x_label="Custom Label")
@@ -104,7 +97,6 @@ class TestXLabel:
         assert "Custom Label" in spec_str
 
     def test_or_back_transform_default_label(self) -> None:
-        pytest.importorskip("altair")
         for measure, expected in [
             ("OR", "Odds Ratio"),
             ("RR", "Risk Ratio"),
@@ -116,7 +108,6 @@ class TestXLabel:
             assert expected in spec_str
 
     def test_raw_label_when_no_back_transform(self) -> None:
-        pytest.importorskip("altair")
         for measure, expected in [("OR", "Log Odds Ratio"), ("RR", "Log Risk Ratio")]:
             es_m = EffectSizeResult(yi=YI.copy(), vi=VI.copy(), measure=measure)
             r = _result(es_m)
@@ -129,7 +120,6 @@ class TestXLabel:
 
 class TestLabels:
     def test_study_labels_appear_in_spec(self) -> None:
-        pytest.importorskip("altair")
         labels = ["BCG-1", "BCG-2", "BCG-3", "BCG-4", "BCG-5"]
         es = _es(labels=labels)
         result = _result(es)
@@ -138,7 +128,6 @@ class TestLabels:
             assert label in spec_str
 
     def test_default_labels_when_none(self) -> None:
-        pytest.importorskip("altair")
         es = _es()  # no labels
         result = _result(es)
         spec_str = str(forest_plot(result).to_dict())
@@ -146,7 +135,6 @@ class TestLabels:
         assert "Study 5" in spec_str
 
     def test_summary_row_label(self) -> None:
-        pytest.importorskip("altair")
         es = _es()
         result = _result(es)
         spec_str = str(forest_plot(result).to_dict())
@@ -158,14 +146,12 @@ class TestLabels:
 
 class TestWidth:
     def test_custom_width_accepted(self) -> None:
-        pytest.importorskip("altair")
         es = _es()
         result = _result(es)
         chart = forest_plot(result, width=900)
         assert chart is not None
 
     def test_narrow_width_accepted(self) -> None:
-        pytest.importorskip("altair")
         es = _es()
         result = _result(es)
         chart = forest_plot(result, width=500)
@@ -177,7 +163,6 @@ class TestWidth:
 
 class TestFixedEffects:
     def test_fe_method(self) -> None:
-        pytest.importorskip("altair")
         es = _es()
         result = _result(es, method="FE")
         chart = forest_plot(result)
@@ -185,7 +170,6 @@ class TestFixedEffects:
         assert "fixed effects" in spec_str
 
     def test_fe_reference_line_at_zero(self) -> None:
-        pytest.importorskip("altair")
         es = _es("SMD")
         result = _result(es, method="FE")
         chart = forest_plot(result, back_transform=False)
@@ -199,7 +183,6 @@ class TestFixedEffects:
 
 class TestEdgeCases:
     def test_k2_studies(self) -> None:
-        pytest.importorskip("altair")
         es = EffectSizeResult(
             yi=np.array([0.2, 0.4]),
             vi=np.array([0.01, 0.02]),
@@ -210,14 +193,12 @@ class TestEdgeCases:
         assert chart is not None
 
     def test_hartung_knapp_note_in_spec(self) -> None:
-        pytest.importorskip("altair")
         es = _es()
         result = meta(es, hartung_knapp=True)
         spec_str = str(forest_plot(result).to_dict())
         assert "HK-adjusted" in spec_str
 
     def test_all_tau2_methods_render(self) -> None:
-        pytest.importorskip("altair")
         es = _es()
         for method in ("DL", "REML", "ML", "PM", "EB", "SJ"):
             result = meta(es, method=method)
@@ -225,7 +206,6 @@ class TestEdgeCases:
             assert chart is not None, f"forest_plot failed for method={method}"
 
     def test_unknown_measure_uses_fallback_label(self) -> None:
-        pytest.importorskip("altair")
         es = EffectSizeResult(yi=YI.copy(), vi=VI.copy(), measure="CUSTOM")
         result = _result(es, method="REML")
         chart = forest_plot(result)
@@ -234,7 +214,6 @@ class TestEdgeCases:
         assert "Effect Size" in spec_str
 
     def test_cor_measure_no_back_transform(self) -> None:
-        pytest.importorskip("altair")
         yi = np.array([0.3, 0.5, 0.4, 0.2, 0.1])
         vi = np.array([0.04, 0.04, 0.04, 0.04, 0.04])
         es = EffectSizeResult(yi=yi, vi=vi, measure="COR")
@@ -246,7 +225,6 @@ class TestEdgeCases:
         assert "Fisher" not in spec_str
 
     def test_pi_in_footer_for_re(self) -> None:
-        pytest.importorskip("altair")
         es = _es()
         result = _result(es)
 
@@ -257,7 +235,6 @@ class TestEdgeCases:
         assert "PI = [" in spec_str
 
     def test_no_pi_in_footer_for_fe(self) -> None:
-        pytest.importorskip("altair")
         es = _es()
         result = _result(es, method="FE")
 
@@ -268,7 +245,6 @@ class TestEdgeCases:
         assert "PI = [" not in spec_str
 
     def test_add_pi_false_suppresses_pi_line(self) -> None:
-        pytest.importorskip("altair")
         es = _es()
         result = _result(es)
 
@@ -283,7 +259,6 @@ class TestEdgeCases:
         assert json.dumps(spec_with) != json.dumps(spec_without)
 
     def test_add_pi_true_widens_x_domain(self) -> None:
-        pytest.importorskip("altair")
         es = _es()
         result = _result(es)
 
@@ -309,21 +284,18 @@ class TestEdgeCases:
 
 class TestForestSort:
     def test_sort_by_weight_returns_chart(self) -> None:
-        pytest.importorskip("altair")
         es = _es()
         result = _result(es)
         chart = forest_plot(result, sort_by="weight")
         assert chart is not None
 
     def test_sort_by_estimate_returns_chart(self) -> None:
-        pytest.importorskip("altair")
         es = _es()
         result = _result(es)
         chart = forest_plot(result, sort_by="estimate")
         assert chart is not None
 
     def test_sort_by_label_returns_chart(self) -> None:
-        pytest.importorskip("altair")
         lbls = ["C", "A", "E", "B", "D"]
         es = _es(labels=lbls)
         result = _result(es)
@@ -331,14 +303,12 @@ class TestForestSort:
         assert chart is not None
 
     def test_sort_ascending_returns_chart(self) -> None:
-        pytest.importorskip("altair")
         es = _es()
         result = _result(es)
         chart = forest_plot(result, sort_by="weight", sort_ascending=True)
         assert chart is not None
 
     def test_sort_produces_different_spec_than_unsorted(self) -> None:
-        pytest.importorskip("altair")
         import json
 
         es = _es(labels=["C", "A", "E", "B", "D"])
@@ -348,7 +318,6 @@ class TestForestSort:
         assert spec_sorted != spec_unsorted
 
     def test_sort_none_is_default(self) -> None:
-        pytest.importorskip("altair")
         import json
 
         es = _es()
@@ -358,14 +327,12 @@ class TestForestSort:
         assert spec_default == spec_none
 
     def test_invalid_sort_by_raises_value_error(self) -> None:
-        pytest.importorskip("altair")
         es = _es()
         result = _result(es)
         with pytest.raises(ValueError, match="sort_by"):
             forest_plot(result, sort_by="invalid")
 
     def test_meta_result_forest_sort_by_forwarded(self) -> None:
-        pytest.importorskip("altair")
         es = _es()
         result = _result(es)
         chart = result.forest(sort_by="estimate")
