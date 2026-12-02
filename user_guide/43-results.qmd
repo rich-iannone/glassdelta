@@ -168,6 +168,5 @@ gd.loo(m).to_gt(digits=3)
 This is also the table a notebook shows for a result. A table of more than 25 rows shows its first
 20 there, with a note; `summary()` and `to_gt()` keep every row.
 
-great_tables is an optional dependency (`pip install glassdelta[tables]`). Without it, `to_gt()`
-raises an `ImportError`, a notebook shows the text form of a result, and `summary_table()` returns
-the data frame of `summary().to_dataframe()`.
+great_tables builds the table from a data frame, so `to_gt()` needs pandas, polars or PyArrow.
+Without any of them it raises an `ImportError`, and a notebook shows the text form of a result.
