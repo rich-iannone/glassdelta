@@ -1,5 +1,7 @@
-# See https://pre-commit.com for details. The ruff rev is pinned to match the
-# version resolved by `pyproject.toml`'s `dev` extra; bump both together.
+# See https://pre-commit.com for details; `make install` installs the hook. The ruff rev is
+# pinned to match the version in `pyproject.toml`'s `dev` extra; bump both together.
+# Quarto writes the `_freeze/` files without a final newline, so the whitespace hooks skip them.
+exclude: ^_freeze/
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v5.0.0
@@ -7,8 +9,16 @@ repos:
       - id: trailing-whitespace
       - id: end-of-file-fixer
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.9.6
+    rev: v0.16.4
     hooks:
       - id: ruff
         args: [--fix]
       - id: ruff-format
+  - repo: local
+    hooks:
+      - id: pyright
+        name: pyright
+        entry: .venv/bin/python -m pyright
+        language: system
+        types: [python]
+        pass_filenames: false
