@@ -22,12 +22,12 @@ if TYPE_CHECKING:
 
 __all__ = ["Result", "Summary"]
 
-_LOG_MEASURES: frozenset[str] = frozenset(
-    {"OR", "RR", "PLO", "IRR", "IR", "ROM", "PETO", "CVR", "VR"}
-)
+# Measures shown back-transformed by default, by their inverse transform (metafor's `transf`).
+_LOG_MEASURES: frozenset[str] = frozenset({"OR", "RR", "IRR", "IR", "ROM", "PETO", "CVR", "VR"})
+_LOGIT_MEASURES: frozenset[str] = frozenset({"PLO"})
 _TANH_MEASURES: frozenset[str] = frozenset({"ZCOR"})
 _ASIN2_MEASURES: frozenset[str] = frozenset({"PFT"})
-_BT_MEASURES: frozenset[str] = _LOG_MEASURES | _TANH_MEASURES | _ASIN2_MEASURES
+_BT_MEASURES: frozenset[str] = _LOG_MEASURES | _LOGIT_MEASURES | _TANH_MEASURES | _ASIN2_MEASURES
 
 _MEASURE_LABELS: dict[str, tuple[str, str]] = {
     "SMD": ("Standardized Mean Difference (Hedges' g)", "Hedges' g"),
@@ -59,7 +59,9 @@ _HTML_HEAD = 20
 
 
 def _back_transform(x: Any, measure: str) -> Any:
-    if measure in _TANH_MEASURES:
+    if measure in _LOGIT_MEASURES:
+        return 1.0 / (1.0 + np.exp(-np.asarray(x, dtype=np.float64)))  # transf.ilogit
+    elif measure in _TANH_MEASURES:
         return np.tanh(x)
     elif measure in _ASIN2_MEASURES:
         # Simple inverse of the Freeman-Tukey transform (metafor scale, range [0, π/2]); metafor's
@@ -532,10 +534,11 @@ class Result:
         Parameters
         ----------
         back_transform : bool, optional
-            Show estimates back-transformed to the original scale: exponentiated for log-scale
-            measures (`OR`, `RR`, `PLO`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through
-            `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these
-            measures. Results without effect-size estimates ignore it.
+            Show effects back-transformed to the original scale: exponentiated for log-scale
+            measures (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse
+            logit for `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True`
+            for these measures and `False` otherwise. Results without effect-size estimates ignore
+            it.
         digits : int
             Decimal places of the numbers. Default 4 (p-values always have 4).
 
