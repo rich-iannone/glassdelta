@@ -39,7 +39,9 @@ odds ratios, $\exp(\hat\theta)$ gives the odds ratio. glassdelta exponentiates t
 measures (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`) and back-transforms `PLO` through
 the inverse logit, `ZCOR` through `tanh` and `PFT` through the inverse arcsine. Summaries
 (`summary()`, `to_gt()`, `summary_table()`) and most plots do so by default; funnel plots and
-L'Abbé plots stay on the transformed scale unless asked.
+L'Abbé plots stay on the transformed scale unless asked. The forest-type plots draw exponentiated
+ratios on a log axis labelled in ratios (metafor's `atransf=exp`), so each interval stays
+symmetric about its estimate.
 
 **Cochran's Q**
 A chi-squared test statistic for homogeneity. Computed as $Q = \sum w_i (y_i - \hat\mu)^2$ where
