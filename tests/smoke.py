@@ -102,6 +102,7 @@ def main(blocked: Sequence[str]) -> str:
         result.to_json()
         str(result.summary())
     m.to_dataframe(studies=True)
+    assert type(gd.dat_bcg()).__module__.split(".")[0] in available
     assert backend == "pandas" or "pandas" not in sys.modules
     return backend
 
