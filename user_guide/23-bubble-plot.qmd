@@ -1,0 +1,83 @@
+---
+title: "Bubble plot"
+guide-section: "Moderators"
+---
+
+## Meta-regression recap
+
+Meta-regression explains heterogeneity in effect sizes by regressing study-level outcomes on one
+or more continuous or categorical moderators. The fitted model yields a regression coefficient for
+each moderator: how much the pooled effect is expected to change per unit increase in that
+variable. `metareg()` returns a `MetaRegResult` with those coefficients, their standard errors,
+and associated p-values.
+
+## The bubble plot
+
+A **bubble plot** visualises the relationship between a single continuous moderator and the study
+effect sizes. Each study appears as a circle whose:
+
+- **x position** is the moderator value for that study,
+- **y position** is the observed effect size (or its back-transformed version for log-scale
+  measures),
+- **area** is proportional to precision (1 / sampling variance), giving more-precise studies
+  larger bubbles.
+
+An orange regression line from the fitted `MetaRegResult` is overlaid, holding all other
+moderators at their mean.
+
+## Plotting with `bubble_plot()`
+
+Regress the BCG trials' log odds ratios on the year of publication:
+
+```{python}
+import glassdelta as gd
+
+bcg = gd.dat_bcg()
+es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg",
+                    labels="author")
+m = gd.meta(es, method="REML")
+reg = gd.metareg(m, {"year": bcg["year"]})
+reg
+```
+
+Pass the result to `bubble_plot()`:
+
+```{python}
+gd.bubble_plot(reg)
+```
+
+The same chart is available as a method on `MetaRegResult`:
+
+```{python}
+reg.bubble()
+```
+
+The footer reports the regression coefficient for the plotted moderator, its standard error, and
+the p-value. Bubble area is proportional to 1 / vi so larger, more-precise studies dominate
+visually — matching their influence on the weighted regression.
+
+Because `measure="OR"` is a log-scale measure, effect sizes are exponentiated by default
+(`back_transform=True`). The y-axis therefore shows odds ratios rather than log odds ratios. To
+keep the log scale:
+
+```{python}
+gd.bubble_plot(reg, back_transform=False, y_label="Log Odds Ratio")
+```
+
+## Multiple moderators — selecting one
+
+When a meta-regression includes several moderators, `bubble_plot()` requires you to choose which
+one to plot. Pass the moderator name as a string or its zero-based index among the non-intercept
+columns:
+
+```{python}
+reg2 = gd.metareg(m, {"year": bcg["year"], "ablat": bcg["ablat"]})
+
+# plot against "year" only
+gd.bubble_plot(reg2, moderator="year")
+```
+
+```{python}
+# same plot, selected by index (0 = first non-intercept column = "year")
+gd.bubble_plot(reg2, moderator=0)
+```
