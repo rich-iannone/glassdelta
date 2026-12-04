@@ -57,14 +57,18 @@ Polars or only PyArrow.
 
 `tests/test_rparity.py` compares results with R. The fixtures in `tests/fixtures/` are made by
 `tests/rparity/make_fixtures.R`, so the tests themselves do not need R. To add a case or refresh
-the fixtures, install R with the metafor (5.2-1 or later), meta, metasens, puniform, robumeta and
-clubSandwich packages, then run
+the fixtures, install R with the metafor (5.2-1 or later), meta, metasens, puniform, robumeta,
+clubSandwich and metapower packages, then run
 
 ```bash
 Rscript tests/rparity/make_fixtures.R
 ```
 
 from the repository root and commit the changed CSVs with the tests that use them.
+
+The user guide's [Validation against metafor](user_guide/45-validation.qmd) page tabulates the
+cases, and `tests/test_validation_page.py` checks that its table, and the totals there and in the
+README, match the tests. When you add or remove cases, update the table and the totals.
 
 ## Plot snapshots
 
