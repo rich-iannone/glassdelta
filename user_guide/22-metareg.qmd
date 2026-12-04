@@ -1,0 +1,180 @@
+---
+title: Meta-regression
+guide-section: "Moderators"
+---
+
+```{python}
+#| echo: false
+#| output: false
+import great_docs as gd
+
+gd.enable_tbl_preview(n_head=8, n_tail=3)
+```
+
+Meta-regression extends the pooling model by regressing effect sizes on one or
+more study-level covariates (moderators). It answers whether a numeric or
+categorical characteristic of the studies explains some of the between-study
+heterogeneity.
+
+```{python}
+import numpy as np
+import pandas as pd
+import glassdelta as gd
+
+bcg = gd.dat_bcg()
+
+es = gd.effect_size(
+    bcg, measure="OR",
+    ai="tpos", bi="tneg", ci="cpos", di="cneg",
+    labels="author",
+)
+m = gd.meta(es, method="REML")
+```
+
+## Fitting a meta-regression
+
+Pass `metareg()` the effect sizes, the pooled result, and a dict mapping
+moderator names to arrays. The residual τ² of the mixed model is estimated with
+the pooled result's method (here REML). `metareg()` follows metafor's
+`rma(mods = )` and matches it numerically.
+
+```{python}
+mr = gd.metareg(m, {"ablat": bcg["ablat"]})
+mr
+```
+
+The summary shows:
+
+- **τ², I²**: the residual between-study variance, and the share of the residual
+  variability it accounts for
+- **R²**: pseudo-R², the proportion of the τ² of the intercept-only model that the
+  moderators explain (`nan` for a model without moderators)
+- **Estimate**: regression coefficient for each predictor (log-scale for OR), stored as `coef`
+- **SE / z / p-value**: standard error, z-statistic, and two-sided p-value
+- **Q_model**: omnibus Wald test for all non-intercept coefficients (χ² with p − 1 df);
+  for a model without moderators (`moderators={}`), the test of the intercept on 1 df, as in
+  metafor
+- **Q_res**: residual heterogeneity Q, with fixed-effects weights (k − p df)
+
+Absolute latitude has a significant negative coefficient: trials at higher
+latitudes show stronger protective effects (consistent with UV exposure
+affecting BCG efficacy).
+
+## The coefficient plot
+
+`mr.plot()` renders one row per predictor (excluding the intercept by default),
+with point estimates and confidence intervals. A dashed orange line marks zero.
+
+```{python}
+mr.plot()
+```
+
+Pass `exclude_intercept=False` to include the intercept row:
+
+```{python}
+mr.plot(exclude_intercept=False)
+```
+
+## Accessing coefficients numerically
+
+All results are plain dicts keyed by predictor name:
+
+```{python}
+# Coefficient and 95% CI for absolute latitude
+print(f"ablat: coef = {mr.coef['ablat']:.4f}")
+print(f"  95% CI: [{mr.ci_low['ablat']:.4f}, {mr.ci_high['ablat']:.4f}]")
+print(f"  p = {mr.pval['ablat']:.4f}")
+print(f"  τ² = {mr.tau2:.4f},  I² = {mr.i2:.1f}%,  R² = {mr.r2:.1%}")
+```
+
+`mr.stat` holds the test statistics, and `mr.r2` is a proportion, while `mr.i2`
+is in percent, as in `MetaResult`.
+
+## Categorical moderators
+
+Pass a string-valued array as a moderator; GlassDelta dummy-codes it
+automatically, as R's `factor()` and metafor do: the levels are sorted, and the
+first one is the reference.
+
+```{python}
+mr_cat = gd.metareg(m, {"alloc": bcg["alloc"]})
+mr_cat
+```
+
+The predictor names show which category each dummy represents, e.g.,
+`alloc[random]`. The reference category (here `"alternate"`, which sorts first)
+is implicit.
+
+To choose the reference, declare the levels with a pandas `Categorical` or a
+polars `Enum`. Their order is kept, so the first declared level is the
+reference. Levels that no study has are dropped.
+
+```{python}
+alloc = pd.Categorical(bcg["alloc"], categories=["random", "alternate", "systematic"])
+gd.metareg(m, {"alloc": alloc})
+```
+
+## Moderators from a data frame
+
+The moderators can also come as a data frame, whose column names become the
+predictor names. Any frame that `effect_size()` takes will do (pandas, polars,
+PyArrow, a lazy frame, …):
+
+```{python}
+gd.metareg(m, bcg[["ablat", "alloc"]])
+```
+
+## Multiple moderators
+
+Pass multiple keys in the dict to fit a multivariate meta-regression. Both
+numeric and categorical moderators may appear together.
+
+```{python}
+mr_multi = gd.metareg(m, {"ablat": bcg["ablat"], "alloc": bcg["alloc"]})
+mr_multi
+```
+
+## Settings inheritance
+
+`metareg()` inherits the τ² method, confidence level and Hartung-Knapp setting
+from the `MetaResult`. To use different settings, fit a new `meta()` first.
+
+```{python}
+m_fe = gd.meta(es, method="FE")
+mr_fe = gd.metareg(m_fe, {"ablat": bcg["ablat"]})
+print(f"FE meta-regression  τ² = {mr_fe.tau2:.4f}  (τ² fixed at 0),  R² = {mr_fe.r2:.1%}")
+```
+
+With fixed effects there is no τ² to explain, so R² is the adjusted R² of the
+weighted regression instead, as in metafor.
+
+### The Knapp-Hartung adjustment
+
+If the result uses `hartung_knapp=True`, the meta-regression gets the Knapp and
+Hartung (2003) adjustment, metafor's `test = "knha"`. The covariance matrix of
+the coefficients is scaled by the weighted residual sum of squares over k − p,
+the coefficients get t-tests on k − p degrees of freedom, and the omnibus test
+becomes an F-test on (p − 1, k − p) degrees of freedom:
+
+```{python}
+m_hk = gd.meta(es, method="REML", hartung_knapp=True)
+gd.metareg(m_hk, {"ablat": bcg["ablat"]})
+```
+
+`df` holds the k − p degrees of freedom, and is `None` without the adjustment.
+
+## Method on MetaResult
+
+`metareg()` is also available as a method on `MetaResult`:
+
+```{python}
+mr2 = m.metareg({"ablat": bcg["ablat"]})
+print(f"Same intercept: {mr2.coef['intercept']:.4f}")
+```
+
+## Caveats
+
+Meta-regression is an observational analysis of study-level data, not of
+individual participants. Apparent moderator effects can reflect confounding by
+other study characteristics. Power is low when k is small. Pre-specify
+moderators and treat exploratory results cautiously.
