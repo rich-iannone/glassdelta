@@ -1,0 +1,96 @@
+---
+title: L'Abbé plot
+guide-section: "Pooling"
+---
+
+```{python}
+#| echo: false
+#| output: false
+import great_docs as gd
+
+gd.enable_tbl_preview(n_head=8, n_tail=3)
+```
+
+A L'Abbé plot shows the two arms of each study in a meta-analysis of 2×2 tables (or of
+incidence rates) against each other. Each study is a point, with its outcome in group 2 (the
+control group) on the x-axis and its outcome in group 1 (the treatment group) on the y-axis. The
+outcome is on the scale of the effect measure: the log odds of an event for an odds ratio, the
+log risk for a risk ratio, the risk itself for a risk difference, and the log incidence rate for
+an incidence rate ratio. On that scale the effect is the vertical distance from the diagonal, so
+
+* the solid diagonal y = x is no effect,
+* the dashed line y = estimate + x is the pooled effect, and
+* studies scattered far from the dashed line point to heterogeneity.
+
+Points are sized by precision, the inverse standard error of the difference between the two
+arms, so that the large trials stand out. `labbe_plot()` follows metafor's `labbe()`.
+
+```{python}
+import glassdelta as gd
+
+bcg = gd.dat_bcg()
+
+es = gd.effect_size(
+    bcg, measure="RR",
+    ai="tpos", bi="tneg", ci="cpos", di="cneg",
+    labels="author",
+)
+m = gd.meta(es)
+```
+
+## Drawing the plot
+
+The plot is drawn from the fitted model. `m.labbe()` and `gd.labbe_plot(m)` give the same chart,
+and `ci=True` shades the confidence band of the pooled effect:
+
+```{python}
+m.labbe(ci=True)
+```
+
+The arm-level outcomes come from the counts that `effect_size()` keeps with the effects, so the
+model must be of effects computed from counts (`ai`, `bi`, `ci` and `di`, or `x1i`, `t1i`, `x2i`
+and `t2i` for `"IRR"`). Effects supplied as they are (`effect_size(df, yi=..., vi=...)`) can't
+be plotted this way. Zero counts get the same continuity correction as the effect sizes.
+
+## Reading the plot
+
+The x-axis is the risk of tuberculosis in the unvaccinated group of each trial, and the y-axis
+the risk in the vaccinated group. Eleven of the 13 trials lie below the diagonal, with fewer
+cases among the vaccinated. The pooled risk ratio of about 0.49 puts the dashed line at a
+constant vertical distance of log(0.49) ≈ −0.71 below it. The trials do not follow that line
+closely. Some lie well below it, and the largest trial (TPT Madras) sits on the diagonal itself,
+which is the heterogeneity behind an I² of about 92%. In these data, latitude explains much of it
+(see the meta-regression guide).
+
+## On the probability scale
+
+`back_transform=True` shows the outcomes as probabilities (for an odds ratio), risks (for a risk
+ratio) or rates (for an incidence rate ratio), as metafor's `transf=exp` does. The effect line
+then becomes a curve. `pi=True` adds the prediction band, the range of effects expected in a
+new trial:
+
+```{python}
+m.labbe(back_transform=True, ci=True, pi=True)
+```
+
+On this scale most trials crowd into the corner near zero, which is why the log scale is the
+default.
+
+## Mantel-Haenszel models
+
+A model from `meta_mh()` draws the same plot around the Mantel-Haenszel estimate. Studies that
+`meta_mh()` leaves out of its heterogeneity test (those with no events in either group, by
+default) are left out of the plot too:
+
+```{python}
+gd.meta_mh(es).labbe()
+```
+
+## Use before pooling
+
+The L'Abbé plot is most useful before you commit to a pooled estimate. Points scattered widely
+around the dashed line, or points from different subgroups that cluster in different regions,
+are a sign that a single pooled estimate may mislead. A subgroup analysis or a meta-regression
+may then be warranted. The plot also shows whether an effect depends on the baseline risk: a
+cloud of points that is steeper or flatter than the diagonal suggests that the measure's effect
+is not constant across control-group risks.
