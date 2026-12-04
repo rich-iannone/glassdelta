@@ -138,7 +138,7 @@
     "anchor": "start",
     "color": "#666",
     "fontSize": 10,
-    "text": "Meta-regression: k=13, p=2, τ²=0.0763, R²=75.6%  |  Q_model(1)=16.358 p=0.0001  Q_res(11)=30.733 p=0.0012"
+    "text": "Meta-regression: k=13, p=2, τ²=0.0763, R²=75.6%  |  Q_model(1)=16.358 p<0.0001  Q_res(11)=30.733 p=0.0012"
   },
   "width": 550
 }

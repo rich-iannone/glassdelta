@@ -186,11 +186,27 @@
           },
           "encoding": {
             "x": {
+              "axis": {
+                "labelExpr": "format(datum.value, '~g')",
+                "labelFontSize": 10,
+                "labelOverlap": "greedy",
+                "title": "Risk Ratio",
+                "titleFontSize": 11,
+                "values": [
+                  0.2,
+                  0.5,
+                  1.0
+                ]
+              },
               "field": "ci_low",
               "scale": {
-                "zero": false
+                "domain": [
+                  0.1121348447,
+                  1.503941165
+                ],
+                "nice": false,
+                "type": "log"
               },
-              "title": "Risk Ratio",
               "type": "quantitative"
             },
             "x2": {
@@ -198,26 +214,12 @@
             },
             "y": {
               "axis": {
+                "labelExpr": "[\"Trial 1\", \"Trial 2\", \"Trial 3\", \"Trial 4\", \"Trial 5\", \"Trial 6\", \"Trial 7\", \"Trial 8\", \"Trial 9\", \"Trial 10\", \"Trial 11\", \"Trial 12\", \"Trial 13\"][datum.value]",
                 "labelLimit": 240
               },
-              "field": "label",
-              "sort": [
-                "Trial 1",
-                "Trial 2",
-                "Trial 3",
-                "Trial 4",
-                "Trial 5",
-                "Trial 6",
-                "Trial 7",
-                "Trial 8",
-                "Trial 9",
-                "Trial 10",
-                "Trial 11",
-                "Trial 12",
-                "Trial 13"
-              ],
+              "field": "step",
               "title": null,
-              "type": "nominal"
+              "type": "ordinal"
             }
           },
           "mark": {
@@ -427,23 +429,8 @@
               "type": "quantitative"
             },
             "y": {
-              "field": "label",
-              "sort": [
-                "Trial 1",
-                "Trial 2",
-                "Trial 3",
-                "Trial 4",
-                "Trial 5",
-                "Trial 6",
-                "Trial 7",
-                "Trial 8",
-                "Trial 9",
-                "Trial 10",
-                "Trial 11",
-                "Trial 12",
-                "Trial 13"
-              ],
-              "type": "nominal"
+              "field": "step",
+              "type": "ordinal"
             }
           },
           "mark": {
@@ -618,24 +605,9 @@
         },
         "y": {
           "axis": null,
-          "field": "label",
-          "sort": [
-            "Trial 1",
-            "Trial 2",
-            "Trial 3",
-            "Trial 4",
-            "Trial 5",
-            "Trial 6",
-            "Trial 7",
-            "Trial 8",
-            "Trial 9",
-            "Trial 10",
-            "Trial 11",
-            "Trial 12",
-            "Trial 13"
-          ],
+          "field": "step",
           "title": null,
-          "type": "nominal"
+          "type": "ordinal"
         }
       },
       "mark": {
@@ -806,24 +778,9 @@
         },
         "y": {
           "axis": null,
-          "field": "label",
-          "sort": [
-            "Trial 1",
-            "Trial 2",
-            "Trial 3",
-            "Trial 4",
-            "Trial 5",
-            "Trial 6",
-            "Trial 7",
-            "Trial 8",
-            "Trial 9",
-            "Trial 10",
-            "Trial 11",
-            "Trial 12",
-            "Trial 13"
-          ],
+          "field": "step",
           "title": null,
-          "type": "nominal"
+          "type": "ordinal"
         }
       },
       "mark": {

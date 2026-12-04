@@ -175,9 +175,11 @@
               "field": "x",
               "scale": {
                 "domain": [
-                  0.2825576853,
-                  0.7890190095
-                ]
+                  0.2962570807,
+                  0.8081267145
+                ],
+                "nice": false,
+                "type": "log"
               },
               "type": "quantitative"
             }
@@ -199,17 +201,28 @@
           "encoding": {
             "x": {
               "axis": {
+                "labelExpr": "format(datum.value, '~g')",
                 "labelFontSize": 10,
-                "tickCount": 5,
+                "labelOverlap": "greedy",
                 "title": "Risk Ratio",
-                "titleFontSize": 11
+                "titleFontSize": 11,
+                "values": [
+                  0.3,
+                  0.4,
+                  0.5,
+                  0.6,
+                  0.7,
+                  0.8
+                ]
               },
               "field": "ci_low",
               "scale": {
                 "domain": [
-                  0.2825576853,
-                  0.7890190095
-                ]
+                  0.2962570807,
+                  0.8081267145
+                ],
+                "nice": false,
+                "type": "log"
               },
               "type": "quantitative"
             },
@@ -247,17 +260,28 @@
           "encoding": {
             "x": {
               "axis": {
+                "labelExpr": "format(datum.value, '~g')",
                 "labelFontSize": 10,
-                "tickCount": 5,
+                "labelOverlap": "greedy",
                 "title": "Risk Ratio",
-                "titleFontSize": 11
+                "titleFontSize": 11,
+                "values": [
+                  0.3,
+                  0.4,
+                  0.5,
+                  0.6,
+                  0.7,
+                  0.8
+                ]
               },
               "field": "est",
               "scale": {
                 "domain": [
-                  0.2825576853,
-                  0.7890190095
-                ]
+                  0.2962570807,
+                  0.8081267145
+                ],
+                "nice": false,
+                "type": "log"
               },
               "type": "quantitative"
             },

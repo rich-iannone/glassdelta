@@ -603,7 +603,7 @@
     "anchor": "start",
     "color": "#666",
     "fontSize": 10,
-    "text": "Meta-regression bubble plot  |  moderator: ablat  |  coef=-0.0291, SE=0.0072, p=<0.0001  |  bubble area ∝ precision (1/vi)"
+    "text": "Meta-regression bubble plot  |  moderator: ablat  |  coef=-0.0291, SE=0.0072, p<0.0001  |  bubble area ∝ precision (1/vi)"
   },
   "width": 500
 }

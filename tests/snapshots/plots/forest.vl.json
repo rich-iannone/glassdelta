@@ -445,9 +445,11 @@
               "field": "x",
               "scale": {
                 "domain": [
-                  -0.4429519085,
-                  7.04476833
-                ]
+                  0.05129079446,
+                  9.347889659
+                ],
+                "nice": false,
+                "type": "log"
               },
               "type": "quantitative"
             }
@@ -469,17 +471,28 @@
           "encoding": {
             "x": {
               "axis": {
+                "labelExpr": "format(datum.value, '~g')",
                 "labelFontSize": 10,
-                "tickCount": 5,
+                "labelOverlap": "greedy",
                 "title": "Risk Ratio",
-                "titleFontSize": 11
+                "titleFontSize": 11,
+                "values": [
+                  0.1,
+                  0.2,
+                  0.5,
+                  1.0,
+                  2.0,
+                  5.0
+                ]
               },
               "field": "ci_low",
               "scale": {
                 "domain": [
-                  -0.4429519085,
-                  7.04476833
-                ]
+                  0.05129079446,
+                  9.347889659
+                ],
+                "nice": false,
+                "type": "log"
               },
               "type": "quantitative"
             },
@@ -528,17 +541,28 @@
             },
             "x": {
               "axis": {
+                "labelExpr": "format(datum.value, '~g')",
                 "labelFontSize": 10,
-                "tickCount": 5,
+                "labelOverlap": "greedy",
                 "title": "Risk Ratio",
-                "titleFontSize": 11
+                "titleFontSize": 11,
+                "values": [
+                  0.1,
+                  0.2,
+                  0.5,
+                  1.0,
+                  2.0,
+                  5.0
+                ]
               },
               "field": "yi",
               "scale": {
                 "domain": [
-                  -0.4429519085,
-                  7.04476833
-                ]
+                  0.05129079446,
+                  9.347889659
+                ],
+                "nice": false,
+                "type": "log"
               },
               "type": "quantitative"
             },
@@ -576,9 +600,11 @@
               "field": "pi_lo",
               "scale": {
                 "domain": [
-                  -0.4429519085,
-                  7.04476833
-                ]
+                  0.05129079446,
+                  9.347889659
+                ],
+                "nice": false,
+                "type": "log"
               },
               "type": "quantitative"
             },
@@ -623,9 +649,11 @@
               "field": "pi_lo",
               "scale": {
                 "domain": [
-                  -0.4429519085,
-                  7.04476833
-                ]
+                  0.05129079446,
+                  9.347889659
+                ],
+                "nice": false,
+                "type": "log"
               },
               "type": "quantitative"
             },
@@ -664,9 +692,11 @@
               "field": "pi_hi",
               "scale": {
                 "domain": [
-                  -0.4429519085,
-                  7.04476833
-                ]
+                  0.05129079446,
+                  9.347889659
+                ],
+                "nice": false,
+                "type": "log"
               },
               "type": "quantitative"
             },
@@ -703,17 +733,28 @@
           "encoding": {
             "x": {
               "axis": {
+                "labelExpr": "format(datum.value, '~g')",
                 "labelFontSize": 10,
-                "tickCount": 5,
+                "labelOverlap": "greedy",
                 "title": "Risk Ratio",
-                "titleFontSize": 11
+                "titleFontSize": 11,
+                "values": [
+                  0.1,
+                  0.2,
+                  0.5,
+                  1.0,
+                  2.0,
+                  5.0
+                ]
               },
               "field": "ci_low",
               "scale": {
                 "domain": [
-                  -0.4429519085,
-                  7.04476833
-                ]
+                  0.05129079446,
+                  9.347889659
+                ],
+                "nice": false,
+                "type": "log"
               },
               "type": "quantitative"
             },
@@ -751,17 +792,28 @@
           "encoding": {
             "x": {
               "axis": {
+                "labelExpr": "format(datum.value, '~g')",
                 "labelFontSize": 10,
-                "tickCount": 5,
+                "labelOverlap": "greedy",
                 "title": "Risk Ratio",
-                "titleFontSize": 11
+                "titleFontSize": 11,
+                "values": [
+                  0.1,
+                  0.2,
+                  0.5,
+                  1.0,
+                  2.0,
+                  5.0
+                ]
               },
               "field": "yi",
               "scale": {
                 "domain": [
-                  -0.4429519085,
-                  7.04476833
-                ]
+                  0.05129079446,
+                  9.347889659
+                ],
+                "nice": false,
+                "type": "log"
               },
               "type": "quantitative"
             },
@@ -981,6 +1033,6 @@
     "anchor": "start",
     "color": "#666",
     "fontSize": 10,
-    "text": "τ² = 0.3132 [0.1197, 1.1115]  (method: REML);  I² = 92.2% [81.9%, 97.7%];  Q(12) = 152.23, p = 0.000;  PI = [0.155, 1.549]"
+    "text": "τ² = 0.3132 [0.1197, 1.1115]  (method: REML);  I² = 92.2% [81.9%, 97.7%];  Q(12) = 152.23, p < 0.001;  PI = [0.155, 1.549]"
   }
 }

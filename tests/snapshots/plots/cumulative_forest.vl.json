@@ -233,9 +233,11 @@
               "field": "x",
               "scale": {
                 "domain": [
-                  0.04425939373,
-                  1.347260531
-                ]
+                  0.1121348447,
+                  1.503941165
+                ],
+                "nice": false,
+                "type": "log"
               },
               "type": "quantitative"
             }
@@ -257,17 +259,25 @@
           "encoding": {
             "x": {
               "axis": {
+                "labelExpr": "format(datum.value, '~g')",
                 "labelFontSize": 10,
-                "tickCount": 5,
+                "labelOverlap": "greedy",
                 "title": "Risk Ratio",
-                "titleFontSize": 11
+                "titleFontSize": 11,
+                "values": [
+                  0.2,
+                  0.5,
+                  1.0
+                ]
               },
               "field": "ci_low",
               "scale": {
                 "domain": [
-                  0.04425939373,
-                  1.347260531
-                ]
+                  0.1121348447,
+                  1.503941165
+                ],
+                "nice": false,
+                "type": "log"
               },
               "type": "quantitative"
             },
@@ -305,17 +315,25 @@
           "encoding": {
             "x": {
               "axis": {
+                "labelExpr": "format(datum.value, '~g')",
                 "labelFontSize": 10,
-                "tickCount": 5,
+                "labelOverlap": "greedy",
                 "title": "Risk Ratio",
-                "titleFontSize": 11
+                "titleFontSize": 11,
+                "values": [
+                  0.2,
+                  0.5,
+                  1.0
+                ]
               },
               "field": "est",
               "scale": {
                 "domain": [
-                  0.04425939373,
-                  1.347260531
-                ]
+                  0.1121348447,
+                  1.503941165
+                ],
+                "nice": false,
+                "type": "log"
               },
               "type": "quantitative"
             },
