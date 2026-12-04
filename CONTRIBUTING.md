@@ -79,7 +79,10 @@ diff:
 ## Documentation
 
 The site is built with [Great Docs](https://posit-dev.github.io/great-docs/) and Quarto. The user
-guide is in `user_guide/`, and the reference pages come from the docstrings.
+guide is in `user_guide/`, and the reference pages come from the docstrings. `great-docs.yml`
+sorts the reference into sections and gives the sidebar its icons; a new public name goes in
+exactly one section, and a new guide page (or section) needs an icon.
+`tests/test_docs_config.py` checks both.
 
 ```bash
 .venv/bin/python -m pip install -e ".[docs]"   # once
