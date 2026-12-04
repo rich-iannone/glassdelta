@@ -118,10 +118,13 @@ def metareg_plot(
         .encode(x=alt.X("x:Q"))
     )
 
+    def p_str(p: float) -> str:
+        return f"p={p:.4f}" if p >= 0.0001 else "p<0.0001"
+
     footer_parts = [
         f"Meta-regression: k={result.k}, p={result.p}, τ²={result.tau2:.4f}, R²={result.r2:.1%}",
-        f"{result._q_model_label()}={result.q_model:.3f} p={result.q_model_pval:.4f}  "
-        f"Q_res({result.q_residual_df})={result.q_residual:.3f} p={result.q_residual_pval:.4f}",
+        f"{result._q_model_label()}={result.q_model:.3f} {p_str(result.q_model_pval)}  "
+        f"Q_res({result.q_residual_df})={result.q_residual:.3f} {p_str(result.q_residual_pval)}",
     ]
     footer = "  |  ".join(footer_parts)
 
@@ -316,10 +319,10 @@ def bubble_plot(
     coef_val = reg_result.coef[mod_name]
     se_val = reg_result.se[mod_name]
     pval_val = reg_result.pval[mod_name]
-    p_str = f"{pval_val:.4f}" if pval_val >= 0.0001 else "<0.0001"
+    p_str = f"p={pval_val:.4f}" if pval_val >= 0.0001 else "p<0.0001"
     footer = (
         f"Meta-regression bubble plot  |  moderator: {mod_name}  |  "
-        f"coef={coef_val:+.4f}, SE={se_val:.4f}, p={p_str}  |  "
+        f"coef={coef_val:+.4f}, SE={se_val:.4f}, {p_str}  |  "
         f"bubble area ∝ precision (1/vi)"
     )
 
