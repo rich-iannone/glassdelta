@@ -1,0 +1,146 @@
+---
+title: Subgroup analysis
+guide-section: "Moderators"
+---
+
+```{python}
+#| echo: false
+#| output: false
+import great_docs as gd
+
+gd.enable_tbl_preview(n_head=8, n_tail=3)
+```
+
+A subgroup analysis pools effect sizes independently within each level of a
+categorical moderator and tests whether the group-level estimates differ from
+one another. GlassDelta implements this through `subgroup()`, which re-fits the
+model within each group and reports the test of subgroup differences, Q_between.
+
+```{python}
+import glassdelta as gd
+
+bcg = gd.dat_bcg()
+# Group the trials by the latitude of their site: "High" is above 30°.
+bcg["latitude"] = ["High" if lat > 30 else "Low" for lat in bcg["ablat"]]
+
+es = gd.effect_size(
+    bcg, measure="OR",
+    ai="tpos", bi="tneg", ci="cpos", di="cneg",
+    labels="author",
+)
+m = gd.meta(es, method="REML")
+```
+
+## Running a subgroup analysis
+
+Pass `subgroup()` the effect sizes, the pooled result, and a sequence of group
+labels (one per study, in the same order).
+
+```{python}
+sg = gd.subgroup(m, bcg["latitude"])
+sg
+```
+
+Each row reports the pooled estimate, CI, τ², and I² for that subgroup. Each
+subgroup has its own τ². The last line gives the test of subgroup differences.
+
+## The subgroup comparison plot
+
+`sg.plot()` shows one row per group. Each row displays the group's pooled
+estimate (diamond) and CI. The orange dashed line is the overall full-data
+estimate. It is a thin wrapper around `gd.subgroup_plot(sg)`; `sg.forest()` draws
+every study in its subgroup block (see the grouped forest plot guide).
+
+```{python}
+sg.plot()
+```
+
+A group whose CI barely overlaps the orange line, or whose estimate sits far
+from the others, drives between-group heterogeneity.
+
+## The Q_between test
+
+Q_between is a Wald-type test of the subgroup estimates μ̂_g. Each is weighted
+by w_g = 1/SE_g², with the SEs from the subgroup fits, and with μ̄ their weighted
+mean,
+
+```
+Q_between = Σ w_g (μ̂_g − μ̄)²
+```
+
+It follows χ²(G − 1) under the null hypothesis that all group-level true effects
+are equal. A small p-value means the subgroup estimates differ by more than their
+standard errors allow. This is the default test of the R package meta
+(`tau.common = FALSE`), and metafor's for subgroups with separate τ²: a
+fixed-effects meta-regression of the subgroup estimates on the subgroup.
+GlassDelta matches both numerically. With fixed effects it is Cochran's
+Q_total − Σ Q_within, the part of the total Q that lies between the groups.
+
+```{python}
+print(f"Q_between({sg.q_between_df}) = {sg.q_between:.3f},  p = {sg.q_between_pval:.3f}")
+```
+
+For the BCG data, trials at high latitude show stronger protective effects than
+those at low latitude. This is consistent with prior findings on UV exposure and the
+BCG vaccine.
+
+## Accessing per-group results
+
+`sg.results` is a dict from group name to `MetaResult`. Each can be used like
+any pooled result:
+
+```{python}
+import numpy as np
+
+for name, r in sg.results.items():
+    or_est = np.exp(r.estimate)
+    or_lo = np.exp(r.ci_low)
+    or_hi = np.exp(r.ci_high)
+    print(f"{name:6s}  OR = {or_est:.3f}  [{or_lo:.3f}, {or_hi:.3f}]  k={r.k}")
+```
+
+## Back-transformation
+
+The plot back-transforms by default for log-scale measures. Pass
+`back_transform=False` to stay on the log scale:
+
+```{python}
+sg.plot(back_transform=False)
+```
+
+## Settings inheritance
+
+`subgroup()` inherits method, confidence level, Hartung-Knapp setting and
+prediction-interval type (`pi_type`) from the original `MetaResult`. To run
+subgroup analysis with different settings, fit a new result first.
+
+```{python}
+m_hk = gd.meta(es, method="REML", hartung_knapp=True)
+sg_hk = m_hk.subgroup(bcg["latitude"])
+sg_hk.plot()
+```
+
+Under the Hartung-Knapp adjustment, Q_between uses the adjusted SEs of the
+subgroup estimates, so it is smaller here:
+
+```{python}
+print(f"Q_between({sg_hk.q_between_df}) = {sg_hk.q_between:.3f},  p = {sg_hk.q_between_pval:.3f}")
+```
+
+## Groups as any sequence
+
+The `groups` argument accepts any sequence (a list, NumPy array, or pandas
+Series) as long as its length equals k.
+
+```{python}
+# Using a plain list is fine
+sg_list = gd.subgroup(m, bcg["latitude"].tolist())
+print(sg_list.group_names)
+```
+
+## Caveats
+
+Subgroup analyses are prone to false positives when the moderator is chosen
+post-hoc or many subgroups are tested. Pre-specify subgroups in the protocol
+and interpret Q_between as a screening tool rather than a confirmatory test.
+Power is low when the number of groups is large relative to k.
