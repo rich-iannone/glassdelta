@@ -1,0 +1,120 @@
+---
+title: Cumulative meta-analysis
+guide-section: "Sensitivity and influence"
+---
+
+```{python}
+#| echo: false
+#| output: false
+import great_docs as gd
+
+gd.enable_tbl_preview(n_head=8, n_tail=3)
+```
+
+A cumulative meta-analysis re-fits the pooled model after adding one study at a
+time in a specified order. It shows how the evidence base evolved: whether the
+pooled estimate was stable from early on, or whether it shifted substantially
+as later studies arrived.
+
+```{python}
+import glassdelta as gd
+
+bcg = gd.dat_bcg()
+
+es = gd.effect_size(
+    bcg, measure="OR",
+    ai="tpos", bi="tneg", ci="cpos", di="cneg",
+    labels="author",
+)
+m = gd.meta(es, method="REML")
+```
+
+## Running a cumulative meta-analysis
+
+Call `cumulative()` with the effect sizes and the pooled result. By default
+studies accumulate in their original order.
+
+```{python}
+c = gd.cumulative(m)
+c
+```
+
+As in metafor's `cumul()`, the first step is the first study on its own: its estimate and CI,
+with τ² = 0 and I² = 0 (a single study has no heterogeneity to estimate, and under the
+Hartung-Knapp adjustment that step uses the z test). Each later step shows the pooled estimate
+and heterogeneity statistics for the growing evidence base. `CumulativeResult` also holds the
+per-step p-values (`pvals`), H² (`h2s`), and Q (`qs`).
+
+## The cumulative plot
+
+`c.plot()` renders each accumulation step as a row. The orange dashed line is
+the final full-data estimate. It is a thin wrapper around `gd.cumulative_plot(c)`;
+`c.forest()` draws the forest-plot layout (see the cumulative forest plot guide).
+
+```{python}
+c.plot()
+```
+
+The three panels show the pooled estimate with CI, τ² at each step, and I² at
+each step. Studies are ordered from top (added first) to bottom (last).
+
+## Accumulating in chronological order
+
+Pass an `order` argument (a permutation of `range(k)`) to control which
+study is added at each step. Accumulating by publication year shows how
+evidence accumulated historically.
+
+```{python}
+import numpy as np
+
+year_order = list(np.argsort(bcg["year"], kind="stable"))
+c_yr = gd.cumulative(m, order=year_order)
+c_yr.plot()
+```
+
+## Back-transformation
+
+For log-scale measures the axis is exponentiated by default. Pass
+`back_transform=False` to stay on the log scale:
+
+```{python}
+c.plot(back_transform=False)
+```
+
+## Accessing results numerically
+
+All per-step arrays are plain NumPy arrays:
+
+```{python}
+import numpy as np
+
+# Final-step (full-data) estimate
+print(f"Final estimate (OR): {np.exp(c.estimates[-1]):.3f}")
+print(f"  95% CI: [{np.exp(c.ci_lows[-1]):.3f}, {np.exp(c.ci_highs[-1]):.3f}]")
+
+# Step where I² first drops below 80%
+for i, i2 in enumerate(c.i2s):
+    if not np.isnan(i2) and i2 < 80.0:
+        print(f"I² first < 80% at step {i + 1} (+{c.labels[i]}): I²={i2:.1f}%")
+        break
+```
+
+## Settings inheritance
+
+`cumulative()` inherits method, confidence level, and Hartung-Knapp setting
+from the `MetaResult`. To use different settings, fit a new `meta()` first.
+
+```{python}
+m_hk = gd.meta(es, method="REML", hartung_knapp=True)
+c_hk = m_hk.cumulative()
+c_hk.plot()
+```
+
+## Method on MetaResult
+
+`cumulative()` is also available as a method on `MetaResult`:
+
+```{python}
+c2 = m.cumulative()
+print(f"Same final estimate: {c2.estimates[-1]:.4f}")
+```
