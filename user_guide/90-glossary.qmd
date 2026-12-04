@@ -34,11 +34,12 @@ The 13 trials of the BCG vaccine against tuberculosis in Colditz et al. (1994), 
 (`ablat`) and the allocation method (`alloc`). Most of the examples in this guide use them.
 
 **Back-transformation**
-Exponentiating a log-scale effect-size estimate to return it to its natural multiplicative scale.
-For log odds ratios, $\exp(\hat\theta)$ gives the odds ratio. Applied by default in forest plots for
-`OR`, `RR`, `PLO`, and `IRR` measures. Summaries (`summary()`, `to_gt()`, `summary_table()`)
-back-transform every log-scale measure (`OR`, `RR`, `PLO`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`,
-`VR`) by default, as well as `ZCOR` (through `tanh`) and `PFT` (through the inverse arcsine).
+Returning a transformed effect-size estimate to its original scale (metafor's `transf=`). For log
+odds ratios, $\exp(\hat\theta)$ gives the odds ratio. glassdelta exponentiates the log-scale
+measures (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`) and back-transforms `PLO` through
+the inverse logit, `ZCOR` through `tanh` and `PFT` through the inverse arcsine. Summaries
+(`summary()`, `to_gt()`, `summary_table()`) and most plots do so by default; funnel plots and
+L'Abbé plots stay on the transformed scale unless asked.
 
 **Cochran's Q**
 A chi-squared test statistic for homogeneity. Computed as $Q = \sum w_i (y_i - \hat\mu)^2$ where
@@ -331,8 +332,9 @@ A weighted least-squares regression of effect sizes on study-level moderators. N
 are used as-is; string and categorical moderators are dummy-coded as R's `factor()` codes them,
 with sorted levels (or the declared levels of a pandas `Categorical` or polars `Enum`) and the
 first level as the reference. The moderators are a dict of arrays or a data frame. The residual
-τ² is estimated with the pooled result's method. Implemented by `metareg()` and visualized by
-`MetaRegResult.plot()`.
+τ² is estimated with the pooled result's method. Implemented by `metareg()`, visualized by
+`MetaRegResult.plot()` (the coefficients) and `bubble_plot()`, and checked with `residual_plot()`
+and `qq_plot()`.
 
 **Mixed model**
 A meta-regression model that includes both fixed-effect moderators and a random-effects residual τ².
@@ -431,6 +433,20 @@ estimate upward. metafor's cutoff is |DFFITS| > 3 √(1/(k − 1)). Reported by 
 The difference between a study's observed effect and the leave-one-out pooled mean, divided by a
 scale factor combining the LOO τ², LOO standard error, and the study's own sampling variance.
 Values outside ±1.96 suggest the study is a statistical outlier. Reported by `influence()`.
+
+**Standardized residual (rstandard)**
+A study's residual in a meta-regression, $e_i = y_i - \hat y_i$, divided by its standard error,
+the square root of the i-th diagonal element of $(I - H) M (I - H)^\top$, where
+$M = \operatorname{diag}(v_i + \tau^2)$ and H is the hat matrix of the weighted regression. About
+standard normal if the model holds. Unlike rstudent, it compares the study with the full fit, not
+one that leaves it out. Follows metafor's `rstandard()`, and plotted by `residual_plot()` and
+`qq_plot()` (see [Residual and Q-Q plots](24-regression-diagnostics.qmd)).
+
+**Normal Q-Q plot**
+The sorted standardized residuals of a meta-regression against standard normal quantiles at R's
+`ppoints()` positions. Points near the diagonal suggest normal residuals. `qq_plot()` adds a
+pointwise envelope, simulated as metafor's `qqnorm()` simulates it, whose coverage is the model's
+`conf_level`.
 
 **Influence diagnostics**
 A set of per-study numerical measures that quantify each study's control over the pooled estimate
