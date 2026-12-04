@@ -1,6 +1,6 @@
 ---
 title: Confidence interval for τ²
-guide-section: "Core concepts"
+guide-section: "Inference"
 ---
 
 ```{python}
