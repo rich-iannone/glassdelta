@@ -1,0 +1,108 @@
+---
+title: "Residual and Q-Q plots"
+guide-section: "Moderators"
+---
+
+A meta-regression assumes that, once the moderators are accounted for, each study's effect
+varies around its fitted value with variance vᵢ + τ². Two plots check that assumption: the
+**residual plot** shows whether the residuals are centred on 0 and of the expected size across
+the range of fitted values, and the **normal Q-Q plot** shows whether they look normal.
+
+Both follow metafor: `residual_plot()` is the residual panel of `plot(res)`, and `qq_plot()` is
+`qqnorm(res)`.
+
+```{python}
+import glassdelta as gd
+
+bcg = gd.dat_bcg()
+
+es = gd.effect_size(
+    bcg, measure="RR",
+    ai="tpos", bi="tneg", ci="cpos", di="cneg",
+    labels="author",
+)
+reg = gd.metareg(gd.meta(es), {"ablat": bcg["ablat"]})
+reg
+```
+
+## Standardized residuals
+
+Both plots use metafor's standardized residuals (`rstandard()`). The residual of study i is its
+observed effect less its fitted value, eᵢ = yᵢ − ŷᵢ. Its variance is not vᵢ + τ²: the fitted
+value was estimated from the same studies, and a study with a high leverage pulls the fitted
+line towards itself, so its residual is smaller than its effect's spread would suggest. The
+standardized residual divides eᵢ by its own standard error, the square root of the i-th
+diagonal element of (I − H) M (I − H)ᵀ, where M = diag(vᵢ + τ²) and H is the hat matrix of the
+weighted regression. If the model holds, the standardized residuals are about standard normal.
+
+Influence diagnostics (on the [Influence diagnostics](28-influence.qmd) page) use a different
+residual, the externally studentized residual `rstudent`, which compares each study with a fit
+that leaves it out.
+
+## The residual plot
+
+`residual_plot()` plots each study's standardized residual against its fitted value:
+
+```{python}
+gd.residual_plot(reg)
+```
+
+The dashed line is 0, and the dotted lines at ±1.96 bound about 95% of the residuals if the
+model holds. Look for:
+
+- **points far outside the dotted lines**, which are outliers given the model;
+- **a trend or a curve**, which suggests that a moderator enters non-linearly, or that a
+  moderator is missing;
+- **a funnel**, residuals that spread out as the fitted value grows, which suggests that τ²
+  isn't constant.
+
+With 13 trials, one residual beyond ±1.96 is about what chance would give.
+
+## The normal Q-Q plot
+
+`qq_plot()` plots the sorted standardized residuals against the quantiles of the standard
+normal distribution, at the positions that R's `qqnorm()` uses (`ppoints()`). If the residuals
+are normal, the points lie near the diagonal:
+
+```{python}
+gd.qq_plot(reg)
+```
+
+The shaded band is a pointwise envelope, simulated as metafor does: `reps` vectors of standard
+normal deviates (1000 by default) are projected onto the residual space of the model and sorted,
+and the band holds the middle 95% of the simulated values at each rank. Points outside the band
+are further from normality than the model's own sampling would explain. The coverage of the
+band is the model's `conf_level`, and `conf_level=` changes it:
+
+```{python}
+gd.qq_plot(reg, conf_level=0.9)
+```
+
+The simulation is seeded (`seed=23` by default), so the same call draws the same band. Pass
+`envelope=False` to leave it out:
+
+```{python}
+reg.qq_plot(envelope=False)
+```
+
+Both plots are also methods of `MetaRegResult`, `reg.residual_plot()` and `reg.qq_plot()`.
+
+## Compared with metafor
+
+The points of both plots, the fitted values, standardized residuals and normal quantiles, match
+metafor's to within 10⁻⁹: the test suite checks them for fixed effects and for the DL, REML,
+ML, PM and SJ estimators of τ².
+
+The envelope can't match exactly, since it is random. metafor also smooths the edges of the band
+(with `supsmu()`) and GlassDelta doesn't, so its edges are a little ragged; with more `reps` they
+are smoother. metafor's `bonferroni = TRUE` and `label` options have no equivalent here, but the
+tooltips show each study's label.
+
+```r
+# The same plots in metafor
+library(metafor)
+dat <- escalc("RR", ai = tpos, bi = tneg, ci = cpos, di = cneg, data = dat.bcg)
+res <- rma(yi, vi, mods = ~ ablat, data = dat)
+plot(fitted(res), rstandard(res)$z)   # the residual panel of plot(res)
+qqnorm(res)
+```
