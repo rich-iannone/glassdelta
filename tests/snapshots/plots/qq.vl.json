@@ -12,79 +12,146 @@
   "datasets": {
     "data-0": [
       {
-        "x": -2.711497929,
-        "y": -2.711497929
+        "lb": -2.772723163,
+        "ub": -0.776470748,
+        "x": -1.768825039
       },
       {
-        "x": 2.099167256,
-        "y": 2.099167256
+        "lb": -1.885989742,
+        "ub": -0.5291619037,
+        "x": -1.198379702
+      },
+      {
+        "lb": -1.49897849,
+        "ub": -0.3155917463,
+        "x": -0.8694237733
+      },
+      {
+        "lb": -1.191812521,
+        "ub": -0.1402691002,
+        "x": -0.6151411046
+      },
+      {
+        "lb": -0.9160087521,
+        "ub": 0.06982010032,
+        "x": -0.3957252958
+      },
+      {
+        "lb": -0.6523501698,
+        "ub": 0.2818364839,
+        "x": -0.1940281424
+      },
+      {
+        "lb": -0.4280820389,
+        "ub": 0.4822076733,
+        "x": 0.0
+      },
+      {
+        "lb": -0.2498386415,
+        "ub": 0.686961114,
+        "x": 0.1940281424
+      },
+      {
+        "lb": -0.06955949262,
+        "ub": 0.9139406624,
+        "x": 0.3957252958
+      },
+      {
+        "lb": 0.1318271005,
+        "ub": 1.167717288,
+        "x": 0.6151411046
+      },
+      {
+        "lb": 0.3178125007,
+        "ub": 1.45823546,
+        "x": 0.8694237733
+      },
+      {
+        "lb": 0.4849634967,
+        "ub": 1.94054423,
+        "x": 1.198379702
+      },
+      {
+        "lb": 0.7680448937,
+        "ub": 2.835273787,
+        "x": 1.768825039
       }
     ],
     "data-1": [
       {
+        "x": -3.072723163,
+        "y": -3.072723163
+      },
+      {
+        "x": 3.135273787,
+        "y": 3.135273787
+      }
+    ],
+    "data-2": [
+      {
         "label": "Trial 7",
-        "observed": -2.411497929,
-        "theoretical": -1.465233793
+        "observed": -2.492632549,
+        "theoretical": -1.768825039
       },
       {
         "label": "Trial 10",
-        "observed": -1.036360387,
-        "theoretical": -1.067570524
+        "observed": -1.102064071,
+        "theoretical": -1.198379702
       },
       {
         "label": "Trial 4",
-        "observed": -0.5789965403,
-        "theoretical": -0.7916386077
+        "observed": -0.7171113003,
+        "theoretical": -0.8694237733
       },
       {
         "label": "Trial 3",
-        "observed": -0.5380143705,
-        "theoretical": -0.5659488219
+        "observed": -0.5477245229,
+        "theoretical": -0.6151411046
       },
       {
         "label": "Trial 2",
-        "observed": -0.453906127,
-        "theoretical": -0.3661063568
+        "observed": -0.4921178409,
+        "theoretical": -0.3957252958
       },
       {
         "label": "Trial 5",
-        "observed": -0.2539336167,
-        "theoretical": -0.1800123698
+        "observed": -0.288409333,
+        "theoretical": -0.1940281424
       },
       {
         "label": "Trial 11",
-        "observed": -0.2248742433,
+        "observed": -0.2564205542,
         "theoretical": 0.0
       },
       {
         "label": "Trial 9",
-        "observed": 0.1779966605,
-        "theoretical": 0.1800123698
+        "observed": 0.1868622927,
+        "theoretical": 0.1940281424
       },
       {
         "label": "Trial 1",
-        "observed": 0.220347635,
-        "theoretical": 0.3661063568
+        "observed": 0.2259557795,
+        "theoretical": 0.3957252958
       },
       {
         "label": "Trial 8",
-        "observed": 0.4898085682,
-        "theoretical": 0.5659488219
+        "observed": 0.6108469423,
+        "theoretical": 0.6151411046
       },
       {
         "label": "Trial 6",
-        "observed": 0.8418058373,
-        "theoretical": 0.7916386077
+        "observed": 0.9635123275,
+        "theoretical": 0.8694237733
       },
       {
         "label": "Trial 12",
-        "observed": 1.479963679,
-        "theoretical": 1.067570524
+        "observed": 1.494137426,
+        "theoretical": 1.198379702
       },
       {
         "label": "Trial 13",
-        "observed": 1.799167256,
-        "theoretical": 1.465233793
+        "observed": 1.873533255,
+        "theoretical": 1.768825039
       }
     ]
   },
@@ -100,15 +167,62 @@
           "type": "quantitative"
         },
         "y": {
-          "field": "y",
+          "field": "lb",
+          "type": "quantitative"
+        },
+        "y2": {
+          "field": "ub"
+        }
+      },
+      "mark": {
+        "color": "#ddd",
+        "opacity": 0.6,
+        "type": "area"
+      }
+    },
+    {
+      "data": {
+        "name": "data-0"
+      },
+      "encoding": {
+        "x": {
+          "field": "x",
+          "type": "quantitative"
+        },
+        "y": {
+          "field": "lb",
           "type": "quantitative"
         }
       },
       "mark": {
-        "color": "#aaa",
+        "color": "#999",
         "strokeDash": [
-          4,
-          3
+          1,
+          2
+        ],
+        "strokeWidth": 1.0,
+        "type": "line"
+      }
+    },
+    {
+      "data": {
+        "name": "data-0"
+      },
+      "encoding": {
+        "x": {
+          "field": "x",
+          "type": "quantitative"
+        },
+        "y": {
+          "field": "ub",
+          "type": "quantitative"
+        }
+      },
+      "mark": {
+        "color": "#999",
+        "strokeDash": [
+          1,
+          2
         ],
         "strokeWidth": 1.0,
         "type": "line"
@@ -117,6 +231,26 @@
     {
       "data": {
         "name": "data-1"
+      },
+      "encoding": {
+        "x": {
+          "field": "x",
+          "type": "quantitative"
+        },
+        "y": {
+          "field": "y",
+          "type": "quantitative"
+        }
+      },
+      "mark": {
+        "color": "#888",
+        "strokeWidth": 1.0,
+        "type": "line"
+      }
+    },
+    {
+      "data": {
+        "name": "data-2"
       },
       "encoding": {
         "tooltip": [
@@ -147,8 +281,8 @@
           "field": "theoretical",
           "scale": {
             "domain": [
-              -2.711497929,
-              2.099167256
+              -3.072723163,
+              3.135273787
             ]
           },
           "type": "quantitative"
@@ -162,8 +296,8 @@
           "field": "observed",
           "scale": {
             "domain": [
-              -2.711497929,
-              2.099167256
+              -3.072723163,
+              3.135273787
             ]
           },
           "type": "quantitative"
