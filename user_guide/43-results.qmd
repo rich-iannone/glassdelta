@@ -1,5 +1,6 @@
 ---
 title: "Working with results"
+guide-section: "Results"
 ---
 
 ## Overview
@@ -126,7 +127,7 @@ text:
 print(m.summary())
 ```
 
-For the log-scale measures (`OR`, `RR`, `PLO`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), and for
+For the log-scale measures (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), and for `PLO`,
 `ZCOR` and `PFT`, the summary adds the estimates back-transformed to the original scale: the odds
 ratios here. `back_transform=False` leaves them out, and `digits` sets the number of decimal places
 (p-values always have four):
@@ -152,7 +153,7 @@ reg.summary().to_dataframe()
 ## Summary tables
 
 `to_gt()` on a result is `summary().to_gt()`, a great_tables `GT` table that can be styled further
-or saved (see the [Summary table](37-summary-table.qmd) page):
+or saved (see the [Summary table](44-summary-table.qmd) page):
 
 ```{python}
 gd.loo(m).to_gt(digits=3)
