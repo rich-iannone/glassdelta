@@ -591,15 +591,9 @@ def meta_mh(
     Examples
     --------
     ```{python}
-    import pandas as pd
     import glassdelta as gd
 
-    bcg = pd.DataFrame({
-        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
-        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
-        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
-        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
-    })
+    bcg = gd.dat_bcg()
     gd.meta_mh(bcg, ai="tpos", bi="tneg", ci="cpos", di="cneg", measure="OR")
     ```
 
@@ -1003,16 +997,10 @@ def equiv_test(
     Examples
     --------
     ```{python}
-    import pandas as pd
     import numpy as np
     import glassdelta as gd
 
-    bcg = pd.DataFrame({
-        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
-        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
-        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
-        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
-    })
+    bcg = gd.dat_bcg()
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es)
     # Test equivalence on log scale with ±log(2) bounds
@@ -1296,15 +1284,9 @@ def profile_ci(
     Examples
     --------
     ```{python}
-    import pandas as pd
     import glassdelta as gd
 
-    bcg = pd.DataFrame({
-        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
-        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
-        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
-        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
-    })
+    bcg = gd.dat_bcg()
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es, method="ML")
     gd.profile_ci(m)
