@@ -258,15 +258,9 @@ def loo(result: MetaResult) -> LooResult:
     Assess sensitivity by dropping each BCG trial in turn:
 
     ```{python}
-    import pandas as pd
     import glassdelta as gd
 
-    bcg = pd.DataFrame({
-        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
-        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
-        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
-        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
-    })
+    bcg = gd.dat_bcg()
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es, method="REML")
     loo = gd.loo(m)
@@ -584,15 +578,9 @@ def cumulative(
     Accumulate BCG vaccine trials in their original order:
 
     ```{python}
-    import pandas as pd
     import glassdelta as gd
 
-    bcg = pd.DataFrame({
-        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
-        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
-        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
-        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
-    })
+    bcg = gd.dat_bcg()
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es, method="REML")
     gd.cumulative(m)
@@ -816,15 +804,9 @@ def baujat(result: MetaResult) -> BaujatResult:
     Examples
     --------
     ```{python}
-    import pandas as pd
     import glassdelta as gd
 
-    bcg = pd.DataFrame({
-        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
-        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
-        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
-        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
-    })
+    bcg = gd.dat_bcg()
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es, method="REML")
     gd.baujat(m)
@@ -1060,15 +1042,9 @@ def influence(
     Examples
     --------
     ```{python}
-    import pandas as pd
     import glassdelta as gd
 
-    bcg = pd.DataFrame({
-        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
-        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
-        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
-        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
-    })
+    bcg = gd.dat_bcg()
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es, method="REML")
     gd.influence(m)
@@ -1346,15 +1322,9 @@ def gosh(
     Examples
     --------
     ```{python}
-    import pandas as pd
     import glassdelta as gd
 
-    bcg = pd.DataFrame({
-        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
-        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
-        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
-        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
-    })
+    bcg = gd.dat_bcg()
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es, method="DL")
     gr = gd.gosh(m)

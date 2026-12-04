@@ -271,15 +271,9 @@ def egger_test(
     Test for funnel asymmetry in BCG-trial log odds ratios:
 
     ```{python}
-    import pandas as pd
     import glassdelta as gd
 
-    bcg = pd.DataFrame({
-        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
-        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
-        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
-        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
-    })
+    bcg = gd.dat_bcg()
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     gd.egger_test(es)
     ```
@@ -448,15 +442,9 @@ def begg_test(es: EffectSizeResult) -> BeggResult:
     Test for funnel asymmetry in BCG-trial log odds ratios:
 
     ```{python}
-    import pandas as pd
     import glassdelta as gd
 
-    bcg = pd.DataFrame({
-        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
-        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
-        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
-        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
-    })
+    bcg = gd.dat_bcg()
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     gd.begg_test(es)
     ```
@@ -761,15 +749,9 @@ def trimfill(
     Assess and correct for publication bias in the BCG vaccine meta-analysis:
 
     ```{python}
-    import pandas as pd
     import glassdelta as gd
 
-    bcg = pd.DataFrame({
-        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
-        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
-        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
-        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
-    })
+    bcg = gd.dat_bcg()
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es, method="REML")
     gd.trimfill(m)
@@ -1056,15 +1038,9 @@ def doi(x: EffectSizeResult | MetaResult) -> DoiResult:
     Examples
     --------
     ```{python}
-    import pandas as pd
     import glassdelta as gd
 
-    bcg = pd.DataFrame({
-        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
-        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
-        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
-        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
-    })
+    bcg = gd.dat_bcg()
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     gd.doi(es)
     ```
@@ -1317,15 +1293,9 @@ def failsafe(
     Examples
     --------
     ```{python}
-    import pandas as pd
     import glassdelta as gd
 
-    bcg = pd.DataFrame({
-        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
-        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
-        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
-        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
-    })
+    bcg = gd.dat_bcg()
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     gd.failsafe(es)
     ```
@@ -1792,15 +1762,9 @@ def selection_model(
     `alternative="less"` places significant benefits in the first interval:
 
     ```{python}
-    import pandas as pd
     import glassdelta as gd
 
-    bcg = pd.DataFrame({
-        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
-        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
-        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
-        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
-    })
+    bcg = gd.dat_bcg()
     es = gd.effect_size(bcg, measure="RR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es)
     gd.selection_model(m, alternative="less")
@@ -2279,15 +2243,9 @@ def puniform(
     so `side` is taken as `"left"`:
 
     ```{python}
-    import pandas as pd
     import glassdelta as gd
 
-    bcg = pd.DataFrame({
-        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
-        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
-        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
-        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
-    })
+    bcg = gd.dat_bcg()
     es = gd.effect_size(bcg, measure="RR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es)
     gd.puniform(m)
