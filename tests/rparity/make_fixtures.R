@@ -707,7 +707,9 @@ write_fixture("gosh")
 # Moderators `x` (~ x) and `x2` (~ x + x²), and none (`1`, ~ 1, where QM tests the intercept and
 # R² is NULL, written as NaN), for each τ² estimator, with test = "z" and "knha".
 # Coefficient j (0 is the intercept) has keys b{j}, se{j}, stat{j}, pval{j}, ci_lb{j}, ci_ub{j}.
-# Under knha, QM is the F statistic. R² is in percent.
+# Under knha, QM is the F statistic. R² is in percent. Study i (from 1) has the fitted value
+# fitted{i}, the standardized residual rstd{i} (`rstandard()`, as `plot.rma.uni()` and
+# `qqnorm.rma.uni()` plot it) and its normal quantile qq{i} (`qqnorm()`'s x).
 
 add("meta", metafor_version = as.character(packageVersion("metafor")))
 
@@ -729,6 +731,13 @@ for (d in setdiff(names(tau2_data), "bimodal")) {  # see the tau2_mods cases
           vals[[paste0("pval", j - 1)]] <- fit$pval[j]
           vals[[paste0("ci_lb", j - 1)]] <- fit$ci.lb[j]
           vals[[paste0("ci_ub", j - 1)]] <- fit$ci.ub[j]
+        }
+        z <- rstandard(fit)$z
+        qq <- qqnorm(z, plot.it = FALSE)$x
+        for (i in seq_along(z)) {
+          vals[[paste0("fitted", i)]] <- fitted(fit)[i]
+          vals[[paste0("rstd", i)]] <- z[i]
+          vals[[paste0("qq", i)]] <- qq[i]
         }
         do.call(add, c(list(paste("metareg", d, meth, test, mods, sep = "|")), vals))
       }
@@ -1251,7 +1260,7 @@ for (d in names(means)) {
   for (meas in c("SMD", "MD", "ROM", "CVR")) add_es(meas, d, means[[d]])
   add_es("VR", d, means[[d]][c("sd1i", "n1i", "sd2i", "n2i")])
 }
-# A single mean; glassdelta takes the standard error rather than the SD and n.
+# A single mean.
 mn <- with(dat.normand1999, data.frame(mi = m1i, sdi = sd1i, ni = n1i))
 add_es("MN", "normand", mn)
 
