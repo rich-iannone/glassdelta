@@ -80,12 +80,14 @@ diamond at the bottom shows the pooled estimate.
 m.forest()
 ```
 
-By default, log-scale measures (OR, RR, PLO, IRR) are back-transformed to the natural scale, so
-the x-axis shows odds ratios directly. Pass `back_transform=False` to show log ORs instead.
+By default, log-scale measures such as OR are back-transformed to the natural scale, so the
+x-axis shows odds ratios directly. Pass `back_transform=False` to show log ORs instead.
 
 ## Next steps
 
-- **[Effect sizes](03-effect-sizes.qmd)**: all seven measures, formulas, and continuity corrections.
-- **[Pooling models](04-pooling.qmd)**: fixed effects, all six τ² estimators, and Hartung-Knapp.
-- **[Forest plots](05-forest-plots.qmd)**: customizing axes, labels, and width.
+- **[Effect sizes](04-effect-sizes.qmd)**: the common measures, their formulas, and continuity corrections.
+- **[Pooling models](09-pooling.qmd)**: fixed effects, all six τ² estimators, and Hartung-Knapp.
+- **[Forest plots](10-forest-plots.qmd)**: customizing axes, labels, and width.
 - **[Working with results](43-results.qmd)**: results as data frames, JSON, and summary tables.
+- **[Coming from metafor](03-from-metafor.qmd)**: the GlassDelta name for each metafor function
+  and argument.
