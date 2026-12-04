@@ -31,7 +31,8 @@ equivalent).
 - **Plots** (Altair): forest, grouped and subgroup forest, cumulative, leave-one-out, funnel,
   trim-and-fill funnel, radial, L'Abbé, Baujat, influence, GOSH, Doi and bubble plots, and
   residual and Q-Q plots of metafor's standardized residuals (the Q-Q plot with a simulated
-  envelope). PNG, SVG and PDF export needs the `save` extra.
+  envelope). The forest-type plots draw ratios on a log axis, as metafor's `atransf=exp` does.
+  PNG, SVG and PDF export needs the `save` extra.
 - **Tables:** every result has `summary()`, `to_dataframe()`, `to_json()` and an HTML repr;
   `summary_table()` and `to_gt()` give a Great Tables table. Summaries and most plots show
   estimates back-transformed by default, as metafor's `transf=` would: exponentiated for the
