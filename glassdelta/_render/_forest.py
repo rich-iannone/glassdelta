@@ -6,6 +6,7 @@ produce publication-ready plots.
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -17,8 +18,12 @@ from glassdelta._render._common import (
     _fmt_ci,
     _hidden_axis,
     _inline,
+    _log_axis,
+    _p_eq,
     _records,
     _row_encoders,
+    _x_axis,
+    _x_scale,
 )
 from glassdelta._result import (
     _BT_MEASURES,
@@ -249,12 +254,7 @@ def forest_plot(
     ]
     if show_pi:
         all_x_vals += [pi_lo_show, pi_hi_show]  # type: ignore[list-item]
-    all_x = np.array(all_x_vals)
-    x_range = float(all_x.max()) - float(all_x.min())
-    x_pad = max(x_range * 0.08, 1e-6)
-    x_min = float(all_x.min()) - x_pad
-    x_max = float(all_x.max()) + x_pad
-    x_scale = alt.Scale(domain=[x_min, x_max])
+    x_scale = _x_scale(all_x_vals, log=_log_axis(measure, back_transform))
 
     # ── Y scale (reversed: row 0 at top) ─────────────────────────────────────
 
@@ -426,7 +426,7 @@ def forest_plot(
 
     footer = (
         f"{tau2_str};  I² = {result.i2:.1f}%{i2_ci_note};  "
-        f"Q({result.q_df}) = {result.q:.2f}, p = {result.q_pval:.3f}{pi_str}"
+        f"Q({result.q_df}) = {result.q:.2f}, {_p_eq(result.q_pval)}{pi_str}"
     )
 
     # ── Assemble ──────────────────────────────────────────────────────────────
@@ -541,11 +541,7 @@ def loo_plot(
     # -- Scales ----------------------------------------------------------------
 
     all_x = np.concatenate([ci_lows, ci_highs, [orig_ci_low, orig_ci_high]])
-    x_range = float(all_x.max()) - float(all_x.min())
-    x_pad = max(x_range * 0.08, 1e-6)
-    x_min = float(all_x.min()) - x_pad
-    x_max = float(all_x.max()) + x_pad
-    x_scale = alt.Scale(domain=[x_min, x_max])
+    x_scale = _x_scale(all_x, log=_log_axis(measure, back_transform))
 
     y_scale = alt.Scale(domain=[0, k + 1])
     y_hidden = _hidden_axis()
@@ -742,11 +738,7 @@ def loo_forest_plot(
     # -- Scales ----------------------------------------------------------------
 
     all_x = np.concatenate([ci_lows, ci_highs, [orig_ci_low, orig_ci_high]])
-    x_range = float(all_x.max()) - float(all_x.min())
-    x_pad = max(x_range * 0.08, 1e-6)
-    x_min = float(all_x.min()) - x_pad
-    x_max = float(all_x.max()) + x_pad
-    x_scale = alt.Scale(domain=[x_min, x_max])
+    x_scale = _x_scale(all_x, log=_log_axis(measure, back_transform))
 
     y_scale = alt.Scale(domain=[0, HEADER_ROW + 1])
     y_hidden = _hidden_axis()
@@ -946,11 +938,7 @@ def subgroup_plot(
     # -- Scales ----------------------------------------------------------------
 
     all_x = np.concatenate([ci_lows, ci_highs, [orig_ci_low, orig_ci_high]])
-    x_range = float(all_x.max()) - float(all_x.min())
-    x_pad = max(x_range * 0.10, 1e-6)
-    x_min = float(all_x.min()) - x_pad
-    x_max = float(all_x.max()) + x_pad
-    x_scale = alt.Scale(domain=[x_min, x_max])
+    x_scale = _x_scale(all_x, log=_log_axis(measure, back_transform), pad=0.10)
 
     y_scale = alt.Scale(domain=[0, G + 1])
     y_hidden = _hidden_axis()
@@ -1010,7 +998,7 @@ def subgroup_plot(
     hk_note = ", HK-adjusted" if sg_result.hartung_knapp else ""
     footer = (
         f"Q_between({sg_result.q_between_df}) = {sg_result.q_between:.3f}, "
-        f"p = {sg_result.q_between_pval:.3f}  "
+        f"{_p_eq(sg_result.q_between_pval)}  "
         f"({level_pct}% CI, method: {sg_result.method}{hk_note});  "
         f"orange line = overall pooled estimate"
     )
@@ -1225,12 +1213,7 @@ def grouped_forest_plot(
         all_x_vals += [d["ci_low"], d["ci_high"]]
     for d in gsum_data + overall_data:
         all_x_vals += [d["ci_low"], d["ci_high"]]
-    all_x = np.array(all_x_vals)
-    x_range = float(all_x.max()) - float(all_x.min())
-    x_pad = max(x_range * 0.08, 1e-6)
-    x_min = float(all_x.min()) - x_pad
-    x_max = float(all_x.max()) + x_pad
-    x_scale = alt.Scale(domain=[x_min, x_max])
+    x_scale = _x_scale(all_x_vals, log=_log_axis(measure, back_transform))
 
     # ── Y scale (reversed: row 0 at top) ─────────────────────────────────────
 
@@ -1354,7 +1337,7 @@ def grouped_forest_plot(
     hk_note = ", HK-adjusted" if sg_result.hartung_knapp else ""
     footer = (
         f"Q_between({sg_result.q_between_df}) = {sg_result.q_between:.3f}, "
-        f"p = {sg_result.q_between_pval:.3f}  "
+        f"{_p_eq(sg_result.q_between_pval)}  "
         f"(method: {sg_result.method}{hk_note})  |  "
         f"† weight within subgroup"
     )
@@ -1481,21 +1464,31 @@ def cumulative_plot(
     full_est = result.original.estimate
     ref_val = float(_back_transform(full_est, measure)) if do_bt else float(full_est)
 
-    sort_order = [r["label"] for r in rows]
+    # One row per step, by position: studies can share a label (BCG has two "Rosenthal et al").
+    step_labels = json.dumps([str(r["label"]) for r in rows], ensure_ascii=False)
+    y_rows = alt.Y(
+        "step:O", title=None, axis=alt.Axis(labelLimit=240, labelExpr=f"{step_labels}[datum.value]")
+    )
 
     base = alt.Chart(alt.Data(values=rows))
 
     # --- CI panel ---
     valid_base = base.transform_filter("datum.valid === true")
 
+    if _log_axis(measure, do_bt):
+        x_vals = [r[c] for r in rows if r["valid"] for c in ("ci_low", "ci_high")] + [ref_val]
+        x_scale = _x_scale(x_vals, log=True)
+        x_ci = alt.X("ci_low:Q", scale=x_scale, axis=_x_axis(x_scale, x_label))
+    else:
+        x_ci = alt.X("ci_low:Q", title=x_label, scale=alt.Scale(zero=False))
     ci_bars = valid_base.mark_rule(color="#555", strokeWidth=1.5).encode(
-        x=alt.X("ci_low:Q", title=x_label, scale=alt.Scale(zero=False)),
+        x=x_ci,
         x2="ci_high:Q",
-        y=alt.Y("label:N", sort=sort_order, title=None, axis=alt.Axis(labelLimit=240)),
+        y=y_rows,
     )
     diamonds = valid_base.mark_point(shape="diamond", filled=True, size=60, color="#1e6091").encode(
         x=alt.X("est:Q"),
-        y=alt.Y("label:N", sort=sort_order),
+        y=alt.Y("step:O"),
         tooltip=[
             alt.Tooltip("label:N", title="Study added"),
             alt.Tooltip("k_step:Q", title="k"),
@@ -1519,7 +1512,7 @@ def cumulative_plot(
         valid_base.mark_bar(color="#b0c4d8", size=10)
         .encode(
             x=alt.X("tau2:Q", title="τ²"),
-            y=alt.Y("label:N", sort=sort_order, title=None, axis=None),
+            y=alt.Y("step:O", title=None, axis=None),
         )
         .properties(width=80)
     )
@@ -1529,7 +1522,7 @@ def cumulative_plot(
         valid_base.mark_bar(color="#aed6a0", size=10)
         .encode(
             x=alt.X("i2:Q", title="I² (%)"),
-            y=alt.Y("label:N", sort=sort_order, title=None, axis=None),
+            y=alt.Y("step:O", title=None, axis=None),
         )
         .properties(width=80)
     )
@@ -1682,16 +1675,8 @@ def cumulative_forest_plot(
 
     # ── X scale ───────────────────────────────────────────────────────────────
 
-    if valid_rows:
-        all_x_vals = [r["ci_low"] for r in valid_rows] + [r["ci_high"] for r in valid_rows]
-        all_x = np.array(all_x_vals, dtype=float)
-        x_range = float(all_x.max()) - float(all_x.min())
-        x_pad = max(x_range * 0.08, 1e-6)
-        x_min = float(all_x.min()) - x_pad
-        x_max = float(all_x.max()) + x_pad
-    else:  # pragma: no cover
-        x_min, x_max = ref_val - 1.0, ref_val + 1.0
-    x_scale = alt.Scale(domain=[x_min, x_max])
+    all_x_vals = [r["ci_low"] for r in valid_rows] + [r["ci_high"] for r in valid_rows]
+    x_scale = _x_scale(all_x_vals or [ref_val], log=_log_axis(measure, do_bt))
 
     # ── Y scale (reversed: row 0 at top) ─────────────────────────────────────
 
