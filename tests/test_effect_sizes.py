@@ -99,7 +99,7 @@ class TestCalcMD:
 
 class TestCalcSMD:
     def test_equal_groups_unit_d(self) -> None:
-        # m1-m2=2, sp=2 → d=1 → g=J(58)*1
+        # m1-m2i=2, sp=2 → d=1 → g=J(58)*1
         n = 30.0
         j = _exact_j(n + n - 2)  # 0.98702
         yi, vi = _calc_smd(
@@ -144,7 +144,7 @@ class TestCalcSMD:
         df = n1 + n2 - 2
         sp = np.sqrt(((n1 - 1) * sd1**2 + (n2 - 1) * sd2**2) / df)
         j = _exact_j(df)
-        d = 1.0 / sp  # m1-m2=1
+        d = 1.0 / sp  # m1-m2i=1
         yi, _ = _calc_smd(
             _arr(6.0),
             _arr(sd1),
@@ -363,7 +363,9 @@ class TestEffectSizeAPI:
                 "nc": [30, 40],
             }
         )
-        es = effect_size(df, measure="SMD", m1="mt", sd1="st", n1="nt", m2="mc", sd2="sc", n2="nc")
+        es = effect_size(
+            df, measure="SMD", m1i="mt", sd1i="st", n1i="nt", m2i="mc", sd2i="sc", n2i="nc"
+        )
 
         assert isinstance(es, EffectSizeResult)
         assert es.measure == "SMD"
@@ -412,7 +414,9 @@ class TestEffectSizeAPI:
         df = pd.DataFrame(
             {"m1": [10.0], "m2": [8.0], "sd1": [2.0], "sd2": [2.0], "n1": [30], "n2": [30]}
         )
-        es = effect_size(df, measure="MD", m1="m1", sd1="sd1", n1="n1", m2="m2", sd2="sd2", n2="n2")
+        es = effect_size(
+            df, measure="MD", m1i="m1", sd1i="sd1", n1i="n1", m2i="m2", sd2i="sd2", n2i="n2"
+        )
 
         assert es.yi[0] == pytest.approx(2.0)
 
@@ -445,8 +449,13 @@ class TestEffectSizeAPI:
         )
         with pytest.raises(ValueError, match="requires column argument"):
             effect_size(
-                df, measure="SMD", m1="mt", sd1="st", n1="nt", m2="mc", sd2="sc"
+                df, measure="SMD", m1i="mt", sd1i="st", n1i="nt", m2i="mc", sd2i="sc"
             )  # nc missing
+
+    def test_unexpected_column_arg_raises(self) -> None:
+        df = pd.DataFrame({"r": [0.3, 0.5], "n": [50, 80]})
+        with pytest.raises(ValueError, match=r"takes the column arguments ri, ni; got n1i\.$"):
+            effect_size(df, measure="COR", ri="r", ni="n", n1i="n")
 
     def test_repr(self) -> None:
         df = pd.DataFrame({"r": [0.3, 0.5], "n": [50, 80]})
@@ -479,7 +488,7 @@ class TestEffectSizeAPI:
 
     def test_ir(self) -> None:
         df = pd.DataFrame({"x1": [50.0], "t1": [1000.0]})
-        es = effect_size(df, measure="IR", x1i="x1", t1i="t1")
+        es = effect_size(df, measure="IR", xi="x1", ti="t1")
 
         assert es.yi[0] == pytest.approx(np.log(50.0 / 1000.0), rel=1e-10)
         assert es.k == 1
@@ -704,7 +713,7 @@ class TestCalcIR:
 
     def test_zero_count_corrected(self) -> None:
         df = pd.DataFrame({"x": [0.0, 4.0], "t": [100.0, 100.0]})
-        es = effect_size(df, measure="IR", x1i="x", t1i="t")
+        es = effect_size(df, measure="IR", xi="x", ti="t")
 
         np.testing.assert_allclose(es.yi, np.log([0.5 / 100, 4 / 100]), rtol=1e-12)
         np.testing.assert_allclose(es.vi, [2.0, 0.25], rtol=1e-12)
@@ -712,7 +721,7 @@ class TestCalcIR:
     def test_cc_none_disables_correction(self) -> None:
         df = pd.DataFrame({"x": [0.0], "t": [100.0]})
         with pytest.warns(UserWarning, match="infinite yi or vi, set to NaN"):
-            es = effect_size(df, measure="IR", x1i="x", t1i="t", cc=None)
+            es = effect_size(df, measure="IR", xi="x", ti="t", cc=None)
 
         assert np.isnan(es.yi[0])  # log(0) = -Inf, recoded to NaN as escalc() does
 
@@ -1061,19 +1070,23 @@ class TestSampleSizes:
                 "n2": [12, 25],
             }
         )
-        es = effect_size(df, measure="SMD", m1="m1", sd1="s1", n1="n1", m2="m2", sd2="s2", n2="n2")
+        es = effect_size(
+            df, measure="SMD", m1i="m1", sd1i="s1", n1i="n1", m2i="m2", sd2i="s2", n2i="n2"
+        )
         np.testing.assert_array_equal(es.ni, [22, 45])
 
     def test_rates_use_person_time(self) -> None:
         df = pd.DataFrame({"x1": [3, 5], "t1": [100.0, 150.0], "x2": [4, 2], "t2": [90.0, 80.0]})
         irr = effect_size(df, measure="IRR", x1i="x1", t1i="t1", x2i="x2", t2i="t2")
         np.testing.assert_array_equal(irr.ni, [190.0, 230.0])
-        ir = effect_size(df, measure="IR", x1i="x1", t1i="t1")
+        ir = effect_size(df, measure="IR", xi="x1", ti="t1")
         np.testing.assert_array_equal(ir.ni, [100.0, 150.0])
 
-    def test_mn_has_no_sample_sizes(self) -> None:
-        df = pd.DataFrame({"m": [1.0, 2.0], "se": [0.1, 0.2]})
-        assert effect_size(df, measure="MN", mi="m", sei="se").ni is None
+    def test_mn_uses_its_sample_sizes(self) -> None:
+        df = pd.DataFrame({"m": [1.0, 2.0], "sd": [0.1, 0.2], "n": [10, 20]})
+        np.testing.assert_array_equal(
+            effect_size(df, measure="MN", mi="m", sdi="sd", ni="n").ni, [10, 20]
+        )
 
 
 # ── _calc_mn ──────────────────────────────────────────────────────────────────
@@ -1081,22 +1094,22 @@ class TestSampleSizes:
 
 class TestCalcMN:
     def test_basic_positive_mean(self) -> None:
-        yi, vi = _calc_mn(_arr(5.0), _arr(1.0))
+        yi, vi = _calc_mn(_arr(5.0), _arr(2.0), _arr(4.0))
         assert pytest.approx(float(yi[0])) == 5.0
         assert pytest.approx(float(vi[0])) == 1.0
 
     def test_negative_mean(self) -> None:
-        yi, vi = _calc_mn(_arr(-3.0), _arr(0.5))
+        yi, vi = _calc_mn(_arr(-3.0), _arr(1.0), _arr(4.0))
         assert pytest.approx(float(yi[0])) == -3.0
         assert pytest.approx(float(vi[0])) == 0.25
 
-    def test_vi_equals_sei_squared(self) -> None:
-        sei = _arr(2.0, 3.0)
-        yi, vi = _calc_mn(_arr(1.0, 2.0), sei)
-        np.testing.assert_allclose(vi, sei**2)
+    def test_vi_is_sd_squared_over_n(self) -> None:
+        sdi, ni = _arr(2.0, 3.0), _arr(10.0, 20.0)
+        yi, vi = _calc_mn(_arr(1.0, 2.0), sdi, ni)
+        np.testing.assert_allclose(vi, sdi**2 / ni)
 
     def test_array_input(self) -> None:
-        yi, vi = _calc_mn(_arr(1.0, 2.0, 3.0), _arr(0.1, 0.2, 0.3))
+        yi, vi = _calc_mn(_arr(1.0, 2.0, 3.0), _arr(0.1, 0.2, 0.3), _arr(10.0, 10.0, 10.0))
         assert len(yi) == 3
         assert len(vi) == 3
         assert np.all(vi > 0)
@@ -1175,8 +1188,8 @@ class TestCalcVR:
 
 class TestEffectSizeAPIMNCVRVR:
     def test_mn(self) -> None:
-        df = pd.DataFrame({"mi": [5.0, 6.0, 4.0], "sei": [1.0, 1.5, 0.8]})
-        es = effect_size(df, measure="MN", mi="mi", sei="sei")
+        df = pd.DataFrame({"mi": [5.0, 6.0, 4.0], "sdi": [2.0, 3.0, 1.6], "ni": [4, 4, 4]})
+        es = effect_size(df, measure="MN", mi="mi", sdi="sdi", ni="ni")
         assert isinstance(es, EffectSizeResult)
         assert es.measure == "MN"
         assert es.k == 3
