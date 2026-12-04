@@ -69,11 +69,13 @@ of the fit, and `m.to_dataframe()` returns it as a data frame.
 
 ## Validation
 
-The tests compare glassdelta with R on about 1,750 fitted cases and 62,000 values, mostly from
+The tests compare glassdelta with R on 1,764 cases and about 68,000 values, mostly from
 metafor 5.2, and from meta, metasens, puniform, robumeta and clubSandwich where metafor has no
 equivalent. Closed-form results agree to 1e-10, and iterative fits to between 1e-9 and 1e-6. The
 R scripts that make the fixtures are in the repository, so the comparison can be rerun against
-newer versions of the R packages.
+newer versions of the R packages. The
+[validation page](https://rich-iannone.github.io/glassdelta/user-guide/validation.html) lists the
+cases and tolerances for each analysis.
 
 ## Learn more
 
