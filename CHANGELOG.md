@@ -35,5 +35,7 @@ equivalent).
 - **Data frames:** pandas, Polars and PyArrow input (and lazy frames, which are collected),
   through Narwhals. Tables come back in the input's library. None of the three is required; the
   `pd`, `pl` and `pa` extras install them.
+- **Datasets:** `dat_bcg()`, metafor's `dat.bcg` (the BCG vaccine trials), as a data frame in
+  any of the three libraries.
 - Requires Python 3.10 or later, NumPy 1.24, SciPy 1.14, Narwhals 2.0, Altair 6 and Great Tables
   0.23.
