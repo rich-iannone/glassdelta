@@ -352,7 +352,8 @@ def egger_test(
     se_all = np.sqrt(np.diag(cov))
     bias = float(beta[1])
     se_bias = float(se_all[1])
-    stat = bias / se_bias
+    with np.errstate(divide="ignore", invalid="ignore"):
+        stat = float(np.divide(bias, se_bias))  # NaN for a perfect fit, as in metafor
     if df is None:
         pval = float(2.0 * norm.sf(abs(stat)))
         crit = float(norm.ppf(1.0 - alpha / 2.0))
