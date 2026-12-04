@@ -1,0 +1,136 @@
+---
+title: "Rare events and proportion transformations"
+guide-section: "Effect sizes"
+---
+
+## Peto's OR for rare events
+
+**Peto's OR** is a log odds ratio estimator designed for rare binary outcomes in balanced
+randomized controlled trials. It uses an observed-minus-expected approach rather than the standard
+log cross-product, and is more stable than `"OR"` when event counts are very small (single digits)
+and group sizes are roughly equal.
+
+Use `"PETO"` when:
+
+- Events are rare (event rates well below 5 %).
+- The trial arms are approximately balanced in size.
+- Some cells in the 2×2 table may be zero (no continuity correction is required).
+
+Avoid it when trials are highly unbalanced or when event rates are not rare — in those settings
+`"OR"` or `"RR"` is preferred.
+
+### Formula
+
+For each study with a 2×2 table (treatment: `ai` events, `bi` non-events; control: `ci` events,
+`di` non-events):
+
+$$n_{1i} = a_i + b_i, \quad n_{2i} = c_i + d_i, \quad N_i = n_{1i} + n_{2i}$$
+
+$$E_i = \frac{n_{1i}(a_i + c_i)}{N_i}, \quad
+  V_i = \frac{n_{1i}\,n_{2i}\,(a_i + c_i)\,(b_i + d_i)}{N_i^2\,(N_i - 1)}$$
+
+$$y_i = \frac{a_i - E_i}{V_i}, \qquad v_i = \frac{1}{V_i}$$
+
+Back-transforming via `exp(y_i)` recovers the Peto OR on the original odds-ratio scale.
+
+### Example: rare adverse events
+
+```{python}
+import pandas as pd
+import glassdelta as gd
+
+df = pd.DataFrame({
+    "study": ["S1", "S2", "S3", "S4", "S5"],
+    "ai":    [1,    0,    2,    1,    3],
+    "bi":    [199,  200,  198,  149,  297],
+    "ci":    [5,    4,    8,    6,    12],
+    "di":    [195,  196,  192,  144,  288],
+})
+
+es = gd.effect_size(
+    df,
+    measure="PETO",
+    ai="ai", bi="bi", ci="ci", di="di",
+    labels="study",
+)
+print(es)
+```
+
+```{python}
+import numpy as np
+
+for label, yi, vi in zip(es.labels, es.yi, es.vi):
+    print(f"{label}: log Peto OR = {yi:.3f}, Peto OR = {np.exp(yi):.3f}, SE = {np.sqrt(vi):.3f}")
+```
+
+---
+
+## Freeman-Tukey double arcsine for proportions
+
+The **Freeman-Tukey double arcsine** transformation (`"PFT"`) is a variance-stabilising
+transformation for a single proportion. It is more stable than the raw arcsine (and than `"PRAW"`)
+when sample sizes are small or event proportions are close to 0 or 1.
+
+Use `"PFT"` when:
+
+- Pooling proportions from a single group per study (e.g. prevalence, incidence proportion).
+- Sample sizes are small or proportions are extreme.
+- You want automatic variance stabilisation without a logit link.
+
+Prefer `"PLO"` (logit proportion) when you want a model that maps naturally onto a logistic
+regression framework. Use `"PRAW"` only when proportions are comfortably away from 0 and 1 and
+sample sizes are large.
+
+### Back-transform caveat
+
+The back-transform `sin(y)^2` is an approximation that recovers the true proportion exactly
+only as n → ∞. For small samples the pooled estimate on the PFT scale is more reliable than its
+back-transformed value; report the back-transformed result as an approximate proportion.
+(metafor's `transf.ipft.hm()` refines the back-transform with the harmonic mean of the sample
+sizes; GlassDelta's tables and plots use the simple `sin(y)^2`.)
+
+### Formula
+
+GlassDelta uses metafor's scale, which halves the sum of the two arcsines so that $y_i$ is on the
+same scale as $\arcsin\sqrt{p}$:
+
+$$y_i = \frac{1}{2}\left(\arcsin\!\sqrt{\frac{x_i}{n_i + 1}}
+  + \arcsin\!\sqrt{\frac{x_i + 1}{n_i + 1}}\right),
+  \qquad v_i = \frac{1}{4 n_i + 2}$$
+
+Back-transform: $\hat{p} = \sin(y)^2$. The transform is defined at $x_i = 0$ and $x_i = n_i$, so no
+continuity correction is applied.
+
+### Example: pooling prevalence estimates
+
+```{python}
+import pandas as pd
+import glassdelta as gd
+
+df = pd.DataFrame({
+    "study": ["A", "B", "C", "D", "E"],
+    "xi":    [2,   0,   5,   1,   8],
+    "ni":    [30,  20,  50,  15,  80],
+})
+
+es = gd.effect_size(df, measure="PFT", xi="xi", ni="ni", labels="study")
+print(es)
+```
+
+```{python}
+import numpy as np
+
+for label, yi, vi in zip(es.labels, es.yi, es.vi):
+    p_hat = np.sin(yi) ** 2
+    print(f"{label}: FT = {yi:.3f}, approx proportion = {p_hat:.3f}, SE = {np.sqrt(vi):.3f}")
+```
+
+Pool the PFT estimates with a random-effects model and back-transform the pooled result:
+
+```{python}
+m = gd.meta(es, method="REML")
+pooled_ft = m.estimate
+pooled_p = float(np.sin(pooled_ft) ** 2)
+print(f"Pooled proportion (approx): {pooled_p:.3f}")
+print(f"95% CI: [{np.sin(m.ci_low)**2:.3f}, {np.sin(m.ci_high)**2:.3f}]")
+```
