@@ -221,18 +221,18 @@ def _calc_praw(
 
 
 def _calc_ir(
-    x1i: NDArray[_F64],
-    t1i: NDArray[_F64],
+    xi: NDArray[_F64],
+    ti: NDArray[_F64],
 ) -> tuple[NDArray[_F64], NDArray[_F64]]:
     """Log incidence rate for a single group.
 
-    `x1i` = event count, `t1i` = person-time at risk. Rothman, Greenland & Lash (2008); metafor
+    `xi` = event count, `ti` = person-time at risk. Rothman, Greenland & Lash (2008); metafor
     `measure="IRLN"`. Apply a continuity correction via `effect_size(cc=...)` before calling this
     function when a count may be zero.
     """
     with np.errstate(divide="ignore"):
-        yi = np.log(x1i / t1i)
-        vi = 1.0 / x1i
+        yi = np.log(xi / ti)
+        vi = 1.0 / xi
     return yi, vi
 
 
@@ -328,15 +328,17 @@ def _calc_pft(
 
 def _calc_mn(
     mi: NDArray[_F64],
-    sei: NDArray[_F64],
+    sdi: NDArray[_F64],
+    ni: NDArray[_F64],
 ) -> tuple[NDArray[_F64], NDArray[_F64]]:
     """Raw mean (single group).
 
-    `mi` = group mean, `sei` = standard error of the mean.
+    `mi` = group mean, `sdi` = standard deviation, `ni` = sample size; vi = sdi² / ni, as in
+    metafor.
     """
     yi = np.asarray(mi, dtype=np.float64).copy()
-    vi = np.asarray(sei, dtype=np.float64) ** 2
-    return yi, vi.copy()
+    vi = np.asarray(sdi, dtype=np.float64) ** 2 / np.asarray(ni, dtype=np.float64)
+    return yi, vi
 
 
 def _calc_cvr(
@@ -446,8 +448,8 @@ def _calc_smcc(
 
 
 _REQUIRED_COLS: dict[str, list[str]] = {
-    "SMD": ["m1", "sd1", "n1", "m2", "sd2", "n2"],
-    "MD": ["m1", "sd1", "n1", "m2", "sd2", "n2"],
+    "SMD": ["m1i", "sd1i", "n1i", "m2i", "sd2i", "n2i"],
+    "MD": ["m1i", "sd1i", "n1i", "m2i", "sd2i", "n2i"],
     "OR": ["ai", "bi", "ci", "di"],
     "RR": ["ai", "bi", "ci", "di"],
     "RD": ["ai", "bi", "ci", "di"],
@@ -457,12 +459,12 @@ _REQUIRED_COLS: dict[str, list[str]] = {
     "PRAW": ["xi", "ni"],
     "PFT": ["xi", "ni"],
     "IRR": ["x1i", "t1i", "x2i", "t2i"],
-    "IR": ["x1i", "t1i"],
+    "IR": ["xi", "ti"],
     "ZCOR": ["ri", "ni"],
     "SMCR": ["m1i", "m2i", "sd1i", "ni", "ri"],
     "SMCC": ["m1i", "m2i", "sd1i", "sd2i", "ni", "ri"],
     "ROM": ["m1i", "m2i", "sd1i", "sd2i", "n1i", "n2i"],
-    "MN": ["mi", "sei"],
+    "MN": ["mi", "sdi", "ni"],
     "CVR": ["m1i", "m2i", "sd1i", "sd2i", "n1i", "n2i"],
     "VR": ["sd1i", "sd2i", "n1i", "n2i"],
 }
@@ -472,10 +474,9 @@ _REQUIRED_COLS: dict[str, list[str]] = {
 _NEGATIVE_COUNT = "One or more counts are negative"
 _INPUT_CHECKS: list[tuple[tuple[str, ...], str, str]] = [
     (("ai", "bi", "ci", "di", "xi", "x1i", "x2i"), "negative", _NEGATIVE_COUNT),
-    (("sd1", "sd2", "sd1i", "sd2i"), "negative", "One or more standard deviations are negative"),
-    (("sei",), "negative", "One or more standard errors are negative"),
-    (("t1i", "t2i"), "nonpositive", "One or more person-times are <= 0"),
-    (("n1", "n2", "n1i", "n2i"), "nonpositive", "One or more group sizes are <= 0"),
+    (("sd1i", "sd2i", "sdi"), "negative", "One or more standard deviations are negative"),
+    (("ti", "t1i", "t2i"), "nonpositive", "One or more person-times are <= 0"),
+    (("n1i", "n2i"), "nonpositive", "One or more group sizes are <= 0"),
     (("ri",), "outside_unit", "One or more correlations are > 1 or < -1"),
 ]
 
@@ -514,21 +515,17 @@ def _check_inputs(measure: str, cols: dict[str, NDArray[_F64]], labels: list[str
             )
 
 
-def _sample_sizes(measure: str, cols: dict[str, NDArray[_F64]]) -> NDArray[_F64] | None:
+def _sample_sizes(measure: str, cols: dict[str, NDArray[_F64]]) -> NDArray[_F64]:
     """Study sample sizes as metafor's `escalc()` records them, from the uncorrected inputs."""
-    if measure in ("SMD", "MD"):
-        return cols["n1"] + cols["n2"]
-    if measure in ("ROM", "CVR", "VR"):
+    if measure in ("SMD", "MD", "ROM", "CVR", "VR"):
         return cols["n1i"] + cols["n2i"]
     if measure in ("OR", "RR", "RD", "PETO"):
         return cols["ai"] + cols["bi"] + cols["ci"] + cols["di"]
     if measure == "IRR":
         return cols["t1i"] + cols["t2i"]
     if measure == "IR":
-        return cols["t1i"].copy()
-    if "ni" in cols:  # COR, ZCOR, PLO, PRAW, PFT, SMCR, SMCC
-        return cols["ni"].copy()
-    return None  # MN
+        return cols["ti"].copy()
+    return cols["ni"].copy()  # COR, ZCOR, PLO, PRAW, PFT, SMCR, SMCC, MN
 
 
 # ── Result object ─────────────────────────────────────────────────────────────
@@ -555,8 +552,8 @@ class EffectSizeResult(Result):
         Study sample sizes, as metafor's `escalc()` records them (its `ni` attribute) for the
         sample-size predictors of `egger_test()`: the total of both groups (or all four cells of
         a 2×2 table), the single-group n, or the total person-time for `"IR"` and `"IRR"`. Counts
-        are taken before any continuity correction. `None` for `"MN"`, which is computed from
-        standard errors, and when not given.
+        are taken before any continuity correction. `None` for precomputed effects without
+        `ni`.
     inputs : dict[str, ndarray] or None
         The study data the effects were computed from, keyed by `effect_size()`'s column
         arguments (`ai`, `bi`, `ci` and `di` for a 2×2 table) and taken before any continuity
@@ -696,10 +693,10 @@ def effect_size(
         * `"PETO"`: Peto's log odds ratio for rare events (2x2 table)
         * `"COR"`: raw correlation coefficient r
         * `"PLO"`: logit-transformed proportion
-        * `"PRAW"`: raw (untransformed) proportion
+        * `"PRAW"`: raw (untransformed) proportion (metafor's `"PR"`)
         * `"PFT"`: Freeman-Tukey double arcsine transformation for proportions
         * `"IRR"`: log incidence rate ratio (two-group)
-        * `"IR"`: log incidence rate (single-group)
+        * `"IR"`: log incidence rate (single-group; metafor's `"IRLN"`)
         * `"ZCOR"`: Fisher's z (back-transforms to correlation r via tanh)
         * `"SMCR"`: standardized mean change for pre-post designs, standardized by `sd1i`
         * `"SMCC"`: standardized mean change for pre-post designs, standardized by the SD of the
@@ -724,24 +721,21 @@ def effect_size(
     labels : str, optional
         Column name containing study labels.
     **col_args : str
-        Column name mappings.  Required arguments depend on `measure`:
+        Column name mappings, named as metafor's `escalc()` names its arguments. Each measure
+        takes these, and no others:
 
-        ============       ======================================
-        Measure            Required column arguments
-        ============       ======================================
-        SMD, MD            m1, sd1, n1, m2, sd2, n2
-        OR, RR, RD, PETO   ai, bi, ci, di
-        COR, ZCOR          ri, ni
-        PLO, PRAW, PFT     xi, ni
-        IRR                x1i, t1i, x2i, t2i
-        IR                 x1i, t1i
-        SMCR               m1i, m2i, sd1i, ni, ri
-        SMCC               m1i, m2i, sd1i, sd2i, ni, ri
-        ROM, CVR           m1i, m2i, sd1i, sd2i, n1i, n2i
-        VR                 sd1i, sd2i, n1i, n2i
-        MN                 mi, sei
-        Precomputed        yi, and vi or sei (optionally ni)
-        ============       ======================================
+        * `"SMD"`, `"MD"`: `m1i`, `sd1i`, `n1i`, `m2i`, `sd2i`, `n2i`
+        * `"OR"`, `"RR"`, `"RD"`, `"PETO"`: `ai`, `bi`, `ci`, `di`
+        * `"COR"`, `"ZCOR"`: `ri`, `ni`
+        * `"PLO"`, `"PRAW"`, `"PFT"`: `xi`, `ni`
+        * `"IRR"`: `x1i`, `t1i`, `x2i`, `t2i`
+        * `"IR"`: `xi`, `ti`
+        * `"SMCR"`: `m1i`, `m2i`, `sd1i`, `ni`, `ri`
+        * `"SMCC"`: `m1i`, `m2i`, `sd1i`, `sd2i`, `ni`, `ri`
+        * `"ROM"`, `"CVR"`: `m1i`, `m2i`, `sd1i`, `sd2i`, `n1i`, `n2i`
+        * `"VR"`: `sd1i`, `sd2i`, `n1i`, `n2i`
+        * `"MN"`: `mi`, `sdi`, `ni`
+        * precomputed effects: `yi`, and `vi` or `sei` (optionally `ni`)
 
         For precomputed effects, as metafor's `escalc(yi=, vi=)`, `yi` holds the effects, `vi`
         their sampling variances or `sei` their standard errors, and the optional `ni` the
@@ -753,8 +747,8 @@ def effect_size(
 
     Notes
     -----
-    Inputs are checked as metafor's `escalc()` checks them: negative counts, standard deviations
-    or standard errors, sample sizes or person-times <= 0, event counts above the group size,
+    Inputs are checked as metafor's `escalc()` checks them: negative counts or standard
+    deviations, sample sizes or person-times <= 0, event counts above the group size,
     correlations outside [-1, 1] and missing study labels raise a `ValueError`. A missing (NaN)
     input gives a NaN effect and variance. A study whose inputs are complete but whose effect or
     variance is undefined (for example a log ratio of a negative mean, or a correlation with n <= 3)
@@ -764,6 +758,31 @@ def effect_size(
 
     Precomputed effects are taken as they are, except that an infinite `yi` or `vi` and a
     negative `vi` or `sei` become NaN with a warning (metafor recodes these to `NA`).
+
+    References
+    ----------
+    Becker, B. J. (1988). Synthesizing standardized mean-change measures. *British Journal of
+    Mathematical and Statistical Psychology*, 41(2), 257–278.
+
+    Freeman, M. F., & Tukey, J. W. (1950). Transformations related to the angular and the square
+    root. *Annals of Mathematical Statistics*, 21(4), 607–611.
+
+    Hedges, L. V. (1981). Distribution theory for Glass's estimator of effect size and related
+    estimators. *Journal of Educational Statistics*, 6(2), 107–128.
+
+    Hedges, L. V., Gurevitch, J., & Curtis, P. S. (1999). The meta-analysis of response ratios in
+    experimental ecology. *Ecology*, 80(4), 1150–1156.
+
+    Nakagawa, S., Poulin, R., Mengersen, K., Reinhold, K., Engqvist, L., Lagisz, M., & Senior, A. M.
+    (2015). Meta-analysis of variation: Ecological and evolutionary applications and beyond.
+    *Methods in Ecology and Evolution*, 6(2), 143–152.
+
+    Viechtbauer, W. (2010). Conducting meta-analyses in R with the metafor package. *Journal of
+    Statistical Software*, 36(3), 1–48.
+
+    Yusuf, S., Peto, R., Lewis, J., Collins, R., & Sleight, P. (1985). Beta blockade during and
+    after myocardial infarction: An overview of the randomized trials. *Progress in Cardiovascular
+    Diseases*, 27(5), 335–371.
 
     Examples
     --------
@@ -779,8 +798,8 @@ def effect_size(
          "nt": [30, 40], "nc": [30, 40]}
     )
     es = gd.effect_size(df, measure="SMD",
-                        m1="mt", sd1="st", n1="nt",
-                        m2="mc", sd2="sc", n2="nc")
+                        m1i="mt", sd1i="st", n1i="nt",
+                        m2i="mc", sd2i="sc", n2i="nc")
     es
     ```
 
@@ -813,6 +832,12 @@ def effect_size(
     missing = [key for key in required if key not in col_args]
     if missing:
         raise ValueError(f"measure={measure!r} requires column argument(s): {', '.join(missing)}.")
+    unexpected = sorted(set(col_args) - set(required))
+    if unexpected:
+        raise ValueError(
+            f"measure={measure!r} takes the column arguments {', '.join(required)}; got "
+            f"{', '.join(unexpected)}."
+        )
 
     frame = _to_frame(data)
     cols: dict[str, NDArray[_F64]] = {key: _arr(frame[col_args[key]]) for key in required}
@@ -929,7 +954,7 @@ def _compute(
         cols["x1i"] = np.where(zero_mask, cols["x1i"] + cc, cols["x1i"])
         cols["x2i"] = np.where(zero_mask, cols["x2i"] + cc, cols["x2i"])
     elif cc is not None and measure == "IR":
-        cols["x1i"] = np.where(cols["x1i"] == 0, cols["x1i"] + cc, cols["x1i"])
+        cols["xi"] = np.where(cols["xi"] == 0, cols["xi"] + cc, cols["xi"])
 
     with np.errstate(all="ignore"):
         yi, vi = _dispatch(measure, cols)
@@ -964,21 +989,21 @@ def _dispatch(measure: str, cols: dict[str, NDArray[_F64]]) -> tuple[NDArray[_F6
     """Compute `yi` and `vi` with the calculator for `measure`."""
     if measure == "SMD":
         yi, vi = _calc_smd(
-            cols["m1"],
-            cols["sd1"],
-            cols["n1"],
-            cols["m2"],
-            cols["sd2"],
-            cols["n2"],
+            cols["m1i"],
+            cols["sd1i"],
+            cols["n1i"],
+            cols["m2i"],
+            cols["sd2i"],
+            cols["n2i"],
         )
     elif measure == "MD":
         yi, vi = _calc_md(
-            cols["m1"],
-            cols["sd1"],
-            cols["n1"],
-            cols["m2"],
-            cols["sd2"],
-            cols["n2"],
+            cols["m1i"],
+            cols["sd1i"],
+            cols["n1i"],
+            cols["m2i"],
+            cols["sd2i"],
+            cols["n2i"],
         )
     elif measure == "OR":
         yi, vi = _calc_or(cols["ai"], cols["bi"], cols["ci"], cols["di"])
@@ -999,7 +1024,7 @@ def _dispatch(measure: str, cols: dict[str, NDArray[_F64]]) -> tuple[NDArray[_F6
     elif measure == "IRR":
         yi, vi = _calc_irr(cols["x1i"], cols["t1i"], cols["x2i"], cols["t2i"])
     elif measure == "IR":
-        yi, vi = _calc_ir(cols["x1i"], cols["t1i"])
+        yi, vi = _calc_ir(cols["xi"], cols["ti"])
     elif measure == "ZCOR":
         yi, vi = _calc_zcor(cols["ri"], cols["ni"])
     elif measure == "SMCR":
@@ -1029,7 +1054,7 @@ def _dispatch(measure: str, cols: dict[str, NDArray[_F64]]) -> tuple[NDArray[_F6
             cols["n2i"],
         )
     elif measure == "MN":
-        yi, vi = _calc_mn(cols["mi"], cols["sei"])
+        yi, vi = _calc_mn(cols["mi"], cols["sdi"], cols["ni"])
     elif measure == "CVR":
         yi, vi = _calc_cvr(
             cols["m1i"],
