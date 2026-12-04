@@ -16,7 +16,8 @@ equivalent).
 - **Effect sizes:** `effect_size()` for 2×2 tables (OR, RR, RD and Peto's OR), raw and
   standardized mean differences, standardized mean changes, ratios of means, variability and CV
   ratios, single means, correlations, proportions (including the Freeman-Tukey transform),
-  incidence rates and rate ratios, and precomputed `yi`/`vi`.
+  incidence rates and rate ratios, and precomputed `yi`/`vi`. The column arguments are named as
+  metafor's `escalc()` names them (`m1i`, `sd1i`, `ai`, `xi`, …).
 - **Pooling:** `meta()` with fixed (common) and random effects, the DL, REML, ML, PM, EB and SJ
   τ² estimators, the Hartung-Knapp adjustment, prediction intervals, and Q-profile CIs for τ²
   and I²; `meta_mh()` (Mantel-Haenszel); `profile_ci()`; `equiv_test()`;
@@ -28,13 +29,18 @@ equivalent).
 - **Publication bias:** `egger_test()`, `begg_test()`, `trimfill()`, `failsafe()`,
   `selection_model()`, `puniform()` and `doi()` (with the LFK index).
 - **Plots** (Altair): forest, grouped and subgroup forest, cumulative, leave-one-out, funnel,
-  trim-and-fill funnel, radial, L'Abbé, Baujat, influence, GOSH, Doi, bubble, residual and Q-Q
-  plots. PNG, SVG and PDF export needs the `save` extra.
+  trim-and-fill funnel, radial, L'Abbé, Baujat, influence, GOSH, Doi and bubble plots, and
+  residual and Q-Q plots of metafor's standardized residuals (the Q-Q plot with a simulated
+  envelope). PNG, SVG and PDF export needs the `save` extra.
 - **Tables:** every result has `summary()`, `to_dataframe()`, `to_json()` and an HTML repr;
-  `summary_table()` and `to_gt()` give a Great Tables table.
+  `summary_table()` and `to_gt()` give a Great Tables table. Summaries and most plots show
+  estimates back-transformed by default, as metafor's `transf=` would: exponentiated for the
+  log-scale measures, and as proportions (`PLO`, `PFT`) or correlations (`ZCOR`).
 - **Data frames:** pandas, Polars and PyArrow input (and lazy frames, which are collected),
   through Narwhals. Tables come back in the input's library. None of the three is required; the
   `pd`, `pl` and `pa` extras install them.
+- **Documentation:** a user guide, with a page for readers coming from metafor and a page that
+  publishes the comparison with R; an API reference that cites the method behind each function.
 - **Datasets:** `dat_bcg()`, metafor's `dat.bcg` (the BCG vaccine trials), as a data frame in
   any of the three libraries.
 - Requires Python 3.10 or later, NumPy 1.24, SciPy 1.14, Narwhals 2.0, Altair 6 and Great Tables
