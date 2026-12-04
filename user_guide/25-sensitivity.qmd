@@ -1,0 +1,98 @@
+---
+title: Sensitivity analysis
+guide-section: "Sensitivity and influence"
+---
+
+```{python}
+#| echo: false
+#| output: false
+import great_docs as gd
+
+gd.enable_tbl_preview(n_head=8, n_tail=3)
+```
+
+A leave-one-out (LOO) sensitivity analysis re-fits the model k times, each
+time excluding one study. Comparing the k sub-model estimates to the full-data
+estimate shows how much the pooled result depends on any single study. It follows metafor's
+`leave1out()` and needs k ≥ 2; with two studies, each fit is the other study on its own.
+
+```{python}
+import glassdelta as gd
+
+bcg = gd.dat_bcg()
+
+es = gd.effect_size(
+    bcg, measure="OR",
+    ai="tpos", bi="tneg", ci="cpos", di="cneg",
+    labels="author",
+)
+m = gd.meta(es, method="REML")
+```
+
+## Running the analysis
+
+Call `m.loo()` or the standalone `gd.loo(m)`. Both return a `LooResult`
+with one row per excluded study.
+
+```{python}
+loo_result = m.loo()
+loo_result
+```
+
+Each line reports the pooled estimate and confidence interval obtained after
+removing that study, along with τ² and I².
+
+## LOO plot
+
+`loo_result.plot()` renders a stripped forest-plot layout: each row shows the
+CI for the sub-model that excluded that study. The orange dashed line is the
+full-data pooled estimate. It is a thin wrapper around `gd.loo_plot(loo_result)`;
+`loo_result.forest()` draws the full forest-plot layout (see the LOO forest plot guide).
+
+```{python}
+loo_result.plot()
+```
+
+Studies whose removal shifts the estimate substantially, or whose CI barely
+overlaps the orange line, deserve closer inspection.
+
+## Back-transformation
+
+For log-scale measures the plot back-transforms to the natural scale by
+default. Pass `back_transform=False` to stay on the log scale:
+
+```{python}
+loo_result.plot(back_transform=False)
+```
+
+## Custom x-axis label and width
+
+```{python}
+loo_result.plot(x_label="Odds ratio (BCG vaccine)", width=700)
+```
+
+## Accessing the numeric results
+
+The arrays on `LooResult` can be used directly for downstream comparisons:
+
+```{python}
+import numpy as np
+
+# How far does each LOO estimate deviate from the full-data estimate?
+deviations = np.abs(loo_result.estimates - m.estimate)
+most_influential = loo_result.labels[int(np.argmax(deviations))]
+print(f"Most influential study: {most_influential}")
+print(f"Deviation: {float(np.max(deviations)):.4f} log-OR units")
+```
+
+## Settings inheritance
+
+`m.loo()` automatically uses the same method, confidence level, and
+Hartung-Knapp setting as `m`. To run LOO with different settings, fit a new
+result first and call `loo()` on that.
+
+```{python}
+m_hk = gd.meta(es, method="REML", hartung_knapp=True)
+loo_hk = m_hk.loo()
+loo_hk.plot()
+```
