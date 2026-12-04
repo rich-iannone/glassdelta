@@ -1,0 +1,112 @@
+---
+title: "Equivalence testing"
+guide-section: "Inference"
+---
+
+## Why test for equivalence?
+
+Standard null-hypothesis significance testing asks whether an effect is *different from zero*. In many applied settings the scientifically meaningful question is different: is the pooled effect small enough to be considered practically negligible?
+
+Regulatory guidelines, pre-registered trials, and replication studies often require demonstrating *equivalence* — that the effect lies within a pre-specified region `[lower, upper]` sometimes called the ROPE (Region Of Practical Equivalence) or equivalence margin. Failing to reject H₀: θ = 0 does not establish equivalence; a formal equivalence test is needed.
+
+## The TOST procedure
+
+Two One-Sided Tests (TOST) decompose the equivalence question into two one-sided hypotheses:
+
+- H₀₁: θ ≤ lower (effect is too small or negative)
+- H₀₂: θ ≥ upper (effect is too large)
+
+Each is tested at level `alpha`. When *both* are rejected, equivalence is established. The combined p-value is the maximum of the two one-sided p-values:
+
+```
+pval = max(pval_lower, pval_upper)
+```
+
+An equivalent decision rule uses the `(1 − 2·alpha) × 100%` confidence interval: equivalence holds when that interval lies entirely within `[lower, upper]`. For the default `alpha = 0.05` this is the 90% CI. `lower` must be less than `upper`, and `alpha` must be below 0.5.
+
+## Specifying bounds
+
+Equivalence bounds must be chosen on subject-matter grounds *before* seeing the data. Common choices:
+
+- **Standardized mean differences (SMD)**: Cohen's "small" effect Δ = 0.2 as a margin, giving `lower = −0.2`, `upper = 0.2`.
+- **Odds ratios (log scale)**: a ±25% margin on the OR scale gives `lower = log(0.8)`, `upper = log(1.25)`.
+- **Risk differences**: absolute margins such as `lower = −0.05`, `upper = 0.05` (5 percentage points).
+
+## Log-scale vs natural scale
+
+For ratio measures (OR, RR, IRR) `meta()` returns estimates on the *log* scale. Equivalence bounds must therefore also be specified on the log scale. If you prefer to reason on the natural scale, take the log of your bounds:
+
+```python
+import numpy as np
+lower = np.log(0.8)   # corresponds to OR = 0.80
+upper = np.log(1.25)  # corresponds to OR = 1.25
+```
+
+## Interpreting the result
+
+`equiv_test()` returns an `EquivResult` with:
+
+- `pval` — the combined TOST p-value; equivalence is declared when `pval < alpha`.
+- `equivalent` — boolean verdict.
+- `ci_low`, `ci_high` — the `(1 − 2·alpha) × 100%` CI for cross-checking with the CI-based rule.
+- `stat_lower`, `stat_upper` and `df` — the two test statistics and, under Hartung-Knapp, their degrees of freedom.
+
+### BCG example on log OR scale
+
+```{python}
+import numpy as np
+import glassdelta as gd
+
+bcg = gd.dat_bcg()
+es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
+m = gd.meta(es)
+
+# Narrow bounds: BCG effect (≈ −0.75 log OR) is clearly outside ±0.1
+gd.equiv_test(m, lower=-0.1, upper=0.1)
+```
+
+Even a margin of ±log(2) ≈ ±0.693, a halving or doubling of the odds, doesn't establish equivalence. The estimate lies just below the lower bound, so the test of H₀₁ can't reject:
+
+```{python}
+gd.equiv_test(m, lower=-np.log(2), upper=np.log(2))
+```
+
+The method is also available on the `MetaResult` object directly:
+
+```{python}
+m.equiv_test(lower=-np.log(2), upper=np.log(2))
+```
+
+### SMD example with Δ = 0.2 margin
+
+```{python}
+import numpy as np
+
+# Simulate a small SMD meta-analysis
+smd_es = gd.EffectSizeResult(
+    yi=np.array([0.05, 0.08, 0.03, 0.10, 0.06]),
+    vi=np.array([0.02, 0.03, 0.015, 0.025, 0.02]),
+    measure="SMD",
+)
+m_smd = gd.meta(smd_es)
+gd.equiv_test(m_smd, lower=-0.2, upper=0.2)
+```
+
+## Hartung-Knapp results
+
+The tests use the same reference distribution as `result`. That is the standard normal by default, and t with k − 1 degrees of freedom when the result was fitted with `hartung_knapp=True`, together with its adjusted standard error. The `(1 − 2·alpha)` CI is then exactly the CI that `meta()` reports at that level. This matches metafor's `rma(test="knha")`. With few studies the t reference can change the verdict:
+
+```{python}
+es6 = gd.EffectSizeResult(
+    yi=np.array([0.05, 0.18, -0.03, 0.12, 0.02, 0.09]),
+    vi=np.array([0.004, 0.006, 0.003, 0.005, 0.004, 0.006]),
+    measure="SMD",
+)
+gd.equiv_test(gd.meta(es6), lower=-0.12, upper=0.12)
+```
+
+```{python}
+gd.equiv_test(gd.meta(es6, hartung_knapp=True), lower=-0.12, upper=0.12)
+```
+
+This applies to fixed/common-effect results too, because `meta()` applies the Hartung-Knapp adjustment to them, as metafor does.
