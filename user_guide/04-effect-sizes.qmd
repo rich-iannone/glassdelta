@@ -1,0 +1,381 @@
+---
+title: Effect sizes
+guide-section: "Effect sizes"
+---
+
+```{python}
+#| echo: false
+#| output: false
+import great_docs as gd
+
+gd.enable_tbl_preview(n_head=8, n_tail=3)
+```
+
+The `effect_size()` function is GlassDelta's entry point. It converts raw study-level summary
+statistics into a standardized effect estimate `yi` and a sampling variance `vi` for each study, or
+takes effects that were computed elsewhere (see [Precomputed effects](#precomputed-effects)). The
+resulting `EffectSizeResult` can then be passed to `meta()` for pooling.
+
+```{python}
+import pandas as pd
+import glassdelta as gd
+```
+
+## Choosing a measure
+
+The `measure` argument selects the effect-size type. The most common measures are:
+
+| Code | Measure | Input columns |
+|---|---|---|
+| `"SMD"` | Hedges' g (standardized mean difference) | `m1i, sd1i, n1i, m2i, sd2i, n2i` |
+| `"MD"` | Raw (unstandardized) mean difference | `m1i, sd1i, n1i, m2i, sd2i, n2i` |
+| `"OR"` | Log odds ratio (2×2 table) | `ai, bi, ci, di` |
+| `"RR"` | Log risk ratio (2×2 table) | `ai, bi, ci, di` |
+| `"COR"` | Raw correlation coefficient | `ri, ni` |
+| `"ZCOR"` | Fisher's z-transformed correlation | `ri, ni` |
+| `"PLO"` | Logit-transformed proportion | `xi, ni` |
+| `"IRR"` | Log incidence rate ratio | `x1i, t1i, x2i, t2i` |
+
+All column names are passed as keyword arguments, which lets you use your own column names
+without renaming. The `effect_size()` reference lists the rest: `"RD"`, `"PETO"`, `"PRAW"`,
+`"PFT"`, `"IR"`, `"SMCR"`, `"SMCC"`, `"ROM"`, `"MN"`, `"CVR"`, and `"VR"`.
+
+The formulas and defaults (bias corrections, variances, and zero-count corrections) match
+metafor's `escalc()`, and the test suite checks every measure against metafor. Two-group
+measures compare group 1 with group 2 (`m1i - m2i`, or `log(m1i/m2i)` for ratios), as metafor
+does.
+
+## Standardized mean difference (Hedges' g)
+
+`"SMD"` computes Hedges' g, the bias-corrected standardized mean difference. It requires group means
+(`m1i`, `m2i`), standard deviations (`sd1i`, `sd2i`), and sample sizes (`n1i`, `n2i`), as
+metafor's `escalc()` names them. The pooled SD uses the within-group (equal-variance) formula. Cohen's d is multiplied by the exact small-sample
+correction $J(m) = \Gamma(m/2) / \left(\sqrt{m/2}\,\Gamma((m-1)/2)\right)$, with
+$m = n_1 + n_2 - 2$, to give Hedges' g. The familiar $1 - 3/(4m-1)$ approximates this. The
+sampling variance is the large-sample $v_i = 1/n_1 + 1/n_2 + g^2 / (2(n_1 + n_2))$.
+
+```{python}
+smd_data = pd.DataFrame({
+    "treatment_mean": [52.1, 48.3, 61.0, 44.5],
+    "treatment_sd":   [10.2,  9.8, 11.5,  8.9],
+    "treatment_n":    [  45,   38,   52,   40],
+    "control_mean":   [47.5, 44.1, 55.2, 41.0],
+    "control_sd":     [ 9.9, 10.3, 10.8,  9.1],
+    "control_n":      [  43,   36,   50,   38],
+    "study":          ["Smith 2010", "Jones 2012", "Lee 2015", "Patel 2018"],
+})
+
+es_smd = gd.effect_size(
+    smd_data,
+    measure="SMD",
+    m1i="treatment_mean", sd1i="treatment_sd", n1i="treatment_n",
+    m2i="control_mean",   sd2i="control_sd",   n2i="control_n",
+    labels="study",
+)
+es_smd
+```
+
+Positive values indicate the treatment group had a higher mean. An effect of 0.5 is often described
+as medium by convention, though context matters.
+
+## Raw mean difference
+
+`"MD"` keeps the original measurement scale, which is useful when all studies use the same
+instrument and units.
+
+```{python}
+md_data = pd.DataFrame({
+    "t_mean": [120.5, 118.2, 123.1],
+    "t_sd":   [  8.3,   7.9,   9.1],
+    "t_n":    [   60,    55,    70],
+    "c_mean": [115.2, 114.8, 117.5],
+    "c_sd":   [  7.8,   8.1,   8.6],
+    "c_n":    [   58,    52,    68],
+})
+
+es_md = gd.effect_size(
+    md_data,
+    measure="MD",
+    m1i="t_mean", sd1i="t_sd", n1i="t_n",
+    m2i="c_mean", sd2i="c_sd", n2i="c_n",
+)
+es_md
+```
+
+## Odds ratio (2×2 table)
+
+`"OR"` computes the log odds ratio from a 2×2 frequency table. The column convention is:
+
+- `ai` / `bi`: events and non-events in group 1
+- `ci` / `di`: events and non-events in group 2
+
+```{python}
+or_data = pd.DataFrame({
+    "a": [10, 8, 15, 6],
+    "b": [90, 92, 85, 94],
+    "c": [20, 18, 25, 12],
+    "d": [80, 82, 75, 88],
+})
+
+es_or = gd.effect_size(
+    or_data,
+    measure="OR",
+    ai="a", bi="b", ci="c", di="d",
+)
+es_or
+```
+
+Log ORs below 0 indicate lower odds in group 1 and above 0 indicate higher odds. Forest plots
+typically back-transform these to ORs on a multiplicative scale.
+
+### Zero-cell correction
+
+When any cell in a row is zero, GlassDelta adds 0.5 to all four cells in that row (Gart & Zweifel,
+1967). This keeps the log OR defined while minimally perturbing the data. The correction is applied
+to a copy of the data. The original DataFrame is never modified.
+
+## Risk ratio (2×2 table)
+
+`"RR"` uses the same column convention as `"OR"` but computes the log risk ratio, which is the ratio
+of event probabilities (risks) rather than odds.
+
+```{python}
+es_rr = gd.effect_size(
+    or_data,
+    measure="RR",
+    ai="a", bi="b", ci="c", di="d",
+)
+es_rr
+```
+
+The zero-cell correction for `"RR"` is the same as for `"OR"`: 0.5 is added to all four cells of
+any row with a zero cell, as metafor's `escalc()` does by default.
+
+## Correlations
+
+Pearson correlations `ri` with sample sizes `ni` can be pooled on two scales.
+
+`"ZCOR"` applies Fisher's arctanh transformation, $z_i = \operatorname{arctanh}(r_i)$, with
+sampling variance $v_i = 1 / (n_i - 3)$. The variance does not depend on $r_i$, and the
+transformed values are closer to normal, so this is usually the better choice.
+
+```{python}
+cor_data = pd.DataFrame({
+    "r":    [0.35, 0.52, 0.28, 0.61, 0.44],
+    "n":    [  80,   65,  110,   55,   90],
+    "study": ["A", "B", "C", "D", "E"],
+})
+
+es_zcor = gd.effect_size(
+    cor_data,
+    measure="ZCOR",
+    ri="r", ni="n",
+    labels="study",
+)
+es_zcor
+```
+
+The pooled estimate is on the Fisher's z scale. Tables and plots back-transform it to a
+correlation with `tanh`. A study with $n_i \le 3$ has no usable variance, so its `vi` is `nan`
+(with a warning), as in metafor. The same holds for `"COR"`.
+
+`"COR"` keeps the raw correlations, with the large-sample variance
+$v_i = (1 - r_i^2)^2 / (n_i - 1)$:
+
+```{python}
+es_cor = gd.effect_size(
+    cor_data,
+    measure="COR",
+    ri="r", ni="n",
+    labels="study",
+)
+es_cor
+```
+
+## Logit proportion
+
+`"PLO"` converts proportions (event counts `xi` out of totals `ni`) to the logit scale, where
+sampling variance is approximately $1/x_i + 1/(n_i - x_i)$. When `xi` is 0 or `ni`, 0.5 is added
+to both the events and the non-events of that study (so `ni` grows by 1), which keeps the logit
+finite. Set `cc=` to change the amount, or `cc=None` to turn the correction off (the logit of
+such a study is then undefined, so it gets `nan` with a warning).
+
+```{python}
+plo_data = pd.DataFrame({
+    "events": [12, 28, 8, 35, 19],
+    "total":  [80, 120, 60, 150, 100],
+})
+
+es_plo = gd.effect_size(
+    plo_data,
+    measure="PLO",
+    xi="events", ni="total",
+)
+es_plo
+```
+
+## Incidence rate ratio
+
+`"IRR"` computes the log incidence rate ratio from event counts and person-time in two groups. If
+either count in a study is zero, 0.5 is added to both counts.
+
+```{python}
+irr_data = pd.DataFrame({
+    "events1":     [15,  8, 22, 10],
+    "person_time1":[500, 300, 700, 400],
+    "events2":     [25, 14, 35, 18],
+    "person_time2":[500, 300, 700, 400],
+})
+
+es_irr = gd.effect_size(
+    irr_data,
+    measure="IRR",
+    x1i="events1",     t1i="person_time1",
+    x2i="events2",     t2i="person_time2",
+)
+es_irr
+```
+
+## Precomputed effects
+
+Effects that were computed elsewhere, such as log hazard ratios read off published Cox models or
+estimates from another program, go in as they are. Pass the column of effects as `yi`, and either
+their sampling variances as `vi` or their standard errors as `sei`, as with metafor's
+`escalc(yi=, vi=)`:
+
+```{python}
+hr = pd.DataFrame({
+    "trial":  ["ALPHA", "BRAVO", "CHARLIE", "DELTA", "ECHO"],
+    "loghr":  [-0.22, -0.35, -0.05, -0.41, -0.18],
+    "se":     [0.11, 0.18, 0.09, 0.21, 0.14],
+    "n":      [820, 410, 1150, 300, 640],
+})
+es_hr = gd.effect_size(hr, yi="loghr", sei="se", ni="n", labels="trial")
+es_hr
+```
+
+The optional `ni` holds the sample sizes, for the functions that use them (such as
+`egger_test(predictor="ni")`). Without a `measure` the effects are generic (`"GEN"`), and results
+are shown on the scale they were given, here the log hazard ratio:
+
+```{python}
+import numpy as np
+
+m_hr = gd.meta(es_hr)
+float(np.exp(m_hr.estimate))  # the pooled hazard ratio
+```
+
+Naming a measure, as in `effect_size(df, yi="logor", vi="v", measure="OR")` for log odds ratios,
+only records what the effects are, so that the summaries and plots can back-transform them.
+Nothing is recomputed.
+
+An infinite effect or variance and a negative variance or standard error are set to `nan` with a
+warning, so that `meta()` leaves those studies out, as metafor does. Precomputed effects carry no
+study counts, so the analyses that need the 2×2 tables (`meta_mh()` and `labbe_plot()`) need
+effects computed from the counts.
+
+## Missing and invalid data
+
+`effect_size()` checks its inputs as metafor's `escalc()` does. Values that can't occur (negative
+counts, standard deviations or standard errors, sample sizes or person-times of zero or less, more
+events than participants, correlations outside $[-1, 1]$) raise a `ValueError` that names the
+studies:
+
+```{python}
+bad = pd.DataFrame({"r": [0.35, 1.20, 0.28], "n": [80, 65, 110], "study": ["A", "B", "C"]})
+try:
+    gd.effect_size(bad, measure="ZCOR", ri="r", ni="n", labels="study")
+except ValueError as err:
+    print(err)
+```
+
+A missing input (`nan` or a null) gives a `nan` effect size and variance. When the inputs are
+complete but the effect or its variance is undefined or infinite, for example the log of a
+negative ratio of means for `"ROM"` or a correlation of exactly 1 for `"ZCOR"`, both are set to
+`nan` with a warning. Zero sampling variances, and 2×2 tables with an empty group (whose effect
+then comes only from the continuity correction), also warn.
+
+`meta()` leaves out the studies with a `nan` `yi` or `vi` and says which ones, as metafor does
+(`na.action = "na.omit"`):
+
+```{python}
+gaps = pd.DataFrame({
+    "r":     [0.35, 0.52, None, 0.61, 0.44],
+    "n":     [  80,   65,  110,   55,   90],
+    "study": ["A", "B", "C", "D", "E"],
+})
+es_gaps = gd.effect_size(gaps, measure="ZCOR", ri="r", ni="n", labels="study")
+
+import warnings
+
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    res_gaps = gd.meta(es_gaps)
+print(caught[0].message)
+res_gaps.k
+```
+
+So do `egger_test()`, `begg_test()`, `meta3()` and `rve()`, `doi()` and `failsafe()` when given
+`es`, and `meta_mh()` (for missing counts). Infinite values and zero or negative variances can't be
+left out this way: the models raise an error for them.
+
+The `MetaResult` keeps the studies it was fitted to as `res_gaps.es`, so the functions that take it,
+such as `loo()`, `subgroup()`, `metareg()` and the plots, work on the same studies without a second
+warning:
+
+```{python}
+res_gaps.es.labels
+```
+
+Their per-study arguments (`groups`, `moderators`, `order`, `ni`) can have one entry per remaining
+study or one per study given to `meta()`; in the second case the entries of the omitted studies are
+dropped.
+
+## Accessing results
+
+`EffectSizeResult` exposes the estimates and variances as NumPy arrays:
+
+```{python}
+import numpy as np
+
+es_smd.yi     # effect-size estimates
+es_smd.vi     # sampling variances
+es_smd.sei    # standard errors (sqrt of vi)
+es_smd.k      # number of studies
+```
+
+The arrays can be passed directly to NumPy operations or used as inputs to custom pooling logic.
+`to_dataframe()` gives a data frame with a row per study, `summary()` a table of the effects with
+their confidence intervals, and `to_json()` the values as JSON (see
+[Working with results](43-results.qmd)):
+
+```{python}
+es_smd.to_dataframe()
+```
+
+## Backend-agnostic input
+
+`effect_size()` uses narwhals internally, so any Narwhals-compatible frame works without conversion:
+
+```{python}
+import polars as pl
+
+pl_data = pl.DataFrame({
+    "r": [0.40, 0.55, 0.32],
+    "n": [100, 80, 120],
+})
+
+gd.effect_size(pl_data, measure="COR", ri="r", ni="n")
+```
+
+A lazy frame, such as a polars `LazyFrame` or a DuckDB relation, is collected first:
+
+```{python}
+gd.effect_size(pl_data.lazy(), measure="COR", ri="r", ni="n")
+```
+
+The other functions that read a data frame (`meta_mh()`, `mvmeta()`, the moderators of
+`metareg()` and the `X` of `rve()`) take the same frames, and per-study arguments such as
+subgroups and clusters may be series of any of these libraries. pandas itself is optional: the
+plots and `summary_table()` don't need it. The data frames that the results give back
+(`to_dataframe()`) come in the library of the input, so a polars frame in gives polars frames out.
