@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from importlib.metadata import PackageNotFoundError, version
 
+from glassdelta._data import dat_bcg
 from glassdelta._effect_sizes import EffectSizeResult, effect_size
 from glassdelta._inference import (
     EquivResult,
@@ -108,6 +109,7 @@ __all__ = [
     "cumulative",
     "cumulative_forest_plot",
     "cumulative_plot",
+    "dat_bcg",
     "doi",
     "doi_plot",
     "effect_size",
