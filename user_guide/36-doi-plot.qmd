@@ -1,0 +1,92 @@
+---
+title: Doi plot
+guide-section: "Publication bias"
+---
+
+```{python}
+#| echo: false
+#| output: false
+import great_docs as gd
+
+gd.enable_tbl_preview(n_head=8, n_tail=3)
+```
+
+The Doi plot (Furuya-Kanamori, Barendregt & Doi, 2018) is a diagnostic for small-study effects such as publication bias. It is an alternative to the funnel plot. The studies are sorted by effect size, and each gets a cumulative percentile in which more precise studies take up a larger share. The plot places each study at its effect size (x) and the |z-score| of its percentile (y), with 0 at the top. The study nearest the median is at the tip. Without small-study effects, the two limbs of this "mountain" are mirror images.
+
+The LFK index measures how far the limbs differ. `gd.doi()` follows `lfkindex()` in the R package metasens and matches it numerically.
+
+```{python}
+import glassdelta as gd
+
+bcg = gd.dat_bcg()
+
+es = gd.effect_size(
+    bcg, measure="OR",
+    ai="tpos", bi="tneg", ci="cpos", di="cneg",
+    labels="author",
+)
+m = gd.meta(es, method="REML")
+```
+
+## Computing the LFK index
+
+The LFK index depends only on the effect sizes and their variances, so `gd.doi()` takes either `es` or a pooled model, which keeps its studies. Given the model, the plot also marks its estimate:
+
+```{python}
+d = gd.doi(m)
+d
+```
+
+The returned `DoiResult` holds the studies in sorted order, with their `percentile`, `zscore` and `abs_zscore`. It also holds `anchor` (the effect size at the tip), the index `d.lfk` and its label `d.lfk_interpretation`.
+
+### How it is computed
+
+Each study gets nᵢ = 100·max(v)/vᵢ, which is proportional to its weight. Its mid-rank is mᵢ = n₁ + … + nᵢ₋₁ + nᵢ/2, its percentile is (mᵢ − 0.5)/Σn, and zᵢ = Φ⁻¹(percentile). With yⱼ the effect size of the study with the smallest |zᵢ|, and dᵢ = yᵢ − yⱼ,
+
+```
+LFK = 5/(2k) · Σ [zᵢ + (max z − min z)/(max d − min d) · dᵢ]
+```
+
+The index doesn't change if the effect sizes are shifted or rescaled, or if all the variances are multiplied by a constant. Studies with equal effect sizes keep their input order, as in metasens, so with ties the index can change when the studies are reordered. Negating the effect sizes doesn't exactly negate the index either, because the percentiles (mᵢ − 0.5)/Σn are not symmetric.
+
+## Drawing the plot
+
+Call `d.plot()`:
+
+```{python}
+d.plot()
+```
+
+The points are joined in order of effect size, as in metasens's `doiplot()`. Point area is proportional to precision.
+
+## Interpreting the LFK index
+
+| \|LFK\| | Interpretation |
+|-------------|----------------|
+| ≤ 1 | No asymmetry |
+| > 1 and ≤ 2 | Minor asymmetry |
+| > 2 | Major asymmetry |
+
+These are the paper's cut-offs, with metasens's handling of the boundaries. The sign gives the direction. The index is negative when the effect sizes trail out further below the tip than above it, and positive in the reverse case.
+
+For the BCG log odds ratios, the index is −4.95. The limb with the strongest protective effects is longer than the other, so this counts as major asymmetry. The trials also differ a lot for a known reason (latitude), and asymmetry from any cause shows up the same way. The LFK index is descriptive and has no p-value, so read it together with the plot, a test such as `gd.egger_test()`, and what you know about the studies.
+
+## Reading the plot
+
+- **x-axis**: the effect size. By default it is back-transformed to the OR scale for log-scale measures.
+- **y-axis**: the |z-score|, with 0 at the top. The study nearest the median sits at the tip, and the extreme ranks sit at the bottom of either limb.
+- **Orange dashed line**: the pooled estimate, drawn only when `doi()` was given a model.
+- **Point size**: proportional to precision. More precise studies take up wider bands of percentiles, so they set the spacing on the y-axis.
+
+## Standalone function
+
+`d.plot()` delegates to `gd.doi_plot(d)`, which accepts the same keyword
+arguments:
+
+```{python}
+gd.doi_plot(d, width=550, height=420)
+```
+
+## Reference
+
+Furuya-Kanamori, L., Barendregt, J. J., & Doi, S. A. R. (2018). A new improved graphical and quantitative method for detecting bias in meta-analysis. *International Journal of Evidence-Based Healthcare*, 16(4), 195–203.
