@@ -66,9 +66,11 @@ Rscript tests/rparity/make_fixtures.R
 
 from the repository root and commit the changed CSVs with the tests that use them.
 
-The user guide's [Validation against metafor](user_guide/45-validation.qmd) page tabulates the
-cases, and `tests/test_validation_page.py` checks that its table, and the totals there and in the
-README, match the tests. When you add or remove cases, update the table and the totals.
+The user guide's
+[Validation against metafor](https://rich-iannone.github.io/glassdelta/user-guide/validation.html)
+page (`user_guide/45-validation.qmd`) tabulates the cases, and `tests/test_validation_page.py`
+checks that its table, and the totals there and in the README, match the tests. When you add or
+remove cases, update the table and the totals.
 
 ## Plot snapshots
 
