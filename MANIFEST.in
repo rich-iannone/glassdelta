@@ -1,0 +1,4 @@
+# setuptools_scm puts every tracked file in the sdist; leave out the docs' execution cache and the
+# editor settings.
+prune _freeze
+prune .vscode
