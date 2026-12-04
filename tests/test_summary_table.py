@@ -5,9 +5,11 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.special import expit
 
 import glassdelta as gd
 from glassdelta._render import summary_table
+from glassdelta._result import _back_transform
 
 
 @pytest.fixture()
@@ -98,6 +100,22 @@ class TestBackTransform:
         rows = _rows(summary_table(m, back_transform=True))
         assert rows["Estimate (Proportion)"] == f"{np.sin(m.estimate) ** 2:.4f}"
         assert rows["95% CI (back-transformed)"] == f"[0.0000, {np.sin(m.ci_high) ** 2:.4f}]"
+
+    def test_logit_to_proportion(self) -> None:
+        # The inverse logit (metafor's transf.ilogit), not exp, which would give the odds.
+        df = pd.DataFrame({"x": [10, 20, 30], "n": [100, 100, 100]})
+        m = gd.meta(gd.effect_size(df, measure="PLO", xi="x", ni="n"))
+        rows = _rows(summary_table(m, back_transform=True))
+        assert rows["Estimate (Proportion)"] == f"{expit(m.estimate):.4f}"
+        low, high = expit(m.ci_low), expit(m.ci_high)
+        assert rows["95% CI (back-transformed)"] == f"[{low:.4f}, {high:.4f}]"
+        assert 0.0 < low < high < 1.0
+
+    def test_logit_back_transform_by_default(self) -> None:
+        es = gd.EffectSizeResult(yi=np.array([-1.0, 0.0, 1.0]), vi=np.full(3, 0.1), measure="PLO")
+        assert _back_transform(0.0, "PLO") == pytest.approx(0.5)
+        np.testing.assert_allclose(_back_transform(es.yi, "PLO"), expit(es.yi))
+        assert "Estimate (Proportion)" in _rows(summary_table(gd.meta(es)))
 
     def test_freeman_tukey_clipped_above(self) -> None:
         es = gd.EffectSizeResult(
