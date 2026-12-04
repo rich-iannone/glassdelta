@@ -58,20 +58,27 @@ def _es(measure: str, labels: list[str] | None = None, cc: float | None = 0.5, *
         (
             "SMD",
             {
-                "m1": [1, 2],
-                "sd1": [1, -1],
-                "n1": [10, 9],
-                "m2": [0, 1],
-                "sd2": [1, 1],
-                "n2": [9, 8],
+                "m1i": [1, 2],
+                "sd1i": [1, -1],
+                "n1i": [10, 9],
+                "m2i": [0, 1],
+                "sd2i": [1, 1],
+                "n2i": [9, 8],
             },
             "standard deviations are negative",
         ),
-        ("MN", {"mi": [1.0, 2.0], "sei": [0.2, -0.1]}, "standard errors are negative"),
+        ("MN", {"mi": [1.0, 2.0], "sdi": [0.2, -0.1], "ni": [10, 10]}, "deviations are negative"),
         ("IRR", {"x1i": [3, 2], "t1i": [10, 0], "x2i": [4, 5], "t2i": [9, 8]}, "person-times"),
         (
             "MD",
-            {"m1": [1, 2], "sd1": [1, 1], "n1": [10, 0], "m2": [0, 1], "sd2": [1, 1], "n2": [9, 8]},
+            {
+                "m1i": [1, 2],
+                "sd1i": [1, 1],
+                "n1i": [10, 0],
+                "m2i": [0, 1],
+                "sd2i": [1, 1],
+                "n2i": [9, 8],
+            },
             "group sizes are <= 0",
         ),
         ("PLO", {"xi": [3, 0], "ni": [10, 0]}, "group sizes are <= 0"),
@@ -150,7 +157,7 @@ def test_undefined_values_become_nan() -> None:
     ("measure", "cols", "cc"),
     [
         ("PRAW", {"xi": [3, 0], "ni": [10, 12]}, None),  # p = 0 without a correction
-        ("MN", {"mi": [1.0, 2.0], "sei": [0.2, 0.0]}, 0.5),
+        ("MN", {"mi": [1.0, 2.0], "sdi": [0.2, 0.0], "ni": [10, 10]}, 0.5),
     ],
 )
 def test_zero_variance_warns(measure: str, cols: dict[str, list[float]], cc: float | None) -> None:
