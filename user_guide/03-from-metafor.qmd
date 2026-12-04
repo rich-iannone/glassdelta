@@ -1,0 +1,163 @@
+---
+title: "Coming from metafor"
+guide-section: "Getting started"
+---
+
+GlassDelta follows R's metafor: the same estimators, the same defaults and, to within 10⁻⁹ for
+most analyses, the same numbers (see [Validation against metafor](45-validation.qmd)). This page
+maps metafor's functions, arguments and results to GlassDelta's, and lists where the two differ.
+
+## A first analysis, side by side
+
+In metafor, the BCG vaccine trials are pooled like this:
+
+```r
+library(metafor)
+dat <- escalc(measure = "RR", ai = tpos, bi = tneg, ci = cpos, di = cneg, data = dat.bcg,
+              slab = author)
+res <- rma(yi, vi, data = dat)
+res
+forest(res)
+```
+
+In GlassDelta, `effect_size()` takes the data frame and the names of its columns, as strings,
+and `meta()` takes the effect sizes it returns:
+
+```{python}
+import glassdelta as gd
+
+bcg = gd.dat_bcg()  # metafor's dat.bcg
+es = gd.effect_size(
+    bcg, measure="RR",
+    ai="tpos", bi="tneg", ci="cpos", di="cneg",
+    labels="author",
+)
+m = gd.meta(es)  # REML, as rma()'s default
+m
+```
+
+```{python}
+m.forest()
+```
+
+The result keeps the studies it was fitted to, so the next steps need only the result:
+`m.funnel()`, `m.trimfill()`, `m.metareg(...)` and so on, or the functions `gd.funnel_plot(m)`,
+`gd.trimfill(m)` and `gd.metareg(m, ...)`.
+
+## Functions
+
+| metafor (or another R package) | GlassDelta |
+|---|---|
+| `escalc()` | `effect_size()` |
+| `rma()` | `meta()` |
+| `rma(mods = ~ ...)` | `metareg()` |
+| `rma.mh()` | `meta_mh()` |
+| `rma.mv(random = ~ 1 \| cluster/obs)` | `meta3()` |
+| `rma.mv(random = ~ outcome \| study, struct = "UN")` | `mvmeta()` |
+| `predict()` (without new moderator values) | `pred_low` and `pred_high` of the result |
+| `confint()` (for τ² and I²) | `tau2_ci_low`, `tau2_ci_high`, `i2_ci_low` and `i2_ci_high` |
+| `regtest()` | `egger_test()` |
+| `ranktest()` | `begg_test()` |
+| `trimfill()` | `trimfill()` |
+| `fsn()` | `failsafe()` |
+| `selmodel(type = "stepfun")` | `selection_model()` |
+| `leave1out()` | `loo()` |
+| `cumul()` | `cumulative()` |
+| `influence()` | `influence()` |
+| `baujat()` | `baujat()` |
+| `gosh()` | `gosh()` |
+| `forest()` | `forest_plot()`, or the result's `forest()` |
+| `funnel()` | `funnel_plot()`, or `funnel()` |
+| `radial()` | `radial_plot()`, or `radial()` |
+| `labbe()` | `labbe_plot()`, or `labbe()` |
+| `plot(res)` (the residual panel), `qqnorm(res)` | `residual_plot()`, `qq_plot()` |
+| `dat.bcg` | `dat_bcg()` |
+| meta: `metagen(..., subgroup = )` | `subgroup()` |
+| metasens: `lfkindex()` | `doi()` |
+| puniform: `puniform()` | `puniform()` |
+| robumeta: `robu()` | `rve()` |
+| metapower: `mpower()` | `meta_power()` |
+
+GlassDelta adds `equiv_test()` (two one-sided tests of equivalence) and `profile_ci()` (a
+profile-likelihood CI for μ), which metafor doesn't have.
+
+## Arguments
+
+| metafor | GlassDelta |
+|---|---|
+| `method = "REML"` (and `"EE"`, `"FE"`, `"DL"`, `"ML"`, `"PM"`, `"EB"`, `"SJ"`) | `method="REML"` (and `"FE"` or `"CE"`, `"DL"`, `"ML"`, `"PM"`, `"EB"`, `"SJ"`) |
+| `test = "knha"` | `hartung_knapp=True` |
+| `level = 95` | `conf_level=0.95` |
+| `slab = author` | `labels="author"` |
+| `add = 1/2, to = "only0"` | `cc=0.5` (the default); `cc=None` for no correction |
+| `predict(pi.type = )` | `meta(pi_type=)` |
+| `escalc(ai = tpos, ...)` | `effect_size(ai="tpos", ...)` |
+| `escalc("SMD", m1i = , sd1i = , n1i = , ...)` | `effect_size(measure="SMD", m1i=, sd1i=, n1i=, ...)` |
+| `escalc(yi = , vi = )` | `effect_size(yi=, vi=)` (or `sei=`) |
+| `mods = ~ ablat + alloc` | `{"ablat": bcg["ablat"], "alloc": bcg["alloc"]}`, or a data frame |
+| `cumul(res, order = year)` | `cumulative(m, order=np.argsort(year, kind="stable"))` |
+| `gosh(res, subsets = 1e6)` | `gosh(m, max_subsets=1_000_000)` |
+
+The column arguments are metafor's, and so are the measure codes, except two: a raw proportion
+is `"PRAW"` (metafor: `"PR"`), and `"IR"` is the log incidence rate (metafor: `"IRLN"`; its
+`"IR"` is the raw rate). The [Effect sizes](04-effect-sizes.qmd) page lists the columns for each
+measure.
+
+Moderators are a dict of arrays or a data frame rather than a formula. String and categorical
+moderators are dummy-coded as R's `factor()` codes them, with the first level as the reference.
+Interactions and transformations are columns you compute, such as `{"x": x, "x2": x**2}` for
+`~ x + I(x^2)`.
+
+## Results
+
+| metafor | GlassDelta (`MetaResult`) |
+|---|---|
+| `res$b`, `res$beta` | `m.estimate` |
+| `res$se`, `res$zval`, `res$pval` | `m.se`, `m.zval`, `m.pval` |
+| `res$ci.lb`, `res$ci.ub` | `m.ci_low`, `m.ci_high` |
+| `res$tau2`, `res$I2`, `res$H2` | `m.tau2`, `m.i2` (in percent), `m.h2` |
+| `res$QE`, `res$QEp` | `m.q`, `m.q_pval` |
+| `res$k` | `m.k` |
+| `weights(res)` | `m.weights` (in percent) |
+
+For a meta-regression (`MetaRegResult`), the coefficients are dicts keyed by predictor name:
+`coef`, `se`, `stat`, `pval`, `ci_low` and `ci_high`. `res$QM` and `res$QE` are `q_model` and
+`q_residual`. `res$R2` is `r2`, a proportion rather than metafor's percent.
+
+Every result prints a summary, has an HTML view in notebooks, and converts with
+`to_dataframe()`, `to_dict()` and `to_json()`; see [Working with results](43-results.qmd).
+
+```{python}
+print(f"{m.estimate:.4f} [{m.ci_low:.4f}, {m.ci_high:.4f}], τ² = {m.tau2:.4f}")
+print(f"PI: [{m.pred_low:.4f}, {m.pred_high:.4f}]")
+print(f"τ² CI: [{m.tau2_ci_low:.4f}, {m.tau2_ci_high:.4f}]")
+```
+
+These are the values that `res`, `predict(res)` and `confint(res)` print in R.
+
+## Where GlassDelta differs
+
+- **Convergence.** REML and ML iterate until a step changes τ² by less than 10⁻¹⁰ of
+  τ² + mean(vᵢ), where metafor stops at an absolute change of 10⁻⁵ by default. So τ², and the
+  results that depend on it, can differ from metafor's by up to about 10⁻⁵; with
+  `control = list(threshold = 1e-12)` in R they agree.
+- **Fixed effects.** A fixed-effects fit has no prediction interval or CI for τ² (`None`), where
+  metafor's `predict()` gives the CI as the prediction interval.
+- **One call, several statistics.** `failsafe()` computes Rosenthal's, Orwin's and Rosenberg's
+  fail-safe N at once, where `fsn()` takes a `type`.
+- **Tests of the studies.** `egger_test()` and `begg_test()` take the effect sizes, and
+  `m.egger_test()` and `m.begg_test()` run them on the studies of a fit.
+- **A default that R leaves open.** `puniform()` takes `side` from the sign of the pooled
+  estimate; the R package has no default.
+- **GOSH.** `gosh()` evaluates at most 10,000 subsets by default (metafor: 10⁶), drawn as
+  metafor draws them, with `seed=23`.
+- **Selection models.** `selection_model()` fits the step-function model only (metafor's
+  `type = "stepfun"`).
+- **Multilevel and multivariate models.** `meta3()` and `mvmeta()` fit the two most common
+  `rma.mv()` models; there is no general `random =` formula.
+- **Q-Q plot envelope.** `qq_plot()` simulates the envelope as metafor does but doesn't smooth
+  its edges.
+- **Plots** are Altair charts rather than base R graphics, so their options are their own; each
+  plot's reference page lists them.
+- **Missing values** are omitted with a warning, as metafor's default `na.action = "na.omit"`
+  does. There is no option to stop instead.
