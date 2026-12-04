@@ -26,7 +26,9 @@ from scipy.stats import rankdata
 import glassdelta as gd
 from glassdelta._effect_sizes import EffectSizeResult
 from glassdelta._heterogeneity import _tau2_mixed, _wls_fit
+from glassdelta._metareg import _rstandard
 from glassdelta._multilevel import _meta3_loglik
+from glassdelta._render._metareg import _normal_quantiles
 
 pytestmark = pytest.mark.rparity
 
@@ -285,10 +287,10 @@ ES = _load_es()
 _MEANS = {"m1i": "m1i", "m2i": "m2i", "sd1i": "sd1i", "sd2i": "sd2i", "n1i": "n1i", "n2i": "n2i"}
 _TWO_BY_TWO = {"ai": "ai", "bi": "bi", "ci": "ci", "di": "di"}
 
-# glassdelta column argument → fixture column (metafor's argument name), per measure.
+# glassdelta column argument → fixture column, per measure. Both are metafor's argument names.
 _ES_ARGS: dict[str, dict[str, str]] = {
-    "SMD": {"m1": "m1i", "sd1": "sd1i", "n1": "n1i", "m2": "m2i", "sd2": "sd2i", "n2": "n2i"},
-    "MD": {"m1": "m1i", "sd1": "sd1i", "n1": "n1i", "m2": "m2i", "sd2": "sd2i", "n2": "n2i"},
+    "SMD": _MEANS,
+    "MD": _MEANS,
     "OR": _TWO_BY_TWO,
     "RR": _TWO_BY_TWO,
     "RD": _TWO_BY_TWO,
@@ -299,13 +301,13 @@ _ES_ARGS: dict[str, dict[str, str]] = {
     "PRAW": {"xi": "xi", "ni": "ni"},
     "PFT": {"xi": "xi", "ni": "ni"},
     "IRR": {"x1i": "x1i", "t1i": "t1i", "x2i": "x2i", "t2i": "t2i"},
-    "IR": {"x1i": "xi", "t1i": "ti"},
+    "IR": {"xi": "xi", "ti": "ti"},
     "SMCR": {"m1i": "m1i", "m2i": "m2i", "sd1i": "sd1i", "ni": "ni", "ri": "ri"},
     "SMCC": {"m1i": "m1i", "m2i": "m2i", "sd1i": "sd1i", "sd2i": "sd2i", "ni": "ni", "ri": "ri"},
     "ROM": _MEANS,
     "CVR": _MEANS,
     "VR": {"sd1i": "sd1i", "sd2i": "sd2i", "n1i": "n1i", "n2i": "n2i"},
-    "MN": {"mi": "mi", "sei": "sei"},
+    "MN": {"mi": "mi", "sdi": "sdi", "ni": "ni"},
 }
 
 
@@ -313,8 +315,6 @@ _ES_ARGS: dict[str, dict[str, str]] = {
 def test_effect_size(case: str) -> None:
     measure = case.split("|")[0]
     df = ES[case].copy()
-    if measure == "MN":  # glassdelta takes the standard error; metafor takes the SD and n
-        df["sei"] = df["sdi"] / np.sqrt(df["ni"])
     if case.endswith("|small"):  # n <= 3 and r = 1, where metafor gives NA
         with pytest.warns(UserWarning) as record:
             es = gd.effect_size(df, measure=measure, **_ES_ARGS[measure])
@@ -323,11 +323,8 @@ def test_effect_size(case: str) -> None:
         es = gd.effect_size(df, measure=measure, **_ES_ARGS[measure])
     np.testing.assert_allclose(es.yi, df["yi"], rtol=TOL_EXACT, atol=TOL_EXACT)
     np.testing.assert_allclose(es.vi, df["vi"], rtol=TOL_EXACT, atol=TOL_EXACT)
-    if measure == "MN":  # computed from standard errors, so no sample sizes
-        assert es.ni is None
-    else:
-        assert es.ni is not None
-        np.testing.assert_array_equal(es.ni, df["ni_attr"])
+    assert es.ni is not None
+    np.testing.assert_array_equal(es.ni, df["ni_attr"])
 
 
 # ── Selection models ──────────────────────────────────────────────────────────
@@ -744,6 +741,14 @@ def test_metareg(case: str) -> None:
             ("ci_ub", mr.ci_high[name]),
         ]:
             _check(case, f"{key}{j}", value, TOL_ITER, METAREG)
+    # The residual and Q-Q plots: fitted values, standardized residuals and normal quantiles.
+    fitted, z = _rstandard(mr)
+    qq = np.empty(mr.k)
+    qq[np.argsort(z, kind="stable")] = _normal_quantiles(mr.k)
+    for i in range(mr.k):
+        _check(case, f"fitted{i + 1}", fitted[i], TOL_ITER, METAREG)
+        _check(case, f"rstd{i + 1}", z[i], TOL_ITER, METAREG)
+        _check(case, f"qq{i + 1}", qq[i], TOL_EXACT, METAREG)
 
 
 _BCG_ABLAT = np.array([44, 55, 42, 52, 13, 44, 19, 13, 27, 42, 18, 33, 33], dtype=float)
