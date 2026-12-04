@@ -24,14 +24,18 @@ nav_icons:
   sidebar:
     # User-guide sections
     "Getting started": footprints
-    "Core concepts": book-marked
-    "Visualization": chart-line
+    "Pooling": combine
+    "Inference": scale
+    "Moderators": sliders-horizontal
+    "Sensitivity and influence": microscope
     "Advanced models": boxes
+    "Results": file-spreadsheet
     "Reference": library
     # User-guide pages (some are also section titles)
     "Get started": compass
     "Installation": download
     "Quick start": rocket
+    "Coming from metafor": arrow-right-left
     "Effect sizes": sigma
     "Risk difference, raw proportion, and incidence rate": percent
     "Pooling models": layers
@@ -66,17 +70,17 @@ nav_icons:
     "Equivalence testing": check-circle-2
     "Profile likelihood CI": scan-line
     "Bubble plot": circle
+    "Residual and Q-Q plots": chart-spline
     "Ratio of means": divide
     "Rare events and proportion transformations": droplet
     "Mantel-Haenszel pooling": layers
     "Robust variance estimation": shield-check
     "Summary table": table
     "Working with results": file-output
+    "Validation against metafor": badge-check
     "Glossary": book-open
     # Reference sections that no guide page shares
     "API Index": list
-    "Pooling": combine
-    "Inference": scale
     "Datasets": database
 
 authors:
