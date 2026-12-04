@@ -1,0 +1,64 @@
+---
+title: Cumulative forest plot
+guide-section: "Sensitivity and influence"
+---
+
+```{python}
+#| echo: false
+#| output: false
+import great_docs as gd
+
+gd.enable_tbl_preview(n_head=8, n_tail=3)
+```
+
+A cumulative forest plot shows how the pooled estimate evolves as studies are added one at a time.
+Each row corresponds to one step in the accumulation: it displays the pooled estimate and confidence
+interval for all studies added so far. The last row matches the full-data estimate.
+
+This plot uses the same four-panel layout as `forest_plot` (label | forest panel | statistics |
+k column), making it easy to read at a glance how evidence accumulates and where the estimate
+stabilizes.
+
+## Basic usage
+
+```{python}
+import glassdelta as gd
+
+bcg = gd.dat_bcg()
+es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg",
+                    labels="author")
+m = gd.meta(es, method="REML")
+m_cum = gd.cumulative(m)
+m_cum.forest()
+```
+
+Each row shows the cumulative pooled odds ratio and 95% CI after adding the named study. The orange
+dashed vertical line marks the final full-data estimate for visual reference. The first row is the
+first study on its own (k = 1, τ² = 0), as in metafor's `cumul()`.
+
+## Log scale
+
+Pass `back_transform=False` to display the log odds ratio instead of the exponentiated odds ratio:
+
+```{python}
+m_cum.forest(back_transform=False)
+```
+
+## Comparing `plot()` and `forest()`
+
+`CumulativeResult` provides two visualizations:
+
+- `m_cum.plot()` — a 3-panel trend chart (CI trend + τ² bars + I² bars). Best for seeing how
+  heterogeneity changes as evidence accumulates.
+- `m_cum.forest()` — a 4-panel forest-style chart with individual CI bars per step. Best for
+  reading the exact estimate and interval at each stage.
+
+As for `LooResult` and `SubgroupResult`, `.forest()` is the forest-plot layout and `.plot()` the
+compact summary chart, the split metafor makes between `forest()` and `plot()` on a `cumul()`
+result. The methods are thin wrappers around `gd.cumulative_forest_plot(m_cum)` and
+`gd.cumulative_plot(m_cum)`, which take the same keyword arguments.
+
+```{python}
+# 3-panel trend view
+m_cum.plot()
+```
