@@ -1,0 +1,149 @@
+---
+title: Trim-and-fill
+guide-section: "Publication bias"
+---
+
+```{python}
+#| echo: false
+#| output: false
+import great_docs as gd
+
+gd.enable_tbl_preview(n_head=8, n_tail=3)
+```
+
+Trim-and-fill is a publication-bias correction that estimates how many studies
+may be missing from one side of the funnel, then imputes mirror-image "filled"
+studies on that side and re-pools to obtain a bias-adjusted estimate. It
+complements the funnel plot and Egger's test by producing an adjusted pooled
+effect rather than just a test statistic.
+
+```{python}
+import glassdelta as gd
+
+bcg = gd.dat_bcg()
+
+es = gd.effect_size(
+    bcg, measure="OR",
+    ai="tpos", bi="tneg", ci="cpos", di="cneg",
+    labels="author",
+)
+m = gd.meta(es, method="REML")
+```
+
+## Running trim-and-fill
+
+Pass `trimfill()` the effect sizes and the pooled result. The `side` argument
+tells the algorithm where to look for missing studies. When it is not given,
+`trimfill()` chooses it from the data, as metafor does (see
+[Choosing the side](#choosing-the-side)). For the BCG data, the protective effects
+cluster on the left side of the null, and the small studies show the strongest
+protection, so it looks for missing studies on the right, near the null.
+
+```{python}
+tf = gd.trimfill(m)
+tf
+```
+
+`k0` is the estimated number of missing studies. The adjusted estimate comes
+from pooling the original studies plus the k0 imputed ones.
+
+## The trim-and-fill plot
+
+`tf.plot()` renders a funnel plot overlaying observed studies (filled circles)
+and imputed studies (red triangles). The solid vertical line is the original
+estimate; the dashed orange line is the adjusted estimate.
+
+```{python}
+tf.plot()
+```
+
+For the BCG odds ratios, the estimators find no missing studies (`k0 = 0`), so the original
+and adjusted estimates coincide and no imputed studies are drawn. The asymmetry in this funnel is
+better explained by heterogeneity (trial latitude) than by suppressed studies. When `k0 > 0`, the
+imputed studies appear on the `side` being examined and pull the adjusted estimate toward it.
+
+## Choosing the side
+
+The `side` argument specifies where studies are assumed to be *missing*.
+`side="left"` assumes that small studies with low effects are unpublished,
+`side="right"` that small studies with high effects are.
+
+By default (`side=None`), `trimfill()` uses metafor's rule: it fits the
+Egger-type meta-regression of the effects on their standard errors √vᵢ, with the
+τ² method of the pooled result. A positive slope means the small studies report
+larger effects, so studies are presumably missing on the left; a negative slope
+gives `"right"`. The chosen side is stored as `tf.side`:
+
+```{python}
+print(f"side = {tf.side!r}")
+```
+
+This slope is the `bias` coefficient of Egger's test, `egger_test()`, fitted with
+the same τ² method:
+
+```{python}
+eg = gd.egger_test(es, method=m.method)
+print(f"Egger's bias = {eg.bias:.3f}  (p = {eg.pval:.3f})")
+```
+
+The rule only looks at the sign of the slope, not at its significance. When
+there is a substantive reason to expect suppression on one side (for example,
+missing null results for a beneficial intervention), pass `side` explicitly.
+With equal sampling variances the slope is undefined, and `side` must be given.
+
+## Choosing the estimator
+
+`estimator="L0"` (the default) and `"R0"` are the two rank-based estimators of Duval & Tweedie
+(2000); `"Q0"` is a third variant. `tf.se_k0` gives the standard error of the k0 estimate.
+L0 is the usual choice and metafor's default. If an estimate of k0 would leave too few studies to
+fit the model, it is truncated and a `RuntimeWarning` is issued; treat such results as unreliable.
+
+Studies with equal effect sizes keep their input order when they are ranked, as in metafor. If such
+studies have different sampling variances, which of them is trimmed first depends on that order, and
+so can the result.
+
+## Accessing results numerically
+
+```{python}
+import numpy as np
+
+print(f"k0 = {tf.k0} imputed studies")
+print(f"Original OR  = {np.exp(tf.original.estimate):.3f} "
+      f"[{np.exp(tf.original.ci_low):.3f}, {np.exp(tf.original.ci_high):.3f}]")
+print(f"Adjusted OR  = {np.exp(tf.adjusted.estimate):.3f} "
+      f"[{np.exp(tf.adjusted.ci_low):.3f}, {np.exp(tf.adjusted.ci_high):.3f}]")
+```
+
+## Settings inheritance
+
+`trimfill()` uses the method, confidence level, Hartung-Knapp setting and
+prediction-interval type (`pi_type`) from the `MetaResult`. The adjusted pool is re-fitted with the same settings.
+
+```{python}
+m_dl = gd.meta(es, method="DL")
+tf_dl = m_dl.trimfill()
+print(f"DL: k0={tf_dl.k0}, adjusted OR={np.exp(tf_dl.adjusted.estimate):.3f}")
+```
+
+## Method on MetaResult
+
+`trimfill()` is also available as a method on `MetaResult`:
+
+```{python}
+tf2 = m.trimfill()
+print(f"k0 = {tf2.k0}")
+```
+
+## Caveats
+
+Trim-and-fill assumes that funnel asymmetry is caused entirely by publication
+bias. In practice, heterogeneity, true moderator effects, and chance all
+produce asymmetric funnels. The method can over-correct when heterogeneity is
+large. The adjusted estimate should be treated as a sensitivity analysis rather
+than a definitive bias-corrected value.
+
+- Low power when k < 10
+- Sensitive to the choice of `side`
+- k0 can be unstable in highly heterogeneous data; a large k0 relative to k
+  is a red flag that something other than publication bias is driving the
+  asymmetry
