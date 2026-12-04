@@ -1,0 +1,132 @@
+---
+title: Risk difference, raw proportion, and incidence rate
+guide-section: "Effect sizes"
+---
+
+```{python}
+#| echo: false
+#| output: false
+import great_docs as gd
+
+gd.enable_tbl_preview(n_head=8, n_tail=3)
+```
+
+GlassDelta supports three additional effect-size measures for count and
+rate data: the risk difference (`RD`), the raw proportion (`PRAW`), and the
+single-group log incidence rate (`IR`).
+
+## Risk difference (`RD`)
+
+The risk difference is the absolute difference in event proportions between
+two groups. Unlike the log odds ratio (`OR`) or log risk ratio (`RR`), it is
+on a natural 0–1 scale and requires no back-transformation.
+
+$$
+\hat\theta_i = \frac{a_i}{n_{1i}} - \frac{c_i}{n_{2i}}, \qquad
+\hat v_i = \frac{a_i b_i}{n_{1i}^3} + \frac{c_i d_i}{n_{2i}^3}
+$$
+
+where $n_{1i} = a_i + b_i$ and $n_{2i} = c_i + d_i$.
+
+```{python}
+import pandas as pd
+import glassdelta as gd
+
+df = pd.DataFrame({
+    "ai": [20, 40, 15, 30],   # events group 1
+    "bi": [80, 60, 85, 70],   # non-events group 1
+    "ci": [10, 20, 10, 10],   # events group 2
+    "di": [90, 80, 90, 90],   # non-events group 2
+})
+
+es_rd = gd.effect_size(df, measure="RD", ai="ai", bi="bi", ci="ci", di="di")
+es_rd
+```
+
+Pool and plot:
+
+```{python}
+m_rd = gd.meta(es_rd, method="REML")
+m_rd.forest(back_transform=False)
+```
+
+## Raw proportion (`PRAW`)
+
+The raw proportion pools the observed proportions directly without any
+transformation. It is simple to interpret but can produce fitted values
+outside [0, 1] when the pooled estimate is near the boundary. For single-group
+studies or prevalence meta-analyses, consider `PLO` (logit-transformed) as a
+more robust alternative.
+
+$$
+\hat\theta_i = \frac{x_i}{n_i}, \qquad
+\hat v_i = \frac{x_i (n_i - x_i)}{n_i^3}
+$$
+
+The variance is zero when $x_i$ is 0 or $n_i$, so for those studies 0.5 is added to both the
+events and the non-events, as in metafor. Pass `cc=None` to keep the uncorrected proportion.
+
+```{python}
+prev = pd.DataFrame({
+    "x": [120, 200, 85, 310, 50],
+    "n": [500, 800, 400, 1000, 250],
+    "study": ["A", "B", "C", "D", "E"],
+})
+
+es_praw = gd.effect_size(prev, measure="PRAW", xi="x", ni="n", labels="study")
+m_praw = gd.meta(es_praw, method="REML")
+m_praw.forest()
+```
+
+### PRAW vs PLO
+
+| Measure | Scale | Pooled estimate | Recommended when |
+|---|---|---|---|
+| `PRAW` | [0, 1] | Simple weighted mean proportion | Proportions not near 0 or 1 |
+| `PLO` | log-odds | Logit-pooled, back-transformed | Proportions near 0 or 1; better coverage |
+
+## Single-group log incidence rate (`IR`)
+
+The `IR` measure pools log incidence rates from single-group studies — each
+study contributes one event count and one person-time-at-risk. The estimate
+is on the log scale and back-transforms to an incidence rate.
+
+$$
+\hat\theta_i = \log\!\left(\frac{x_{1i}}{t_{1i}}\right), \qquad
+\hat v_i = \frac{1}{x_{1i}}
+$$
+
+A zero count gets 0.5 added, which keeps the log rate finite. This is metafor's `"IRLN"`
+measure. To compare two groups use `IRR` (log incidence rate ratio) instead.
+
+```{python}
+rates = pd.DataFrame({
+    "x1":  [12, 8, 20, 5, 15],       # events
+    "t1":  [1000, 800, 1500, 600, 1200],  # person-years
+    "site": ["S1", "S2", "S3", "S4", "S5"],
+})
+
+es_ir = gd.effect_size(rates, measure="IR", xi="x1", ti="t1", labels="site")
+m_ir = gd.meta(es_ir, method="REML")
+m_ir
+```
+
+The pooled log-IR back-transforms to an incidence rate. Use
+`back_transform=True` (the default for `IR`) to display the forest plot on the
+rate scale:
+
+```{python}
+m_ir.forest()
+```
+
+## Measure quick reference
+
+| Measure | Input columns | Scale | Back-transforms |
+|---|---|---|---|
+| `OR` | ai, bi, ci, di | log | Yes → Odds Ratio |
+| `RR` | ai, bi, ci, di | log | Yes → Risk Ratio |
+| `RD` | ai, bi, ci, di | natural | No |
+| `PLO` | xi, ni | log-odds | Yes → Proportion |
+| `PRAW` | xi, ni | natural [0,1] | No |
+| `IRR` | x1i, t1i, x2i, t2i | log | Yes → Rate Ratio |
+| `IR` | xi, ti | log | Yes → Rate |
