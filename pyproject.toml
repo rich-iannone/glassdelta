@@ -12,16 +12,18 @@ glassdelta = ["py.typed"]
 
 [project]
 name = "glassdelta"
-description = "Meta-analysis in Python: pool effect sizes, quantify heterogeneity, and get publication-ready forest, funnel, and network plots."
+description = "Meta-analysis in Python: pool effect sizes, quantify heterogeneity, and get publication-ready forest and funnel plots, with results that match R's metafor."
 readme = "README.md"
 keywords = [
     "meta-analysis",
     "evidence synthesis",
     "forest plot",
     "funnel plot",
-    "network meta-analysis",
     "effect size",
     "heterogeneity",
+    "meta-regression",
+    "publication bias",
+    "metafor",
     "systematic review",
     "biostatistics",
     "epidemiology",
@@ -33,7 +35,7 @@ maintainers = [{ name = "Richard Iannone", email = "riannone@me.com" }]
 dynamic = ["version"]
 requires-python = ">=3.10"
 classifiers = [
-    "Development Status :: 5 - Production/Stable",
+    "Development Status :: 3 - Alpha",
     "Intended Audience :: Science/Research",
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
