@@ -1,0 +1,90 @@
+---
+title: LOO forest plot
+guide-section: "Sensitivity and influence"
+---
+
+```{python}
+#| echo: false
+#| output: false
+import great_docs as gd
+
+gd.enable_tbl_preview(n_head=8, n_tail=3)
+```
+
+A leave-one-out (LOO) forest plot presents the same sensitivity analysis as `LooResult.plot()` but
+in a four-column forest-plot layout: a header row, CI bars with circle markers, a formatted estimate
+column, and a Δ column showing how much the pooled estimate shifts when each study is excluded.
+
+```{python}
+import glassdelta as gd
+
+bcg = gd.dat_bcg()
+
+es = gd.effect_size(
+    bcg, measure="OR",
+    ai="tpos", bi="tneg", ci="cpos", di="cneg",
+    labels="author",
+)
+m = gd.meta(es, method="REML")
+lr = gd.loo(m)
+```
+
+## Drawing the plot
+
+Call `lr.forest()` on a `LooResult`:
+
+```{python}
+lr.forest()
+```
+
+## Reading the plot
+
+The chart has four columns:
+
+1. **Excluded study**: the label of the study removed for that row. The column header appears in
+   bold above the data.
+2. **Forest**: blue CI bars with circle markers for each LOO estimate. The orange dashed vertical
+   line marks the full-data pooled estimate.
+3. **Estimate [CI]**: the numeric LOO pooled estimate and its confidence interval.
+4. **Δ**: the signed change in the estimate (on the raw/log scale) when that study is excluded. A
+   large absolute Δ flags an influential study.
+
+The footer identifies the confidence level, pooling method, and reminds you that Δ is on the log
+scale for back-transformed measures.
+
+## Δ column and the log scale
+
+For log-scale measures (OR, RR, IRR, …) the x-axis shows exponentiated values (odds ratios, risk
+ratios, …) while Δ is reported on the underlying log scale. This keeps Δ symmetric: excluding a
+study that inflates the estimate gives Δ < 0 of the same magnitude regardless of direction.
+
+For raw-scale measures (SMD, MD, RD, PRAW) Δ is on the natural scale.
+
+## Back-transformation
+
+Pass `back_transform=False` to keep the x-axis on the log scale:
+
+```{python}
+lr.forest(back_transform=False)
+```
+
+## Comparison with `lr.plot()`
+
+`LooResult` has two visualization methods:
+
+| Method | Layout | Best for |
+|---|---|---|
+| `lr.plot()` | Y-axis labels, no header, 3 panels | Quick sensitivity check |
+| `lr.forest()` | Header row, Δ column, 4 panels | Publication-ready LOO plot |
+
+Use `lr.plot()` for exploratory work. Use `lr.forest()` when you need a presentation-quality figure
+with explicit column headers and influence deltas. The same rule holds for `CumulativeResult` and
+`SubgroupResult`: `.forest()` always draws the forest-plot layout (labels, intervals, and statistics
+columns, like `m.forest()`), and `.plot()` draws the result's compact summary chart. metafor makes
+the same split between `forest()` and `plot()` on its `cumul()` results.
+
+## Standalone function
+
+`lr.forest()` is a thin wrapper around `gd.loo_forest_plot(lr)`, and `lr.plot()` around
+`gd.loo_plot(lr)`. Each function accepts the same keyword arguments as its method and is useful when
+constructing the chart outside of a `LooResult` method call.
