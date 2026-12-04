@@ -378,6 +378,8 @@ def _try(fn, *args, **kwargs):
 @PROPS
 @given(es=studies(min_k=3, varied_vi=True), seed=st.integers(0, 2**32 - 1))
 def test_egger_order_invariant_and_reflects(model, es, seed):
+    # Equal effects fit exactly, which leaves only rounding error to test.
+    assume(np.ptp(es.yi) > 0.0)
     a = gd.egger_test(es, model=model)
     b = gd.egger_test(_permuted(es, seed)[1], model=model)
     c = gd.egger_test(_reflected(es), model=model)

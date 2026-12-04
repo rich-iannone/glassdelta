@@ -408,6 +408,11 @@ class TestTrimFillPlot:
         spec_str = str(trimfill_plot(r, back_transform=False).to_dict())
         assert "Log Odds Ratio" in spec_str
 
+    def test_log_scale_by_default(self) -> None:
+        # As funnel_plot() and metafor's funnel() of a trimfill object.
+        r = trimfill(_result(_es(measure="OR")))
+        assert "Log Odds Ratio" in str(trimfill_plot(r).to_dict())
+
     def test_width_parameter_accepted(self) -> None:
         r = trimfill(_result())
         chart = trimfill_plot(r, width=800)

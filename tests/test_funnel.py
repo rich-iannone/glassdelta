@@ -71,6 +71,13 @@ class TestEggerTest:
         assert eg.df is None
         assert eg.stat_label == "z"
 
+    def test_lm_perfect_fit_is_nan(self) -> None:
+        # Equal effects of 0 leave a slope and an SE of exactly 0: t and p are NA in metafor.
+        es = EffectSizeResult(yi=np.zeros(3), vi=np.array([0.1, 0.2, 0.3]))
+        eg = egger_test(es, model="lm")
+        assert eg.bias == 0.0 and eg.se == 0.0
+        assert np.isnan(eg.stat) and np.isnan(eg.pval)
+
     def test_lm_df_is_k_minus_2(self) -> None:
         eg = egger_test(_es(), model="lm")
         assert eg.df == K - 2

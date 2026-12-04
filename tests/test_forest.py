@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import altair as alt
 import numpy as np
 import pytest
@@ -89,6 +91,106 @@ class TestBackTransform:
         # Should not error; x values will be exp(yi) but that's the user's choice
         chart = forest_plot(result, back_transform=True)
         assert chart is not None
+
+
+# ── Log axis for ratios ───────────────────────────────────────────────────────
+
+
+def _x_scales(chart: Any) -> list[dict[str, Any]]:
+    """The x scales of every layer of a chart's spec."""
+    found: list[dict[str, Any]] = []
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            x = node.get("encoding", {}).get("x")
+            if isinstance(x, dict) and "scale" in x:
+                found.append(x["scale"])
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+
+    walk(chart.to_dict())
+    return found
+
+
+def _forest_type_charts(measure: str, **kw: Any) -> dict[str, Any]:
+    import glassdelta as gd
+
+    m = _result(_es(measure, labels=list("ABCDE")))
+    sg = gd.subgroup(m, ["a", "a", "b", "b", "b"])
+    return {
+        "forest": forest_plot(m, **kw),
+        "loo": gd.loo_plot(gd.loo(m), **kw),
+        "loo_forest": gd.loo_forest_plot(gd.loo(m), **kw),
+        "subgroup": gd.subgroup_plot(sg, **kw),
+        "grouped": gd.grouped_forest_plot(sg, **kw),
+        "cumulative": gd.cumulative_plot(gd.cumulative(m), **kw),
+        "cumulative_forest": gd.cumulative_forest_plot(gd.cumulative(m), **kw),
+    }
+
+
+class TestLogAxis:
+    # Back-transformed ratios sit on a log axis, as metafor's `atransf = exp` keeps them.
+    @pytest.mark.parametrize("measure", ["OR", "RR", "IRR"])
+    def test_ratios_on_a_log_axis(self, measure: str) -> None:
+        for name, chart in _forest_type_charts(measure).items():
+            scales = _x_scales(chart)
+            assert scales and all(s.get("type") == "log" for s in scales), name
+
+    @pytest.mark.parametrize("measure", ["SMD", "PLO", "ZCOR"])
+    def test_other_measures_stay_linear(self, measure: str) -> None:
+        # PLO and ZCOR are back-transformed too, but to proportions and correlations.
+        for name, chart in _forest_type_charts(measure).items():
+            assert all(s.get("type") != "log" for s in _x_scales(chart)), name
+
+    def test_log_scale_without_back_transform_is_linear(self) -> None:
+        for name, chart in _forest_type_charts("OR", back_transform=False).items():
+            assert all(s.get("type") != "log" for s in _x_scales(chart)), name
+
+    def test_log_axis_labels_and_ticks(self) -> None:
+        spec = str(forest_plot(_result(_es("OR"))).to_dict())
+        assert "format(datum.value, '~g')" in spec
+        # The CIs run from OR 0.9 to 2.1, too narrow for 1-2-5 ticks.
+        assert "'values': [1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2]" in spec
+        wide = _result(
+            EffectSizeResult(yi=np.log([0.2, 0.5, 1.5, 3.0]), vi=np.full(4, 0.01), measure="OR"),
+            method="FE",  # no prediction interval to widen the axis
+        )
+        assert "'values': [0.2, 0.5, 1.0, 2.0]" in str(forest_plot(wide).to_dict())
+
+    def test_ratio_ticks(self) -> None:
+        from glassdelta._render._common import _ratio_ticks
+
+        assert _ratio_ticks(0.05, 80.0) == [0.1, 1.0, 10.0]
+        assert _ratio_ticks(0.05, 8.0) == [0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0]
+        assert _ratio_ticks(0.15, 6.0) == [0.2, 0.5, 1.0, 2.0, 5.0]
+        assert _ratio_ticks(0.004, 2000.0) == [0.01, 0.1, 1.0, 10.0, 100.0, 1000.0]
+        # Evenly spaced, for narrow ranges.
+        assert _ratio_ticks(0.3, 0.8) == [0.3, 0.4, 0.5, 0.6, 0.7, 0.8]
+        assert _ratio_ticks(0.95, 1.05) == [0.96, 0.98, 1.0, 1.02, 1.04]
+
+    def test_duplicate_labels_keep_their_rows(self) -> None:
+        import glassdelta as gd
+
+        m = _result(_es("OR", labels=["A", "B", "A", "C", "B"]))
+        spec = gd.cumulative_plot(gd.cumulative(m)).to_dict()
+        assert '["A", "B", "A", "C", "B"][datum.value]' in str(spec)
+
+
+class TestFooterP:
+    def test_small_p_values_read_p_less_than(self) -> None:
+        from glassdelta._render._common import _p_eq
+
+        assert _p_eq(0.0004) == "p < 0.001"
+        assert _p_eq(0.001) == "p = 0.001"
+        assert _p_eq(0.0123) == "p = 0.012"
+
+    def test_forest_footer_has_no_zero_p(self) -> None:
+        es = EffectSizeResult(yi=np.array([-1.0, 0.0, 1.0, 2.0]), vi=np.full(4, 0.01))
+        spec = str(forest_plot(meta(es)).to_dict())
+        assert "p < 0.001" in spec and "p = 0.000" not in spec
 
 
 # ── X-label override ──────────────────────────────────────────────────────────
