@@ -303,12 +303,12 @@ def two_groups(draw) -> pd.DataFrame:
     pos = st.floats(0.1, 10.0)
     rows = [
         {
-            "m1": draw(_effect),
-            "sd1": draw(pos),
-            "n1": draw(st.integers(2, 200)),
-            "m2": draw(_effect),
-            "sd2": draw(pos),
-            "n2": draw(st.integers(2, 200)),
+            "m1i": draw(_effect),
+            "sd1i": draw(pos),
+            "n1i": draw(st.integers(2, 200)),
+            "m2i": draw(_effect),
+            "sd2i": draw(pos),
+            "n2i": draw(st.integers(2, 200)),
         }
         for _ in range(k)
     ]
@@ -319,8 +319,15 @@ def two_groups(draw) -> pd.DataFrame:
 @PROPS
 @given(df=two_groups())
 def test_swapping_groups_flips_mean_difference(measure, df):
-    cols = {c: c for c in ("m1", "sd1", "n1", "m2", "sd2", "n2")}
-    swapped = {"m1": "m2", "sd1": "sd2", "n1": "n2", "m2": "m1", "sd2": "sd1", "n2": "n1"}
+    cols = {c: c for c in ("m1i", "sd1i", "n1i", "m2i", "sd2i", "n2i")}
+    swapped = {
+        "m1i": "m2i",
+        "sd1i": "sd2i",
+        "n1i": "n2i",
+        "m2i": "m1i",
+        "sd2i": "sd1i",
+        "n2i": "n1i",
+    }
     a = gd.effect_size(df, measure=measure, **cols)
     b = gd.effect_size(df, measure=measure, **swapped)
     np.testing.assert_allclose(b.yi, -a.yi, rtol=1e-12, atol=1e-12)
