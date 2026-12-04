@@ -17,69 +17,77 @@
     ],
     "data-1": [
       {
+        "y": -1.959963985
+      },
+      {
+        "y": 1.959963985
+      }
+    ],
+    "data-2": [
+      {
         "fitted": -1.029007691,
         "label": "Trial 1",
-        "std_resid": 0.220347635
+        "std_resid": 0.2259557795
       },
       {
         "fitted": -1.349126666,
         "label": "Trial 2",
-        "std_resid": -0.453906127
+        "std_resid": -0.4921178409
       },
       {
         "fitted": -0.9708042405,
         "label": "Trial 3",
-        "std_resid": -0.5380143705
+        "std_resid": -0.5477245229
       },
       {
         "fitted": -1.261821491,
         "label": "Trial 4",
-        "std_resid": -0.5789965403
+        "std_resid": -0.7171113003
       },
       {
         "fitted": -0.1268542151,
         "label": "Trial 5",
-        "std_resid": -0.2539336167
+        "std_resid": -0.288409333
       },
       {
         "fitted": -1.029007691,
         "label": "Trial 6",
-        "std_resid": 0.8418058373
+        "std_resid": 0.9635123275
       },
       {
         "fitted": -0.3014645652,
         "label": "Trial 7",
-        "std_resid": -2.411497929
+        "std_resid": -2.492632549
       },
       {
         "fitted": -0.1268542151,
         "label": "Trial 8",
-        "std_resid": 0.4898085682
+        "std_resid": 0.6108469423
       },
       {
         "fitted": -0.5342783653,
         "label": "Trial 9",
-        "std_resid": 0.1779966605
+        "std_resid": 0.1868622927
       },
       {
         "fitted": -0.9708042405,
         "label": "Trial 10",
-        "std_resid": -1.036360387
+        "std_resid": -1.102064071
       },
       {
         "fitted": -0.2723628402,
         "label": "Trial 11",
-        "std_resid": -0.2248742433
+        "std_resid": -0.2564205542
       },
       {
         "fitted": -0.7088887154,
         "label": "Trial 12",
-        "std_resid": 1.479963679
+        "std_resid": 1.494137426
       },
       {
         "fitted": -0.7088887154,
         "label": "Trial 13",
-        "std_resid": 1.799167256
+        "std_resid": 1.873533255
       }
     ]
   },
@@ -108,6 +116,26 @@
     {
       "data": {
         "name": "data-1"
+      },
+      "encoding": {
+        "y": {
+          "field": "y",
+          "type": "quantitative"
+        }
+      },
+      "mark": {
+        "color": "#aaa",
+        "strokeDash": [
+          1,
+          2
+        ],
+        "strokeWidth": 1.0,
+        "type": "rule"
+      }
+    },
+    {
+      "data": {
+        "name": "data-2"
       },
       "encoding": {
         "tooltip": [
