@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from scipy.stats import norm
 
-from glassdelta._render._common import _back_transformer, _check_result, _fmt_ci, _inline
+from glassdelta._render._common import _back_transformer, _check_result, _fmt_ci, _inline, _p_eq
 from glassdelta._result import (
     _BT_MEASURES,
     _MEASURE_LABELS,
@@ -243,8 +243,8 @@ def funnel_plot(
         bg = begg_test(es)
         footer = (
             f"Egger: bias = {eg.bias:.4f} (SE {eg.se:.4f}), "
-            f"{eg.stat_label} = {eg.stat:.3f}, p = {eg.pval:.3f}  |  "
-            f"Begg: τ = {bg.tau:.4f}, z = {bg.zval:.3f}, p = {bg.pval:.3f}"
+            f"{eg.stat_label} = {eg.stat:.3f}, {_p_eq(eg.pval)}  |  "
+            f"Begg: τ = {bg.tau:.4f}, z = {bg.zval:.3f}, {_p_eq(bg.pval)}"
         )
     else:
         footer = f"k = {k} (asymmetry tests require k ≥ 3)"
@@ -296,8 +296,8 @@ def trimfill_plot(
     back_transform : bool, optional
         Show effects back-transformed to the original scale: exponentiated for log-scale measures
         (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for `PLO`,
-        `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these measures
-        and `False` otherwise.
+        `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `False`, as the transformed
+        scale is conventional for funnel plots.
     width : int
         Chart width in pixels. Default 500.
 
@@ -334,7 +334,7 @@ def trimfill_plot(
     import altair as alt
 
     measure = result.measure
-    do_bt = measure in _BT_MEASURES if back_transform is None else back_transform
+    do_bt = bool(back_transform)  # the transformed scale is conventional for funnel plots
 
     bt_label, raw_label = _MEASURE_LABELS.get(measure, ("Effect Size", "Effect Size"))
     x_label = bt_label if do_bt else raw_label
