@@ -1,0 +1,109 @@
+---
+title: Confidence interval for I²
+guide-section: "Inference"
+---
+
+```{python}
+#| echo: false
+#| output: false
+import great_docs as gd
+
+gd.enable_tbl_preview(n_head=8, n_tail=3)
+```
+
+I² is a ratio that expresses what fraction of the total variability in observed
+effects is due to heterogeneity rather than sampling error. Because I² is
+derived from the estimated τ², it carries its own uncertainty. A point
+estimate alone can mislead when k is small or when studies differ widely in
+size. GlassDelta propagates the Q-profile CI for τ² into a CI for I² using
+the formula of Higgins and Thompson (2002).
+
+```{python}
+import glassdelta as gd
+
+bcg = gd.dat_bcg()
+
+es = gd.effect_size(
+    bcg, measure="OR",
+    ai="tpos", bi="tneg", ci="cpos", di="cneg",
+    labels="author",
+)
+m = gd.meta(es, method="REML")
+```
+
+## Accessing the I² CI
+
+The lower and upper bounds are stored directly on `MetaResult`:
+
+```{python}
+print(f"I²      = {m.i2:.1f}%")
+print(f"I² 95%CI = [{m.i2_ci_low:.1f}%, {m.i2_ci_high:.1f}%]")
+```
+
+The summary of `MetaResult` shows the CI too:
+
+```{python}
+m
+```
+
+## How it is computed
+
+The CI is derived from the Q-profile CI for τ² (see the
+[τ² CI guide](15-tau2-ci.qmd)). Let sᵢ² be the typical within-study
+variance, estimated as:
+
+$$
+s_\text{wi}^2 = \frac{(k-1)\sum w_i}{(\sum w_i)^2 - \sum w_i^2}
+$$
+
+where the weights wᵢ = 1 / vᵢ are fixed-effects weights. Then:
+
+$$
+I^2_\text{low} = \max\!\left(0,\; \frac{100 \cdot \hat\tau^2_\text{low}}{\hat\tau^2_\text{low} + s_\text{wi}^2}\right),\qquad
+I^2_\text{high} = \min\!\left(100,\; \frac{100 \cdot \hat\tau^2_\text{high}}{\hat\tau^2_\text{high} + s_\text{wi}^2}\right)
+$$
+
+This is the same sᵢ² used in the original Higgins and Thompson (2002) paper.
+The bounds are clamped to [0, 100] because the lower τ² CI bound can be zero,
+which maps to I² = 0%.
+
+## Seeing it in the forest plot
+
+The I² CI appears in the forest plot footer alongside the τ² CI:
+
+```{python}
+m.forest()
+```
+
+## Fixed-effects models
+
+Fixed-effects models fix τ² = 0 by assumption, so no CI is computed:
+
+```{python}
+m_fe = gd.meta(es, method="FE")
+print(m_fe.i2_ci_low)   # None
+print(m_fe.i2_ci_high)  # None
+```
+
+## Why the CI can be very wide
+
+I² is bounded between 0% and 100%, so the CI is constrained in the same way.
+When k is small or heterogeneity is moderate, the CI can span nearly the full
+range. That is a correct reflection of uncertainty, not a limitation of the
+method. For example:
+
+```{python}
+# Trim to five studies to exaggerate the uncertainty
+import numpy as np
+
+yi5 = es.yi[:5]
+vi5 = es.vi[:5]
+from glassdelta._effect_sizes import EffectSizeResult
+
+es5 = EffectSizeResult(yi=yi5, vi=vi5, measure="OR")
+m5 = gd.meta(es5, method="REML")
+print(f"k = {m5.k}   I² = {m5.i2:.1f}%   95%CI = [{m5.i2_ci_low:.1f}%, {m5.i2_ci_high:.1f}%]")
+```
+
+With only five studies, the CI is wide. With all thirteen studies the interval
+is considerably tighter.
