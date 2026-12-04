@@ -83,14 +83,8 @@ def _load_rve_data() -> dict[str, pd.DataFrame]:
 
 RVE_DATA = _load_rve_data()
 
-_BCG = pd.DataFrame(
-    {
-        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
-        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
-        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
-        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
-    }
-)
+# The bundled copy, which `test_dat_bcg` checks against metafor's.
+_BCG = gd.dat_bcg(backend="pandas")[["tpos", "tneg", "cpos", "cneg"]]
 _SEL_YI = np.array(
     [0.396, 0.198, 0.571, 0.221, 0.211, 0.576, 0.628, 1.19, 0.312, 0.054, 0.24, 0.188, 0.393]
     + [0.509, 0.679]
@@ -1233,3 +1227,11 @@ def test_fixture_is_complete() -> None:
     assert POWER["meta"]["metapower_version"]
     assert len(_cases("power", POWER)) == 5 * 2 * 2 * 2
     assert len(_cases("power_k", POWER)) == 3 * 2 * 2
+
+
+# ── Bundled datasets ──────────────────────────────────────────────────────────
+
+
+def test_dat_bcg() -> None:
+    expected = pd.read_csv(_FIXTURES / "metafor_dat_bcg.csv")
+    pd.testing.assert_frame_equal(gd.dat_bcg(backend="pandas"), expected)
