@@ -321,8 +321,10 @@ class MetaResult(Result):
         x_label : str, optional
             X-axis label. Inferred from the measure when omitted.
         back_transform : bool, optional
-            Exponentiate the axis for log-scale measures (`OR`, `RR`, `PLO`, `IRR`).
-            Defaults to `True` for those measures and `False` otherwise.
+            Show effects back-transformed to the original scale: exponentiated for log-scale
+            measures (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse
+            logit for `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True`
+            for these measures and `False` otherwise.
         add_pi : bool
             Overlay the prediction interval as a dashed line at the summary row.
             Only shown for random-effects models with k ≥ 3. Default `True`.
@@ -364,8 +366,10 @@ class MetaResult(Result):
         x_label : str, optional
             X-axis label. Inferred from the measure when omitted.
         back_transform : bool, optional
-            Exponentiate the x-axis for log-scale measures (`OR`, `RR`, `PLO`, `IRR`).
-            Defaults to `False` (log scale is standard for funnel plots).
+            Show effects back-transformed to the original scale: exponentiated for log-scale
+            measures (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse
+            logit for `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to
+            `False`, as the transformed scale is conventional for funnel plots.
         add_contours : bool
             Overlay significance contour lines at p = 0.10, 0.05, and 0.01.
             Default `True`.
@@ -1009,6 +1013,42 @@ def meta(
     groups of `subgroup()`, may have an entry for each remaining study or for every study given
     to `meta()`, in which case the entries of the omitted studies are dropped. Infinite values
     and zero or negative variances raise a `ValueError`.
+
+    References
+    ----------
+    DerSimonian, R., & Laird, N. (1986). Meta-analysis in clinical trials. *Controlled Clinical
+    Trials*, 7(3), 177–188.
+
+    Hartung, J., & Knapp, G. (2001). On tests of the overall treatment effect in meta-analysis with
+    normally distributed responses. *Statistics in Medicine*, 20(12), 1771–1782.
+
+    Higgins, J. P. T., & Thompson, S. G. (2002). Quantifying heterogeneity in a meta-analysis.
+    *Statistics in Medicine*, 21(11), 1539–1558.
+
+    Higgins, J. P. T., Thompson, S. G., & Spiegelhalter, D. J. (2009). A re-evaluation of
+    random-effects meta-analysis. *Journal of the Royal Statistical Society: Series A*, 172(1),
+    137–159.
+
+    Morris, C. N. (1983). Parametric empirical Bayes inference: Theory and applications. *Journal of
+    the American Statistical Association*, 78(381), 47–55.
+
+    Paule, R. C., & Mandel, J. (1982). Consensus values and weighting factors. *Journal of Research
+    of the National Bureau of Standards*, 87(5), 377–385.
+
+    Riley, R. D., Higgins, J. P. T., & Deeks, J. J. (2011). Interpretation of random effects
+    meta-analyses. *BMJ*, 342, d549.
+
+    Sidik, K., & Jonkman, J. N. (2005). Simple heterogeneity variance estimation for meta-analysis.
+    *Journal of the Royal Statistical Society: Series C*, 54(2), 367–384.
+
+    Viechtbauer, W. (2005). Bias and efficiency of meta-analytic variance estimators in the
+    random-effects model. *Journal of Educational and Behavioral Statistics*, 30(3), 261–293.
+
+    Viechtbauer, W. (2007). Confidence intervals for the amount of heterogeneity in meta-analysis.
+    *Statistics in Medicine*, 26(1), 37–52.
+
+    Viechtbauer, W. (2010). Conducting meta-analyses in R with the metafor package. *Journal of
+    Statistical Software*, 36(3), 1–48.
 
     Examples
     --------

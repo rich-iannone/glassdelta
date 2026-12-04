@@ -215,6 +215,11 @@ def meta_power(
     ValueError
         If `target_power` is not achievable within `k_max` studies.
 
+    References
+    ----------
+    Hedges, L. V., & Pigott, T. D. (2001). The power of statistical tests in meta-analysis.
+    *Psychological Methods*, 6(3), 203–217.
+
     Examples
     --------
     ```{python}
@@ -587,6 +592,17 @@ def meta_mh(
     Returns
     -------
     MetaMHResult
+
+    References
+    ----------
+    Greenland, S., & Robins, J. M. (1985). Estimation of a common effect parameter from sparse
+    follow-up data. *Biometrics*, 41(1), 55–68.
+
+    Mantel, N., & Haenszel, W. (1959). Statistical aspects of the analysis of data from
+    retrospective studies of disease. *Journal of the National Cancer Institute*, 22(4), 719–748.
+
+    Robins, J., Breslow, N., & Greenland, S. (1986). Estimators of the Mantel-Haenszel variance
+    consistent in both sparse data and large-strata limiting models. *Biometrics*, 42(2), 311–323.
 
     Examples
     --------
@@ -993,6 +1009,15 @@ def equiv_test(
     the *log* scale (e.g., lower=log(0.8), upper=log(1.25) for a ±25%
     margin). Back-transform the estimate yourself before specifying bounds if
     you prefer working on the natural scale.
+
+    References
+    ----------
+    Lakens, D. (2017). Equivalence tests: A practical primer for t tests, correlations, and
+    meta-analyses. *Social Psychological and Personality Science*, 8(4), 355–362.
+
+    Schuirmann, D. J. (1987). A comparison of the two one-sided tests procedure and the power
+    approach for assessing the equivalence of average bioavailability. *Journal of Pharmacokinetics
+    and Biopharmaceutics*, 15(6), 657–680.
 
     Examples
     --------

@@ -129,8 +129,10 @@ class LooResult(Result):
         x_label : str, optional
             X-axis label. Inferred from the measure when omitted.
         back_transform : bool, optional
-            Exponentiate the x-axis for log-scale measures (`OR`, `RR`, `PLO`, `IRR`).
-            Defaults to `True` for those measures, `False` otherwise.
+            Show effects back-transformed to the original scale: exponentiated for log-scale
+            measures (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse
+            logit for `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True`
+            for these measures and `False` otherwise.
         width : int
             Chart width in pixels. Default 600.
 
@@ -164,8 +166,10 @@ class LooResult(Result):
         x_label : str, optional
             X-axis label. Inferred from the measure when omitted.
         back_transform : bool, optional
-            Exponentiate the x-axis for log-scale measures (`OR`, `RR`,
-            `PLO`, `IRR`). Defaults to `True` for those measures.
+            Show effects back-transformed to the original scale: exponentiated for log-scale
+            measures (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse
+            logit for `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True`
+            for these measures and `False` otherwise.
         width : int
             Total chart width in pixels. Default 700.
 
@@ -252,6 +256,11 @@ def loo(result: MetaResult) -> LooResult:
     Returns
     -------
     LooResult
+
+    References
+    ----------
+    Viechtbauer, W., & Cheung, M. W.-L. (2010). Outlier and influence diagnostics for meta-analysis.
+    *Research Synthesis Methods*, 1(2), 112–125.
 
     Examples
     --------
@@ -437,7 +446,10 @@ class CumulativeResult(Result):
         x_label : str, optional
             X-axis label. Inferred from the measure when omitted.
         back_transform : bool, optional
-            Exponentiate the x-axis for log-scale measures. Defaults to `True` for those measures.
+            Show effects back-transformed to the original scale: exponentiated for log-scale
+            measures (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse
+            logit for `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True`
+            for these measures and `False` otherwise.
         width : int
             Chart width in pixels. Default 650.
 
@@ -473,8 +485,10 @@ class CumulativeResult(Result):
         x_label : str, optional
             X-axis label. Inferred from the measure when omitted.
         back_transform : bool, optional
-            Exponentiate the axis for log-scale measures (`OR`, `RR`, `PLO`, `IRR`).
-            Defaults to `True` for those measures, `False` otherwise.
+            Show effects back-transformed to the original scale: exponentiated for log-scale
+            measures (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse
+            logit for `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True`
+            for these measures and `False` otherwise.
         width : int
             Total chart width in pixels. Default 700.
 
@@ -572,6 +586,12 @@ def cumulative(
     Returns
     -------
     CumulativeResult
+
+    References
+    ----------
+    Lau, J., Antman, E. M., Jimenez-Silva, J., Kupelnick, B., Mosteller, F., & Chalmers, T. C.
+    (1992). Cumulative meta-analysis of therapeutic trials for myocardial infarction. *New England
+    Journal of Medicine*, 327(4), 248–254.
 
     Examples
     --------
@@ -800,6 +820,12 @@ def baujat(result: MetaResult) -> BaujatResult:
     Returns
     -------
     BaujatResult
+
+    References
+    ----------
+    Baujat, B., Mahé, C., Pignon, J.-P., & Hill, C. (2002). A graphical method for exploring
+    heterogeneity in meta-analyses: Application to a meta-analysis of 65 trials. *Statistics in
+    Medicine*, 21(18), 2641–2652.
 
     Examples
     --------
@@ -1039,6 +1065,11 @@ def influence(
     -------
     InfluenceResult
 
+    References
+    ----------
+    Viechtbauer, W., & Cheung, M. W.-L. (2010). Outlier and influence diagnostics for meta-analysis.
+    *Research Synthesis Methods*, 1(2), 112–125.
+
     Examples
     --------
     ```{python}
@@ -1222,8 +1253,10 @@ class GoshResult(Result):
         Parameters
         ----------
         back_transform : bool, optional
-            Exponentiate x for log-scale measures. Defaults to `True` for
-            `OR`, `RR`, `PLO`, `IRR`, `IR`.
+            Show effects back-transformed to the original scale: exponentiated for log-scale
+            measures (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse
+            logit for `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True`
+            for these measures and `False` otherwise.
         width : int
             Chart width in pixels. Default 500.
         height : int
@@ -1318,6 +1351,11 @@ def gosh(
     Random-effects estimators (REML, ML, PM, EB, SJ) require a numerical
     optimisation per subset and can be slow for large `max_subsets` or large
     k. DL and FE methods are fast (closed-form).
+
+    References
+    ----------
+    Olkin, I., Dahabreh, I. J., & Trikalinos, T. A. (2012). GOSH – a graphical display of study
+    heterogeneity. *Research Synthesis Methods*, 3(3), 214–223.
 
     Examples
     --------

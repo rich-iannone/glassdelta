@@ -27,10 +27,10 @@ def summary_table(
         Any result: from `meta()`, `metareg()`, `meta3()`, `rve()`, `meta_mh()`, `effect_size()`
         and the other analyses.
     back_transform : bool, optional
-        Show estimates back-transformed to the original scale: exponentiated for log-scale
-        measures (`OR`, `RR`, `PLO`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through `tanh` for
-        `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these measures and
-        `False` otherwise. Results without effect-size estimates ignore it.
+        Show effects back-transformed to the original scale: exponentiated for log-scale measures
+        (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for `PLO`,
+        `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these measures
+        and `False` otherwise. Results without effect-size estimates ignore it.
     digits : int
         Decimal places for numeric values. Default 4.
 

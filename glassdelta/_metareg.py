@@ -111,8 +111,10 @@ class SubgroupResult(Result):
         x_label : str, optional
             X-axis label. Inferred from the measure when omitted.
         back_transform : bool, optional
-            Exponentiate x-axis for log-scale measures. Defaults to `True` for
-            `OR`, `RR`, `PLO`, `IRR`.
+            Show effects back-transformed to the original scale: exponentiated for log-scale
+            measures (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse
+            logit for `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True`
+            for these measures and `False` otherwise.
         add_overall : bool
             Append an overall pooled summary row. Default `True`.
         width : int
@@ -149,8 +151,10 @@ class SubgroupResult(Result):
         x_label : str, optional
             X-axis label. Inferred from the measure when omitted.
         back_transform : bool, optional
-            Exponentiate the x-axis for log-scale measures (`OR`, `RR`, `PLO`, `IRR`). Defaults to
-            `True` for those measures, `False` otherwise.
+            Show effects back-transformed to the original scale: exponentiated for log-scale
+            measures (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse
+            logit for `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True`
+            for these measures and `False` otherwise.
         width : int
             Chart width in pixels. Default 600.
 
@@ -263,6 +267,11 @@ def subgroup(
     Returns
     -------
     SubgroupResult
+
+    References
+    ----------
+    Borenstein, M., Hedges, L. V., Higgins, J. P. T., & Rothstein, H. R. (2009). *Introduction to
+    meta-analysis*. Wiley.
 
     Examples
     --------
@@ -601,8 +610,10 @@ class MetaRegResult(Result):
         y_label : str, optional
             Y-axis label. Inferred from the measure when omitted.
         back_transform : bool, optional
-            Exponentiate y for log-scale measures. Defaults to `True` for
-            OR, RR, PLO, IRR, IR.
+            Show effects back-transformed to the original scale: exponentiated for log-scale
+            measures (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse
+            logit for `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True`
+            for these measures and `False` otherwise.
         width : int
             Chart width in pixels. Default 500.
         height : int
@@ -650,6 +661,10 @@ class MetaRegResult(Result):
     def qq_plot(
         self,
         *,
+        envelope: bool = True,
+        conf_level: float | None = None,
+        reps: int = 1000,
+        seed: int = 23,
         width: int = 400,
         height: int = 400,
     ) -> Any:
@@ -657,6 +672,14 @@ class MetaRegResult(Result):
 
         Parameters
         ----------
+        envelope : bool
+            Draw the simulated envelope. Default `True`, as in metafor.
+        conf_level : float, optional
+            Coverage of the envelope. Defaults to this fit's `conf_level`.
+        reps : int
+            Number of simulated vectors for the envelope. Default 1000.
+        seed : int
+            Seed for the simulation. Default 23.
         width : int
             Chart width. Default 400.
         height : int
@@ -668,7 +691,15 @@ class MetaRegResult(Result):
         """
         from glassdelta._render import qq_plot
 
-        return qq_plot(self, width=width, height=height)
+        return qq_plot(
+            self,
+            envelope=envelope,
+            conf_level=conf_level,
+            reps=reps,
+            seed=seed,
+            width=width,
+            height=height,
+        )
 
     def _columns(self) -> dict[str, Any]:
         names = self.predictor_names
@@ -767,6 +798,14 @@ def metareg(
     Returns
     -------
     MetaRegResult
+
+    References
+    ----------
+    Knapp, G., & Hartung, J. (2003). Improved tests for a random effects meta-regression with a
+    single covariate. *Statistics in Medicine*, 22(17), 2693–2710.
+
+    Thompson, S. G., & Higgins, J. P. T. (2002). How should meta-regression analyses be undertaken
+    and interpreted? *Statistics in Medicine*, 21(11), 1559–1573.
 
     Examples
     --------
@@ -896,3 +935,32 @@ def metareg(
         _X=X,
         _beta=beta,
     )
+
+
+def _residual_projection(reg: MetaRegResult) -> tuple[NDArray[_F64], NDArray[_F64]]:
+    """I − H and M = vᵢ + τ² for a meta-regression, where H = X (XᵀWX)⁻¹ XᵀW and W = M⁻¹."""
+    assert reg._X is not None
+    X = reg._X
+    m = reg.original.es.vi + reg.tau2
+    xw = X.T / m
+    return np.eye(X.shape[0]) - X @ np.linalg.solve(xw @ X, xw), m
+
+
+def _rstandard(reg: MetaRegResult) -> tuple[NDArray[_F64], NDArray[_F64]]:
+    """The fitted values and the standardized residuals of a meta-regression.
+
+    As metafor's `fitted()` and `rstandard()`: the residual eᵢ = yᵢ − xᵢᵀβ is divided by its
+    standard error, the square root of the i-th diagonal element of (I − H) M (I − H)ᵀ (see
+    `_residual_projection()`). Residuals within 100 machine epsilons of 0 are set to 0, as in
+    metafor, so a study that the model fits exactly (leverage 1) has a standardized residual of 0,
+    or NaN if its variance is exactly 0.
+    """
+    assert reg._X is not None and reg._beta is not None
+    imh, m = _residual_projection(reg)
+    fitted = reg._X @ reg._beta
+    ei = reg.original.es.yi - fitted
+    ei[np.abs(ei) < 100.0 * np.finfo(float).eps] = 0.0
+    ve = np.einsum("ij,j,ij->i", imh, m, imh)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        z = ei / np.sqrt(np.maximum(ve, 0.0))
+    return fitted, z

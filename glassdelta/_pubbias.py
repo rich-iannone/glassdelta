@@ -252,7 +252,7 @@ def egger_test(
         `"sei"` (default), `"vi"`, `"ni"`, `"ninv"`, `"sqrtni"`, or `"sqrtninv"`. See above.
     ni : array-like, optional
         Sample sizes for the sample-size predictors. Defaults to `es.ni`, which `effect_size()`
-        fills in for every measure but `"MN"`.
+        fills in for every measure it computes.
     method : str
         τ² estimator for `model="rma"`: `"REML"` (default), `"ML"`, `"DL"`, `"PM"`, `"EB"`,
         `"SJ"`, or `"FE"` / `"CE"` (τ² = 0). Ignored when `model="lm"`.
@@ -265,6 +265,15 @@ def egger_test(
     Returns
     -------
     EggerResult
+
+    References
+    ----------
+    Egger, M., Davey Smith, G., Schneider, M., & Minder, C. (1997). Bias in meta-analysis detected
+    by a simple, graphical test. *BMJ*, 315(7109), 629–634.
+
+    Sterne, J. A. C., & Egger, M. (2005). Regression methods to detect publication and other bias in
+    meta-analysis. In H. R. Rothstein, A. J. Sutton, & M. Borenstein (Eds.), *Publication bias in
+    meta-analysis: Prevention, assessment and adjustments* (pp. 99–110). Wiley.
 
     Examples
     --------
@@ -437,6 +446,11 @@ def begg_test(es: EffectSizeResult) -> BeggResult:
     -------
     BeggResult
 
+    References
+    ----------
+    Begg, C. B., & Mazumdar, M. (1994). Operating characteristics of a rank correlation test for
+    publication bias. *Biometrics*, 50(4), 1088–1101.
+
     Examples
     --------
     Test for funnel asymmetry in BCG-trial log odds ratios:
@@ -604,7 +618,10 @@ class TrimFillResult(Result):
         Parameters
         ----------
         back_transform : bool, optional
-            Exponentiate the x-axis for log-scale measures. Defaults to `True` for OR, RR, PLO, IRR.
+            Show effects back-transformed to the original scale: exponentiated for log-scale
+            measures (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse
+            logit for `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True`
+            for these measures and `False` otherwise.
         width : int
             Chart width in pixels. Default 500.
 
@@ -743,6 +760,15 @@ def trimfill(
     Returns
     -------
     TrimFillResult
+
+    References
+    ----------
+    Duval, S., & Tweedie, R. (2000a). A nonparametric "trim and fill" method of accounting for
+    publication bias in meta-analysis. *Journal of the American Statistical Association*, 95(449),
+    89–98.
+
+    Duval, S., & Tweedie, R. (2000b). Trim and fill: A simple funnel-plot-based method of testing
+    and adjusting for publication bias in meta-analysis. *Biometrics*, 56(2), 455–463.
 
     Examples
     --------
@@ -927,8 +953,10 @@ class DoiResult(Result):
         x_label : str, optional
             X-axis label.
         back_transform : bool, optional
-            Exponentiate x for log-scale measures. Defaults to `True` for
-            `OR`, `RR`, `PLO`, `IRR`, `IR`.
+            Show effects back-transformed to the original scale: exponentiated for log-scale
+            measures (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse
+            logit for `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True`
+            for these measures and `False` otherwise.
         width : int
             Chart width in pixels. Default 500.
         height : int
@@ -1289,6 +1317,17 @@ def failsafe(
 
     Every N is rounded up to a whole number of studies. None of them corrects the pooled
     estimate; for that, see `trimfill()` or `selection_model()`.
+
+    References
+    ----------
+    Orwin, R. G. (1983). A fail-safe N for effect size in meta-analysis. *Journal of Educational
+    Statistics*, 8(2), 157–159.
+
+    Rosenberg, M. S. (2005). The file-drawer problem revisited: A general weighted method for
+    calculating fail-safe numbers in meta-analysis. *Evolution*, 59(2), 464–468.
+
+    Rosenthal, R. (1979). The file drawer problem and tolerance for null results. *Psychological
+    Bulletin*, 86(3), 638–641.
 
     Examples
     --------
@@ -1755,6 +1794,14 @@ def selection_model(
     Hessian when it is below `min(min(vi)/10, 1e-4)`, and so is any weight below 1e-4. Inference
     on μ uses the normal distribution (any Hartung-Knapp adjustment of `result` is not carried
     over).
+
+    References
+    ----------
+    Hedges, L. V. (1992). Modeling publication selection effects in meta-analysis. *Statistical
+    Science*, 7(2), 246–255.
+
+    Vevea, J. L., & Hedges, L. V. (1995). A general linear model for estimating effect size in the
+    presence of publication bias. *Psychometrika*, 60(3), 419–435.
 
     Examples
     --------
@@ -2236,6 +2283,16 @@ def puniform(
     Tail probabilities are computed on the log scale throughout. Where puniform switches to an
     asymptotic approximation (a study more than 38 standard errors beyond the true effect),
     glassdelta's results are exact, and can differ slightly from puniform's.
+
+    References
+    ----------
+    van Aert, R. C. M., Wicherts, J. M., & van Assen, M. A. L. M. (2016). Conducting meta-analyses
+    based on *p* values: Reservations and recommendations for applying *p*-uniform and *p*-curve.
+    *Perspectives on Psychological Science*, 11(5), 713–729.
+
+    van Assen, M. A. L. M., van Aert, R. C. M., & Wicherts, J. M. (2015). Meta-analysis using effect
+    size distributions of only statistically significant studies. *Psychological Methods*, 20(3),
+    293–309.
 
     Examples
     --------

@@ -9,10 +9,8 @@ from scipy.stats import norm
 
 from glassdelta._render._common import _back_transformer, _check_result, _fmt_ci, _inline
 from glassdelta._result import (
-    _ASIN2_MEASURES,
-    _LOG_MEASURES,
+    _BT_MEASURES,
     _MEASURE_LABELS,
-    _TANH_MEASURES,
     _back_transform,
 )
 
@@ -46,17 +44,31 @@ def funnel_plot(
     x_label : str, optional
         X-axis label. Defaults to the measure-appropriate label.
     back_transform : bool, optional
-        Exponentiate the x-axis for log-scale measures (`OR`, `RR`, `PLO`, `IRR`).
-        Defaults to `False` (log scale is conventional for funnel plots).
+        Show effects back-transformed to the original scale: exponentiated for log-scale measures
+        (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for `PLO`,
+        `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `False`, as the transformed
+        scale is conventional for funnel plots.
     add_contours : bool
         Overlay significance contour lines at p = 0.10, 0.05, and 0.01 relative
-        to the null (0 for raw scale, 1 for back-transformed). Default `True`.
+        to the null (0, or its back-transform). Default `True`.
     width : int
         Chart width in pixels. Default 500.
 
     Returns
     -------
     altair.Chart
+
+    References
+    ----------
+    Light, R. J., & Pillemer, D. B. (1984). *Summing up: The science of reviewing research*. Harvard
+    University Press.
+
+    Peters, J. L., Sutton, A. J., Jones, D. R., Abrams, K. R., & Rushton, L. (2008).
+    Contour-enhanced meta-analysis funnel plots help distinguish publication bias from other causes
+    of asymmetry. *Journal of Clinical Epidemiology*, 61(10), 991–996.
+
+    Sterne, J. A. C., & Egger, M. (2001). Funnel plots for detecting bias in meta-analysis:
+    Guidelines on choice of axis. *Journal of Clinical Epidemiology*, 54(10), 1046–1055.
 
     Examples
     --------
@@ -79,7 +91,7 @@ def funnel_plot(
 
     measure = es.measure
     if back_transform is None:
-        back_transform = False  # log scale is conventional for funnel plots
+        back_transform = False  # the transformed scale is conventional for funnel plots
 
     if x_label is None:
         _, raw_label = _MEASURE_LABELS.get(measure, ("Effect Size", "Effect Size"))
@@ -128,14 +140,9 @@ def funnel_plot(
     ref_df = _inline({"x": [est_show]})
 
     # ── Significance contour lines ────────────────────────────────────────────
-    # Centered on the null value (0 for raw scale, 1 for back-transformed).
+    # Centered on the null value (0, or its back-transform).
     # Lines at z = 1.645 (p=0.10), 1.960 (p=0.05), 2.576 (p=0.01).
 
-    null_x = (
-        float(_back_transform(0.0, measure))
-        if (back_transform and measure in _LOG_MEASURES)
-        else 0.0
-    )
     _z_contour_defs = [
         (float(norm.ppf(0.95)), "#aaaaaa", [2, 2], "p = 0.10"),
         (float(norm.ppf(0.975)), "#666666", [4, 2], "p = 0.05"),
@@ -150,8 +157,8 @@ def funnel_plot(
                 c_lo = _back_transform(-z_crit * se_vals, measure)
                 c_hi = _back_transform(z_crit * se_vals, measure)
             else:
-                c_lo = null_x - z_crit * se_vals
-                c_hi = null_x + z_crit * se_vals
+                c_lo = 0.0 - z_crit * se_vals  # the null is 0; this keeps -0.0 out of the spec
+                c_hi = 0.0 + z_crit * se_vals
             contour_x_vals.extend([float(c_lo.min()), float(c_hi.max())])
             for c_vals in [c_lo, c_hi]:
                 contour_layers.append(
@@ -287,13 +294,39 @@ def trimfill_plot(
     result : TrimFillResult
         Output of `trimfill()`. The observed studies are those of `result.original.es`.
     back_transform : bool, optional
-        Exponentiate the x-axis for log-scale measures. Defaults to `True` for OR, RR, PLO, IRR.
+        Show effects back-transformed to the original scale: exponentiated for log-scale measures
+        (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for `PLO`,
+        `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these measures
+        and `False` otherwise.
     width : int
         Chart width in pixels. Default 500.
 
     Returns
     -------
     altair.Chart
+
+    References
+    ----------
+    Duval, S., & Tweedie, R. (2000a). A nonparametric "trim and fill" method of accounting for
+    publication bias in meta-analysis. *Journal of the American Statistical Association*, 95(449),
+    89–98.
+
+    Duval, S., & Tweedie, R. (2000b). Trim and fill: A simple funnel-plot-based method of testing
+    and adjusting for publication bias in meta-analysis. *Biometrics*, 56(2), 455–463.
+
+    Examples
+    --------
+    Show the studies that trim-and-fill imputes for the BCG trials:
+
+    ```{python}
+    import glassdelta as gd
+
+    bcg = gd.dat_bcg()
+    es = gd.effect_size(
+        bcg, measure="RR", ai="tpos", bi="tneg", ci="cpos", di="cneg", labels="author"
+    )
+    gd.trimfill_plot(gd.trimfill(gd.meta(es)))
+    ```
     """
     _check_result(result, "TrimFillResult", "trimfill_plot", "trimfill()")
     es = result.original.es
@@ -301,11 +334,7 @@ def trimfill_plot(
     import altair as alt
 
     measure = result.measure
-    do_bt = (
-        (measure in _LOG_MEASURES or measure in _TANH_MEASURES or measure in _ASIN2_MEASURES)
-        if back_transform is None
-        else back_transform
-    )
+    do_bt = measure in _BT_MEASURES if back_transform is None else back_transform
 
     bt_label, raw_label = _MEASURE_LABELS.get(measure, ("Effect Size", "Effect Size"))
     x_label = bt_label if do_bt else raw_label
@@ -500,6 +529,11 @@ def radial_plot(
     -------
     altair.Chart
 
+    References
+    ----------
+    Galbraith, R. F. (1988). A note on graphical presentation of estimated odds ratios from several
+    clinical trials. *Statistics in Medicine*, 7(8), 889–894.
+
     Examples
     --------
     Radial plot for the BCG vaccine trials:
@@ -626,7 +660,10 @@ def doi_plot(
     x_label : str, optional
         X-axis label. Inferred from the measure when omitted.
     back_transform : bool, optional
-        Exponentiate the x-axis for log-scale measures.
+        Show effects back-transformed to the original scale: exponentiated for log-scale measures
+        (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for `PLO`,
+        `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these measures
+        and `False` otherwise.
     width : int
         Chart width in pixels. Default 500.
     height : int
@@ -635,6 +672,12 @@ def doi_plot(
     Returns
     -------
     altair.Chart
+
+    References
+    ----------
+    Furuya-Kanamori, L., Barendregt, J. J., & Doi, S. A. R. (2018). A new improved graphical and
+    quantitative method for detecting bias in meta-analysis. *International Journal of
+    Evidence-Based Healthcare*, 16(4), 195–203.
 
     Examples
     --------
@@ -652,9 +695,7 @@ def doi_plot(
 
     measure = doi_result.measure
     if back_transform is None:
-        back_transform = (
-            measure in _LOG_MEASURES or measure in _TANH_MEASURES or measure in _ASIN2_MEASURES
-        )
+        back_transform = measure in _BT_MEASURES
 
     if x_label is None:
         bt_label, raw_label = _MEASURE_LABELS.get(measure, ("Effect Size", "Effect Size"))

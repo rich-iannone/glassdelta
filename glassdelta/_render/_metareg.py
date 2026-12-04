@@ -11,14 +11,14 @@ from scipy.stats import norm
 
 from glassdelta._render._common import _check_result, _inline
 from glassdelta._result import (
-    _ASIN2_MEASURES,
-    _LOG_MEASURES,
+    _BT_MEASURES,
     _MEASURE_LABELS,
-    _TANH_MEASURES,
     _back_transform,
 )
 
 if TYPE_CHECKING:
+    from numpy.typing import NDArray
+
     from glassdelta._metareg import MetaRegResult
 
 
@@ -56,6 +56,21 @@ def metareg_plot(
     Returns
     -------
     altair.Chart
+
+    Examples
+    --------
+    Plot the coefficients of a regression of the BCG log risk ratios on latitude and year:
+
+    ```{python}
+    import glassdelta as gd
+
+    bcg = gd.dat_bcg()
+    es = gd.effect_size(
+        bcg, measure="RR", ai="tpos", bi="tneg", ci="cpos", di="cneg", labels="author"
+    )
+    reg = gd.metareg(gd.meta(es), {"ablat": bcg["ablat"], "year": bcg["year"]})
+    gd.metareg_plot(reg)
+    ```
     """
     import altair as alt
 
@@ -154,8 +169,10 @@ def bubble_plot(
     y_label : str, optional
         Y-axis label. Inferred from the measure when omitted.
     back_transform : bool, optional
-        Exponentiate y for log-scale measures. Defaults to `True` for
-        OR, RR, PLO, IRR, IR and `False` otherwise.
+        Show effects back-transformed to the original scale: exponentiated for log-scale measures
+        (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for `PLO`,
+        `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these measures
+        and `False` otherwise.
     width : int
         Chart width in pixels. Default 500.
     height : int
@@ -172,6 +189,26 @@ def bubble_plot(
     ValueError
         If `reg_result` doesn't hold the design matrix (it wasn't returned by `metareg()`), has
         no moderators, or `moderator` doesn't name or index one of them.
+
+    References
+    ----------
+    Thompson, S. G., & Higgins, J. P. T. (2002). How should meta-regression analyses be undertaken
+    and interpreted? *Statistics in Medicine*, 21(11), 1559–1573.
+
+    Examples
+    --------
+    Plot the BCG risk ratios against the absolute latitude of the trial site, with the fitted line:
+
+    ```{python}
+    import glassdelta as gd
+
+    bcg = gd.dat_bcg()
+    es = gd.effect_size(
+        bcg, measure="RR", ai="tpos", bi="tneg", ci="cpos", di="cneg", labels="author"
+    )
+    reg = gd.metareg(gd.meta(es), {"ablat": bcg["ablat"]})
+    gd.bubble_plot(reg)
+    ```
     """
     import altair as alt
 
@@ -211,11 +248,7 @@ def bubble_plot(
     x_vals = X[:, col_idx]
 
     measure = es.measure
-    do_bt = (
-        (measure in _LOG_MEASURES or measure in _TANH_MEASURES or measure in _ASIN2_MEASURES)
-        if back_transform is None
-        else back_transform
-    )
+    do_bt = measure in _BT_MEASURES if back_transform is None else back_transform
 
     if y_label is None:
         bt_label, raw_label = _MEASURE_LABELS.get(measure, ("Effect Size", "Effect Size"))
@@ -302,6 +335,49 @@ def bubble_plot(
     )
 
 
+def _standardized_residuals(
+    reg_result: MetaRegResult, name: str
+) -> tuple[NDArray[np.float64], NDArray[np.float64], list[str]]:
+    """The fitted values, standardized residuals and labels of the studies with finite residuals."""
+    _check_result(reg_result, "MetaRegResult", name, "metareg()")
+    if reg_result._X is None or reg_result._beta is None:
+        raise ValueError(f"{name}() needs the design matrix that metareg() stores.")
+    from glassdelta._metareg import _rstandard
+
+    es = reg_result.original.es
+    labels = es.labels if es.labels is not None else [f"Study {i + 1}" for i in range(es.k)]
+    fitted, z = _rstandard(reg_result)
+    keep = np.isfinite(z)
+    return fitted[keep], z[keep], [label for label, kept in zip(labels, keep, strict=True) if kept]
+
+
+def _normal_quantiles(n: int) -> NDArray[np.float64]:
+    """Standard normal quantiles at R's `ppoints(n)`, the positions `qqnorm()` plots at."""
+    a = 3.0 / 8.0 if n <= 10 else 0.5
+    return norm.ppf((np.arange(1, n + 1) - a) / (n + 1 - 2 * a))
+
+
+def _qq_envelope(
+    reg_result: MetaRegResult, conf_level: float, reps: int, seed: int
+) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+    """The simulated pointwise envelope of a Q-Q plot, as metafor's `qqnorm.rma.uni()`.
+
+    Each of `reps` vectors of k standard normal deviates is projected onto the residual space
+    (multiplied by I − H) and sorted; the bounds are the `(1 − conf_level) / 2` quantiles at each
+    rank. Returns the theoretical quantiles and the lower and upper bounds.
+    """
+    from glassdelta._metareg import _residual_projection
+
+    imh, _ = _residual_projection(reg_result)
+    k = imh.shape[0]
+    rng = np.random.default_rng(seed)
+    ei = np.sort(imh @ rng.standard_normal((k, reps)), axis=0)
+    alpha = 1.0 - conf_level
+    lb = np.quantile(ei, alpha / 2.0, axis=1)
+    ub = np.quantile(ei, 1.0 - alpha / 2.0, axis=1)
+    return _normal_quantiles(k), lb, ub
+
+
 def residual_plot(
     reg_result: MetaRegResult,
     *,
@@ -310,10 +386,13 @@ def residual_plot(
 ) -> Any:
     """Residual plot for a meta-regression model.
 
-    Plots the standardized residual for each study against its fitted value
-    (predicted effect). A horizontal reference line at zero marks the
-    expectation under the model. Departures suggest model misfit or
-    influential studies.
+    Plots each study's standardized residual against its fitted value, as the residual panel of
+    metafor's `plot.rma.uni()` does. The residuals are metafor's `rstandard()`: each residual
+    yᵢ − ŷᵢ divided by its own standard error, which allows for the uncertainty in the fitted
+    coefficients (the leverage of the study). The dashed line at 0 is the expectation under the
+    model, and the dotted lines at ±1.96 bound about 95% of the residuals if the model holds.
+    Points outside them, or a trend, suggest misfit or influential studies. A residual that
+    can't be standardized (0 with a variance of 0) is left out.
 
     Parameters
     ----------
@@ -336,48 +415,33 @@ def residual_plot(
     ValueError
         If `reg_result` doesn't hold the design matrix (it wasn't returned by `metareg()`).
 
+    References
+    ----------
+    Viechtbauer, W., & Cheung, M. W.-L. (2010). Outlier and influence diagnostics for meta-analysis.
+    *Research Synthesis Methods*, 1(2), 112–125.
+
     Examples
     --------
+    Regress the BCG log risk ratios on the absolute latitude of the trial site:
+
     ```{python}
-    import numpy as np
-    import pandas as pd
     import glassdelta as gd
 
-    rng = np.random.default_rng(0)
-    k = 15
-    year = rng.integers(1990, 2010, k).astype(float)
-    yi = -0.03 * (year - 2000) + rng.normal(0, 0.2, k)
-    vi = rng.uniform(0.02, 0.08, k)
-    es = gd.EffectSizeResult(yi=yi, vi=vi, measure="SMD")
-    m = gd.meta(es)
-    reg = gd.metareg(m, moderators={"year": year})
+    bcg = gd.dat_bcg()
+    es = gd.effect_size(
+        bcg, measure="RR", ai="tpos", bi="tneg", ci="cpos", di="cneg", labels="author"
+    )
+    reg = gd.metareg(gd.meta(es), {"ablat": bcg["ablat"]})
     gd.residual_plot(reg)
     ```
     """
-    _check_result(reg_result, "MetaRegResult", "residual_plot", "metareg()")
-    es = reg_result.original.es
+    fitted, z, labels = _standardized_residuals(reg_result, "residual_plot")
     import altair as alt
-
-    yi_arr = es.yi
-    vi_arr = es.vi
-    labels = es.labels if es.labels is not None else [f"Study {i + 1}" for i in range(es.k)]
-
-    X = getattr(reg_result, "_X", None)
-    beta = getattr(reg_result, "_beta", None)
-    tau2 = float(getattr(reg_result, "tau2", 0.0) or 0.0)
-
-    if X is None or beta is None:
-        raise ValueError("residual_plot() needs the design matrix that metareg() stores.")
-
-    fitted = (X @ beta).astype(float)
-    resid = yi_arr - fitted
-    sigma = np.sqrt(vi_arr + tau2)
-    std_resid = resid / sigma
 
     df = _inline(
         {
             "fitted": fitted,
-            "std_resid": std_resid,
+            "std_resid": z,
             "label": labels,
         }
     )
@@ -401,15 +465,20 @@ def residual_plot(
         )
     )
 
-    ref_df = _inline({"y": [0.0]})
-    ref = (
-        alt.Chart(ref_df)
+    zero = (
+        alt.Chart(_inline({"y": [0.0]}))
         .mark_rule(strokeDash=[4, 3], color="#aaa", strokeWidth=1.0)
+        .encode(y=alt.Y("y:Q"))
+    )
+    z975 = float(norm.ppf(0.975))
+    bounds = (
+        alt.Chart(_inline({"y": [-z975, z975]}))
+        .mark_rule(strokeDash=[1, 2], color="#aaa", strokeWidth=1.0)
         .encode(y=alt.Y("y:Q"))
     )
 
     return (
-        alt.layer(ref, pts)
+        alt.layer(zero, bounds, pts)
         .properties(
             width=width,
             height=height,
@@ -428,20 +497,40 @@ def residual_plot(
 def qq_plot(
     reg_result: MetaRegResult,
     *,
+    envelope: bool = True,
+    conf_level: float | None = None,
+    reps: int = 1000,
+    seed: int = 23,
     width: int = 400,
     height: int = 400,
 ) -> Any:
     """Normal Q-Q plot of meta-regression standardized residuals.
 
-    Plots standardized residuals against the theoretical quantiles of the
-    standard normal distribution. Substantial departures from the diagonal
-    suggest non-normality of the random effects or outliers.
+    Plots the standardized residuals (metafor's `rstandard()`, as in `residual_plot()`) against
+    the standard normal quantiles, as metafor's `qqnorm.rma.uni()` does. The quantiles are at R's
+    `ppoints()`, as R's `qqnorm()` places them. Points off the diagonal suggest that the
+    residuals aren't normal, or outliers.
+
+    The shaded band is a pointwise envelope, simulated as metafor does: `reps` vectors of
+    standard normal deviates are projected onto the residual space of the model and sorted, and
+    the band holds the middle `conf_level` of the simulated values at each rank. metafor smooths
+    the band's edges (with `supsmu()`); glassdelta draws them as simulated, so they are a little
+    ragged. The simulation is random, so the band differs from metafor's in detail.
 
     Parameters
     ----------
     reg_result : MetaRegResult
         Fitted meta-regression from `metareg()`, which keeps the studies in
         `reg_result.original.es`.
+    envelope : bool
+        Draw the simulated envelope. Default `True`, as in metafor.
+    conf_level : float, optional
+        Coverage of the envelope. Defaults to `reg_result.conf_level`, as metafor uses the
+        model's `level`.
+    reps : int
+        Number of simulated vectors for the envelope. Default 1000, as in metafor.
+    seed : int
+        Seed for the simulation. Default 23.
     width : int
         Chart width in pixels. Default 400.
     height : int
@@ -456,59 +545,66 @@ def qq_plot(
     TypeError
         If `reg_result` is not a `MetaRegResult`.
     ValueError
-        If `reg_result` doesn't hold the design matrix (it wasn't returned by `metareg()`).
+        If `reg_result` doesn't hold the design matrix (it wasn't returned by `metareg()`), if
+        `conf_level` isn't between 0 and 1, or if `reps` is less than 1.
+
+    References
+    ----------
+    Wang, M. C., & Bushman, B. J. (1998). Using the normal quantile plot to explore meta-analytic
+    data sets. *Psychological Methods*, 3(1), 46–54.
 
     Examples
     --------
+    Regress the BCG log risk ratios on the absolute latitude of the trial site:
+
     ```{python}
-    import numpy as np
     import glassdelta as gd
 
-    rng = np.random.default_rng(0)
-    k = 15
-    year = rng.integers(1990, 2010, k).astype(float)
-    yi = -0.03 * (year - 2000) + rng.normal(0, 0.2, k)
-    vi = rng.uniform(0.02, 0.08, k)
-    es = gd.EffectSizeResult(yi=yi, vi=vi, measure="SMD")
-    m = gd.meta(es)
-    reg = gd.metareg(m, moderators={"year": year})
+    bcg = gd.dat_bcg()
+    es = gd.effect_size(
+        bcg, measure="RR", ai="tpos", bi="tneg", ci="cpos", di="cneg", labels="author"
+    )
+    reg = gd.metareg(gd.meta(es), {"ablat": bcg["ablat"]})
     gd.qq_plot(reg)
     ```
     """
-    _check_result(reg_result, "MetaRegResult", "qq_plot", "metareg()")
-    es = reg_result.original.es
+    _, z, labels = _standardized_residuals(reg_result, "qq_plot")
+    level = reg_result.conf_level if conf_level is None else conf_level
+    if not 0.0 < level < 1.0:
+        raise ValueError(f"conf_level must be between 0 and 1 (got {level}).")
+    if reps < 1:
+        raise ValueError(f"reps must be at least 1 (got {reps}).")
     import altair as alt
 
-    yi_arr = es.yi
-    vi_arr = es.vi
-    labels = es.labels if es.labels is not None else [f"Study {i + 1}" for i in range(es.k)]
+    order = np.argsort(z, kind="stable")
+    observed = z[order]
+    theoretical = _normal_quantiles(len(z))
+    sorted_labels = [labels[i] for i in order]
 
-    X = getattr(reg_result, "_X", None)
-    beta = getattr(reg_result, "_beta", None)
-    tau2 = float(getattr(reg_result, "tau2", 0.0) or 0.0)
+    values = [theoretical, observed]
+    layers: list[Any] = []
+    if envelope:
+        env_x, lb, ub = _qq_envelope(reg_result, level, reps, seed)
+        values += [env_x, lb, ub]
+        env_df = _inline({"x": env_x, "lb": lb, "ub": ub})
+        band = alt.Chart(env_df).encode(x=alt.X("x:Q"))
+        layers += [
+            band.mark_area(color="#ddd", opacity=0.6).encode(y=alt.Y("lb:Q"), y2="ub:Q"),
+            band.mark_line(color="#999", strokeDash=[1, 2], strokeWidth=1.0).encode(
+                y=alt.Y("lb:Q")
+            ),
+            band.mark_line(color="#999", strokeDash=[1, 2], strokeWidth=1.0).encode(
+                y=alt.Y("ub:Q")
+            ),
+        ]
 
-    if X is None or beta is None:
-        raise ValueError("qq_plot() needs the design matrix that metareg() stores.")
-
-    fitted = (X @ beta).astype(float)
-    resid = yi_arr - fitted
-    sigma = np.sqrt(vi_arr + tau2)
-    std_resid = resid / sigma
-
-    k = es.k
-    sort_idx = np.argsort(std_resid)
-    sorted_resid = std_resid[sort_idx]
-    sorted_labels = [labels[i] for i in sort_idx]
-    ranks = np.arange(1, k + 1, dtype=np.float64)
-    theoretical = np.array([float(norm.ppf(r / (k + 1))) for r in ranks])
-
-    xy_min = min(float(theoretical.min()), float(sorted_resid.min())) - 0.3
-    xy_max = max(float(theoretical.max()), float(sorted_resid.max())) + 0.3
+    xy_min = min(float(v.min()) for v in values) - 0.3
+    xy_max = max(float(v.max()) for v in values) + 0.3
 
     df = _inline(
         {
             "theoretical": theoretical,
-            "observed": sorted_resid,
+            "observed": observed,
             "label": sorted_labels,
         }
     )
@@ -540,12 +636,12 @@ def qq_plot(
     diag_df = _inline({"x": [xy_min, xy_max], "y": [xy_min, xy_max]})
     diag = (
         alt.Chart(diag_df)
-        .mark_line(color="#aaa", strokeDash=[4, 3], strokeWidth=1.0)
+        .mark_line(color="#888", strokeWidth=1.0)
         .encode(x=alt.X("x:Q"), y=alt.Y("y:Q"))
     )
 
     return (
-        alt.layer(diag, pts)
+        alt.layer(*layers, diag, pts)
         .properties(
             width=width,
             height=height,

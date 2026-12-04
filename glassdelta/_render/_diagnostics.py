@@ -8,10 +8,8 @@ import numpy as np
 
 from glassdelta._render._common import _check_result, _inline, _records
 from glassdelta._result import (
-    _ASIN2_MEASURES,
-    _LOG_MEASURES,
+    _BT_MEASURES,
     _MEASURE_LABELS,
-    _TANH_MEASURES,
     _back_transform,
 )
 
@@ -67,6 +65,26 @@ def baujat_plot(
     Returns
     -------
     altair.Chart
+
+    References
+    ----------
+    Baujat, B., Mahé, C., Pignon, J.-P., & Hill, C. (2002). A graphical method for exploring
+    heterogeneity in meta-analyses: Application to a meta-analysis of 65 trials. *Statistics in
+    Medicine*, 21(18), 2641–2652.
+
+    Examples
+    --------
+    Find the BCG trials that drive both the heterogeneity and the pooled estimate:
+
+    ```{python}
+    import glassdelta as gd
+
+    bcg = gd.dat_bcg()
+    es = gd.effect_size(
+        bcg, measure="RR", ai="tpos", bi="tneg", ci="cpos", di="cneg", labels="author"
+    )
+    gd.baujat_plot(gd.baujat(gd.meta(es)))
+    ```
     """
     import altair as alt
 
@@ -308,6 +326,11 @@ def influence_plot(
         If `result` is not an `InfluenceResult`.
     ValueError
         If `stat` is not one of the statistics above.
+
+    References
+    ----------
+    Viechtbauer, W., & Cheung, M. W.-L. (2010). Outlier and influence diagnostics for meta-analysis.
+    *Research Synthesis Methods*, 1(2), 112–125.
 
     Examples
     --------
@@ -573,6 +596,11 @@ def labbe_plot(
     -------
     altair.Chart
 
+    References
+    ----------
+    L'Abbé, K. A., Detsky, A. S., & O'Rourke, K. (1987). Meta-analysis in clinical research. *Annals
+    of Internal Medicine*, 107(2), 224–233.
+
     Examples
     --------
     L'Abbé plot for the BCG vaccine trials:
@@ -715,7 +743,10 @@ def gosh_plot(
     gosh_result : GoshResult
         Output of `gosh()`.
     back_transform : bool, optional
-        Exponentiate the x-axis for log-scale measures.
+        Show effects back-transformed to the original scale: exponentiated for log-scale measures
+        (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for `PLO`,
+        `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these measures
+        and `False` otherwise.
     width : int
         Chart width in pixels. Default 500.
     height : int
@@ -724,6 +755,11 @@ def gosh_plot(
     Returns
     -------
     altair.Chart
+
+    References
+    ----------
+    Olkin, I., Dahabreh, I. J., & Trikalinos, T. A. (2012). GOSH – a graphical display of study
+    heterogeneity. *Research Synthesis Methods*, 3(3), 214–223.
 
     Examples
     --------
@@ -741,9 +777,7 @@ def gosh_plot(
 
     measure = gosh_result.measure
     if back_transform is None:
-        back_transform = (
-            measure in _LOG_MEASURES or measure in _TANH_MEASURES or measure in _ASIN2_MEASURES
-        )
+        back_transform = measure in _BT_MEASURES
 
     bt_label, raw_label = _MEASURE_LABELS.get(measure, ("Effect Size", "Effect Size"))
     x_label = bt_label if back_transform else raw_label

@@ -21,10 +21,8 @@ from glassdelta._render._common import (
     _row_encoders,
 )
 from glassdelta._result import (
-    _ASIN2_MEASURES,
-    _LOG_MEASURES,
+    _BT_MEASURES,
     _MEASURE_LABELS,
-    _TANH_MEASURES,
     _back_transform,
 )
 
@@ -64,8 +62,10 @@ def forest_plot(
     x_label : str, optional
         X-axis label. Defaults to the measure-appropriate label.
     back_transform : bool, optional
-        Exponentiate the x-axis and statistics (for `OR`, `RR`, `PLO`, `IRR`).
-        Defaults to `True` when the measure is on the log scale.
+        Show effects back-transformed to the original scale: exponentiated for log-scale measures
+        (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for `PLO`,
+        `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these measures
+        and `False` otherwise.
     add_pi : bool
         Overlay the prediction interval as a dashed line at the summary row.
         Shown only for random-effects models with k ≥ 3. Default `True`.
@@ -84,6 +84,11 @@ def forest_plot(
     altair.Chart
         A layered / concatenated Altair chart that displays inline in notebooks
         or can be saved with `.save()`.
+
+    References
+    ----------
+    Lewis, S., & Clarke, M. (2001). Forest plots: Trying to see the wood and the trees. *BMJ*,
+    322(7300), 1479–1480.
 
     Examples
     --------
@@ -106,9 +111,7 @@ def forest_plot(
 
     measure = es.measure
     if back_transform is None:
-        back_transform = (
-            measure in _LOG_MEASURES or measure in _TANH_MEASURES or measure in _ASIN2_MEASURES
-        )
+        back_transform = measure in _BT_MEASURES
 
     if x_label is None:
         bt_label, raw_label = _MEASURE_LABELS.get(measure, ("Effect Size", "Effect Size"))
@@ -462,8 +465,10 @@ def loo_plot(
     x_label : str, optional
         X-axis label. Inferred from the measure when omitted.
     back_transform : bool, optional
-        Exponentiate the x-axis for log-scale measures (`OR`, `RR`, `PLO`, `IRR`).
-        Defaults to `True` for those measures, `False` otherwise.
+        Show effects back-transformed to the original scale: exponentiated for log-scale measures
+        (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for `PLO`,
+        `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these measures
+        and `False` otherwise.
     width : int
         Chart width in pixels. Default 600.
 
@@ -491,9 +496,7 @@ def loo_plot(
 
     measure = loo_result.measure
     if back_transform is None:
-        back_transform = (
-            measure in _LOG_MEASURES or measure in _TANH_MEASURES or measure in _ASIN2_MEASURES
-        )
+        back_transform = measure in _BT_MEASURES
 
     if x_label is None:
         bt_label, raw_label = _MEASURE_LABELS.get(measure, ("Effect Size", "Effect Size"))
@@ -643,8 +646,10 @@ def loo_forest_plot(
     x_label : str, optional
         X-axis label. Inferred from the measure when omitted.
     back_transform : bool, optional
-        Exponentiate the x-axis for log-scale measures (`OR`, `RR`, `PLO`,
-        `IRR`). Defaults to `True` for those measures, `False` otherwise.
+        Show effects back-transformed to the original scale: exponentiated for log-scale measures
+        (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for `PLO`,
+        `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these measures
+        and `False` otherwise.
     width : int
         Total chart width in pixels. Default 700.
 
@@ -672,9 +677,7 @@ def loo_forest_plot(
 
     measure = loo_result.measure
     if back_transform is None:
-        back_transform = (
-            measure in _LOG_MEASURES or measure in _TANH_MEASURES or measure in _ASIN2_MEASURES
-        )
+        back_transform = measure in _BT_MEASURES
 
     if x_label is None:
         bt_label, raw_label = _MEASURE_LABELS.get(measure, ("Effect Size", "Effect Size"))
@@ -868,8 +871,10 @@ def subgroup_plot(
     x_label : str, optional
         X-axis label. Inferred from the measure when omitted.
     back_transform : bool, optional
-        Exponentiate the x-axis for log-scale measures (`OR`, `RR`, `PLO`, `IRR`).
-        Defaults to `True` for those measures, `False` otherwise.
+        Show effects back-transformed to the original scale: exponentiated for log-scale measures
+        (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for `PLO`,
+        `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these measures
+        and `False` otherwise.
     width : int
         Chart width in pixels. Default 600.
 
@@ -898,9 +903,7 @@ def subgroup_plot(
 
     measure = sg_result.measure
     if back_transform is None:
-        back_transform = (
-            measure in _LOG_MEASURES or measure in _TANH_MEASURES or measure in _ASIN2_MEASURES
-        )
+        back_transform = measure in _BT_MEASURES
 
     if x_label is None:
         bt_label, raw_label = _MEASURE_LABELS.get(measure, ("Effect Size", "Effect Size"))
@@ -1048,8 +1051,10 @@ def grouped_forest_plot(
     x_label : str, optional
         X-axis label. Inferred from the measure when omitted.
     back_transform : bool, optional
-        Exponentiate the x-axis for log-scale measures (`OR`, `RR`, `PLO`, `IRR`).
-        Defaults to `True` for those measures, `False` otherwise.
+        Show effects back-transformed to the original scale: exponentiated for log-scale measures
+        (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for `PLO`,
+        `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these measures
+        and `False` otherwise.
     add_overall : bool
         Append an overall pooled summary row below all subgroup blocks. Default `True`.
     width : int
@@ -1082,9 +1087,7 @@ def grouped_forest_plot(
 
     measure = es.measure
     if back_transform is None:
-        back_transform = (
-            measure in _LOG_MEASURES or measure in _TANH_MEASURES or measure in _ASIN2_MEASURES
-        )
+        back_transform = measure in _BT_MEASURES
     if x_label is None:
         bt_label, raw_label = _MEASURE_LABELS.get(measure, ("Effect Size", "Effect Size"))
         x_label = bt_label if back_transform else raw_label
@@ -1388,22 +1391,44 @@ def cumulative_plot(
     x_label : str, optional
         X-axis label. Inferred from measure when omitted.
     back_transform : bool, optional
-        Exponentiate the axis for log-scale measures. Defaults to `True` for OR, RR, PLO, IRR.
+        Show effects back-transformed to the original scale: exponentiated for log-scale measures
+        (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for `PLO`,
+        `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these measures
+        and `False` otherwise.
     width : int
         Chart width in pixels. Default 650.
 
     Returns
     -------
     altair.HConcatChart
+
+    References
+    ----------
+    Lau, J., Antman, E. M., Jimenez-Silva, J., Kupelnick, B., Mosteller, F., & Chalmers, T. C.
+    (1992). Cumulative meta-analysis of therapeutic trials for myocardial infarction. *New England
+    Journal of Medicine*, 327(4), 248–254.
+
+    Examples
+    --------
+    Add the BCG trials one at a time, in order of publication:
+
+    ```{python}
+    import numpy as np
+
+    import glassdelta as gd
+
+    bcg = gd.dat_bcg()
+    es = gd.effect_size(
+        bcg, measure="RR", ai="tpos", bi="tneg", ci="cpos", di="cneg", labels="author"
+    )
+    order = np.argsort(np.asarray(bcg["year"]), kind="stable")
+    gd.cumulative_plot(gd.cumulative(gd.meta(es), order=order))
+    ```
     """
     import altair as alt
 
     measure = result.measure
-    do_bt = (
-        (measure in _LOG_MEASURES or measure in _TANH_MEASURES or measure in _ASIN2_MEASURES)
-        if back_transform is None
-        else back_transform
-    )
+    do_bt = measure in _BT_MEASURES if back_transform is None else back_transform
 
     if x_label is None:
         bt_label, raw_label = _MEASURE_LABELS.get(measure, ("Effect Size", "Effect Size"))
@@ -1550,14 +1575,22 @@ def cumulative_forest_plot(
     x_label : str, optional
         X-axis label. Inferred from measure when omitted.
     back_transform : bool, optional
-        Exponentiate the axis for log-scale measures (`OR`, `RR`, `PLO`, `IRR`).
-        Defaults to `True` for those measures, `False` otherwise.
+        Show effects back-transformed to the original scale: exponentiated for log-scale measures
+        (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for `PLO`,
+        `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these measures
+        and `False` otherwise.
     width : int
         Total chart width in pixels. Default 700.
 
     Returns
     -------
     altair.HConcatChart
+
+    References
+    ----------
+    Lau, J., Antman, E. M., Jimenez-Silva, J., Kupelnick, B., Mosteller, F., & Chalmers, T. C.
+    (1992). Cumulative meta-analysis of therapeutic trials for myocardial infarction. *New England
+    Journal of Medicine*, 327(4), 248–254.
 
     Examples
     --------
@@ -1578,11 +1611,7 @@ def cumulative_forest_plot(
     # ── Back-transform and axis label ─────────────────────────────────────────
 
     measure = result.measure
-    do_bt = (
-        (measure in _LOG_MEASURES or measure in _TANH_MEASURES or measure in _ASIN2_MEASURES)
-        if back_transform is None
-        else back_transform
-    )
+    do_bt = measure in _BT_MEASURES if back_transform is None else back_transform
 
     if x_label is None:
         bt_label, raw_label = _MEASURE_LABELS.get(measure, ("Effect Size", "Effect Size"))

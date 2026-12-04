@@ -371,6 +371,14 @@ def meta3(
     multilevel I²: each component's share of the components plus the typical
     sampling variance (k − 1)/tr(P), where P = W − W1(1ᵀW1)⁻¹1ᵀW and W = diag(1/vᵢ).
 
+    References
+    ----------
+    Cheung, M. W.-L. (2014). Modeling dependent effect sizes with three-level meta-analyses: A
+    structural equation modeling approach. *Psychological Methods*, 19(2), 211–229.
+
+    Konstantopoulos, S. (2011). Fixed effects and variance components estimation in three-level
+    meta-analysis. *Research Synthesis Methods*, 2(1), 61–76.
+
     Examples
     --------
     ```{python}
@@ -755,6 +763,15 @@ def mvmeta(
     its optimizer's tolerance of such boundaries). A τ² below 1e-10 times the median sampling
     variance is set to 0, and its correlations are NaN. The pooled effects are the GLS
     estimates given T, with z tests and CIs, as metafor's default `test="z"`.
+
+    References
+    ----------
+    Berkey, C. S., Hoaglin, D. C., Antczak-Bouckoms, A., Mosteller, F., & Colditz, G. A. (1998).
+    Meta-analysis of multiple outcomes by regression with random effects. *Statistics in Medicine*,
+    17(22), 2537–2550.
+
+    Jackson, D., Riley, R., & White, I. R. (2011). Multivariate meta-analysis: Potential and
+    promise. *Statistics in Medicine*, 30(20), 2481–2498.
 
     Examples
     --------
@@ -1299,6 +1316,14 @@ def rve(
     standard errors are robust. They remain valid even if the working model is wrong. Under
     CR2, each coefficient has its own df, and Tipton (2015) advises not to trust a t test with
     df below 4.
+
+    References
+    ----------
+    Hedges, L. V., Tipton, E., & Johnson, M. C. (2010). Robust variance estimation in
+    meta-regression with dependent effect size estimates. *Research Synthesis Methods*, 1(1), 39–65.
+
+    Tipton, E. (2015). Small sample adjustments for robust variance estimation with meta-regression.
+    *Psychological Methods*, 20(3), 375–393.
 
     Examples
     --------
