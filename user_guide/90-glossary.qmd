@@ -27,6 +27,12 @@ The return type of `baujat()`. Holds per-study `heterogeneity` and `influence` a
 labels, and the original `MetaResult`. For a fixed-effects model, `heterogeneity` sums to
 Cochran's Q exactly.
 
+**BCG trials**
+The 13 trials of the BCG vaccine against tuberculosis in Colditz et al. (1994), metafor's
+`dat.bcg`. GlassDelta bundles them as `dat_bcg()`, which returns the 2×2 counts (`tpos`, `tneg`,
+`cpos`, `cneg`), the authors and year, and two moderators: the absolute latitude of the trial site
+(`ablat`) and the allocation method (`alloc`). Most of the examples in this guide use them.
+
 **Back-transformation**
 Exponentiating a log-scale effect-size estimate to return it to its natural multiplicative scale.
 For log odds ratios, $\exp(\hat\theta)$ gives the odds ratio. Applied by default in forest plots for
