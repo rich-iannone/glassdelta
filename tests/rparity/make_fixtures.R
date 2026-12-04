@@ -12,7 +12,8 @@
 # Writes one CSV per estimator family to tests/fixtures/, with columns `case`, `key`, `value`.
 # Cases that metafor refuses to fit are recorded with key `error`. Datasets that are not rebuilt
 # from raw data in Python are written to tests/fixtures/metafor_data.csv (`dataset`, `yi`, `vi`,
-# `x`). The tests in tests/test_rparity.py read these files, so CI does not need R.
+# `x`), and the datasets glassdelta bundles to tests/fixtures/metafor_dat_*.csv, as they are. The
+# tests in tests/test_rparity.py read these files, so CI does not need R.
 #
 # Every fit uses tight convergence settings, so that the fixtures hold the exact solutions rather
 # than metafor's default stopping points (a τ² change of 1e-5; uniroot tolerance ~1.2e-4).
@@ -1300,3 +1301,10 @@ es_out <- do.call(rbind, lapply(es_rows, function(r) {
 }))
 write.csv(es_out, "tests/fixtures/metafor_es.csv", row.names = FALSE)
 cat("Wrote", nrow(es_out), "rows to tests/fixtures/metafor_es.csv\n")
+
+
+# ── Bundled datasets: glassdelta's dat_*() ───────────────────────────────────
+# The datasets that glassdelta ships, as metafor (metadat) has them, column for column.
+
+write.csv(dat.bcg, "tests/fixtures/metafor_dat_bcg.csv", row.names = FALSE)
+cat("Wrote", nrow(dat.bcg), "rows to tests/fixtures/metafor_dat_bcg.csv\n")
