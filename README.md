@@ -27,26 +27,17 @@ pip install "glassdelta[all]"
 
 ## Example
 
-Thirteen trials of the BCG vaccine against tuberculosis (Colditz et al., 1994; metafor's
-`dat.bcg`), with the TB cases (`pos`) and non-cases (`neg`) in the vaccinated (`t`) and control
-(`c`) groups:
+Thirteen trials of the BCG vaccine against tuberculosis (Colditz et al., 1994), which glassdelta
+bundles as `dat_bcg()` (metafor's `dat.bcg`). The columns hold the TB cases (`pos`) and non-cases
+(`neg`) in the vaccinated (`t`) and control (`c`) groups:
 
 ```python
-import pandas as pd
 import glassdelta as gd
 
-bcg = pd.DataFrame({
-    "trial": ["Aronson 1948", "Ferguson & Simes 1949", "Rosenthal 1960", "Hart & Sutherland 1977",
-              "Frimodt-Moller 1973", "Stein & Aronson 1953", "Vandiviere 1973", "TPT Madras 1980",
-              "Coetzee & Berjak 1968", "Rosenthal 1961", "Comstock 1974", "Comstock & Webster 1969",
-              "Comstock 1976"],
-    "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
-    "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
-    "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
-    "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
-})
+bcg = gd.dat_bcg()  # a pandas data frame, if pandas is installed
+bcg["study"] = bcg["author"] + ", " + bcg["year"].astype(str)
 
-es = gd.effect_size(bcg, measure="RR", ai="tpos", bi="tneg", ci="cpos", di="cneg", labels="trial")
+es = gd.effect_size(bcg, measure="RR", ai="tpos", bi="tneg", ci="cpos", di="cneg", labels="study")
 m = gd.meta(es)  # random effects, with τ² by REML
 m.forest()
 ```
