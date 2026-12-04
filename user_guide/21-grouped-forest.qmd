@@ -1,0 +1,113 @@
+---
+title: Grouped forest plot
+guide-section: "Moderators"
+---
+
+```{python}
+#| echo: false
+#| output: false
+import great_docs as gd
+
+gd.enable_tbl_preview(n_head=8, n_tail=3)
+```
+
+A grouped forest plot organizes individual studies into labeled subgroup blocks, each followed by
+its own summary row, with an optional overall pooled row at the bottom. It is the natural companion
+to `subgroup()`, turning the numeric results into a single readable figure.
+
+```{python}
+import glassdelta as gd
+
+bcg = gd.dat_bcg()
+# Group the trials by the latitude of their site: "High" is above 30°.
+bcg["latitude"] = ["High" if lat > 30 else "Low" for lat in bcg["ablat"]]
+
+es = gd.effect_size(
+    bcg, measure="OR",
+    ai="tpos", bi="tneg", ci="cpos", di="cneg",
+    labels="author",
+)
+m = gd.meta(es, method="REML")
+sg = gd.subgroup(m, bcg["latitude"])
+```
+
+## Drawing the plot
+
+Call `sg.forest()`. The `SubgroupResult` keeps the groups it was given and, through its
+`original` result, the studies:
+
+```{python}
+sg.forest()
+```
+
+## Reading the plot
+
+The plot follows the same four-column layout as a regular forest plot:
+
+1. **Study**: bold group headers (e.g., "High", "Low"), study labels indented below each header,
+   bold "Subtotal" rows at the end of each group, and an "Overall" row at the bottom.
+2. **Forest**: squares for individual studies (area proportional to within-subgroup weight), CI
+   bars, and diamonds for group subtotals and the overall summary. The dashed vertical line marks
+   the null (OR = 1 here).
+3. **Estimate [CI]**: the numeric point estimate and confidence interval.
+4. **Weight†**: within-subgroup percentage weight (sums to 100 within each group). The dagger is
+   noted in the footer.
+
+The footer shows the Q_between statistic and its p-value.
+
+## Omitting the overall row
+
+Pass `add_overall=False` to show only group subtotals with no overall summary:
+
+```{python}
+sg.forest(add_overall=False)
+```
+
+## Back-transformation
+
+The same `back_transform` parameter as `forest_plot()` controls the x-axis scale. It defaults to
+`True` for the log-scale measures and for `PLO`, `ZCOR` and `PFT`:
+
+```{python}
+sg.forest(back_transform=False)
+```
+
+## SMD example
+
+Grouped forest plots work for any measure. Here is an SMD example with three groups:
+
+```{python}
+import numpy as np
+
+rng = np.random.default_rng(23)
+k = 12
+yi = rng.normal(loc=0.4, scale=0.2, size=k)
+vi = rng.uniform(0.01, 0.04, size=k)
+groups_3 = ["Drug A"] * 4 + ["Drug B"] * 4 + ["Placebo"] * 4
+labels_3 = [f"{g[:1]}{i+1}" for i, g in enumerate(groups_3)]
+
+es3 = gd.EffectSizeResult(yi=yi, vi=vi, measure="SMD", labels=labels_3)
+m3 = gd.meta(es3, method="REML")
+sg3 = gd.subgroup(m3, groups_3)
+sg3.forest()
+```
+
+## Comparison with `sg.plot()`
+
+`SubgroupResult` has two visualization methods:
+
+| Method | Shows | Best for |
+|---|---|---|
+| `sg.plot()` | Group summary diamonds only | Quick comparison of subgroup estimates |
+| `sg.forest()` | All studies organized by subgroup | Publication-ready grouped forest plot |
+
+Use `sg.plot()` when you want a quick visual comparison of subgroup-level estimates. Use
+`sg.forest()` when you want to show the individual study data behind those estimates. As for
+`LooResult` and `CumulativeResult`, `.forest()` is the forest-plot layout and `.plot()` the compact
+summary chart.
+
+## Standalone function
+
+`sg.forest()` is a thin wrapper around the standalone function `gd.grouped_forest_plot(sg)`, and
+`sg.plot()` around `gd.subgroup_plot(sg)`. Each function accepts the same keyword arguments as its
+method and is useful when you need to build the chart outside of a `SubgroupResult` method call.
