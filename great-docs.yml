@@ -16,9 +16,19 @@ hero:
   logo_height: 120px
   badges: false
 
-# Lucide icons prepended to user-guide sidebar entries (keyed by page title).
+# Lucide icons prepended to sidebar entries, matched by their text: the user-guide page
+# titles, the `guide-section` names, and the reference section titles.
+# `tests/test_docs_config.py` checks that every key matches an entry, and that every entry
+# has an icon. Quarto curls apostrophes, so "L’Abbé plot" needs the curly one.
 nav_icons:
   sidebar:
+    # User-guide sections
+    "Getting started": footprints
+    "Core concepts": book-marked
+    "Visualization": chart-line
+    "Advanced models": boxes
+    "Reference": library
+    # User-guide pages (some are also section titles)
     "Get started": compass
     "Installation": download
     "Quick start": rocket
@@ -31,13 +41,11 @@ nav_icons:
     "Sensitivity analysis": flask-conical
     "Subgroup analysis": layers-2
     "Meta-regression": trending-up
-    "Residual plot": trending-up-down
-    "Q-Q plot": align-center
     "Raw means, variability ratios, and CV ratios": bar-chart-2
     "Cumulative meta-analysis": list-ordered
     "Cumulative forest plot": list-checks
     "Trim-and-fill": scissors
-    "Trim-and-fill funnel": triangle-alert
+    "Trim-and-fill funnel plot": triangle-alert
     "Baujat plot": scatter-chart
     "Influence diagnostics": activity
     "Prediction intervals": expand
@@ -45,7 +53,7 @@ nav_icons:
     "Confidence interval for I²": percent
     "LOO forest plot": git-compare
     "Radial plot": circle-dot
-    "L'Abbé plot": scatter-chart
+    "L’Abbé plot": scatter-chart
     "Doi plot": eye
     "GOSH plot": grid-3x3
     "Fail-safe N": shield
@@ -65,6 +73,11 @@ nav_icons:
     "Summary table": table
     "Working with results": file-output
     "Glossary": book-open
+    # Reference sections that no guide page shares
+    "API Index": list
+    "Pooling": combine
+    "Inference": scale
+    "Datasets": database
 
 authors:
   - name: Richard Iannone
@@ -79,62 +92,57 @@ authors:
 reference:
   - title: Effect sizes
     desc: >
-      Compute standardized effect sizes and sampling variances from raw
-      study-level summary statistics. The `cc` parameter applies a continuity
-      correction to any 2×2 table study with a zero cell.
+      Compute effect sizes and their sampling variances from study-level
+      data, as metafor's `escalc()` does, or bring your own `yi` and `vi`. The
+      `cc` parameter applies a continuity correction to studies with a zero
+      count.
     contents:
       - effect_size
       - name: EffectSizeResult
         members: true
 
-  - title: Mantel-Haenszel pooling
-    desc: >
-      Direct pooling of 2×2 table data using the Mantel-Haenszel estimator,
-      with automatic continuity correction for zero cells.
-    contents:
-      - meta_mh
-      - name: MetaMHResult
-        members: true
-
   - title: Pooling
     desc: >
-      Pool effect sizes using inverse-variance weighting under fixed or
-      random effects, with six τ² estimators and optional Hartung-Knapp
-      variance adjustment.
+      Pool effect sizes by inverse-variance weighting under fixed or random
+      effects, with six τ² estimators, the optional Hartung-Knapp adjustment,
+      a prediction interval, and Q-profile confidence intervals for τ² and I².
+      Draw the fit as a forest, radial (Galbraith) or L'Abbé plot.
     contents:
       - meta
       - name: MetaResult
         members: true
       - forest_plot
-
-  - title: Publication bias
-    desc: >
-      Assess funnel-plot asymmetry with Egger's weighted regression test.
-    contents:
-      - egger_test
-      - name: EggerResult
-        members: true
-
-  - title: Sensitivity analysis
-    desc: >
-      Leave-one-out re-fitting to identify influential studies. The radial
-      (Galbraith) plot, L'Abbé plot, Doi plot, and GOSH plot are additional
-      diagnostics available on any `MetaResult`.
-    contents:
-      - loo
-      - loo_plot
-      - loo_forest_plot
       - radial_plot
       - labbe_plot
-      - doi
-      - doi_plot
-      - gosh
-      - gosh_plot
-      - name: LooResult
+
+  - title: Mantel-Haenszel pooling
+    desc: >
+      Pool 2×2 tables (OR, RR or RD) with the Mantel-Haenszel estimator, which
+      uses the raw counts and so suits sparse data and rare events.
+    contents:
+      - meta_mh
+      - name: MetaMHResult
         members: true
-      - name: DoiResult
+
+  - title: Inference
+    desc: >
+      Profile likelihood confidence intervals for the pooled effect, and
+      equivalence testing via TOST.
+    contents:
+      - equiv_test
+      - name: EquivResult
         members: true
-      - name: GoshResult
+      - profile_ci
+      - name: ProfileCIResult
+        members: true
+
+  - title: Power analysis
+    desc: >
+      Compute the expected power of a meta-analytic test, or find the minimum
+      number of studies needed to achieve a target power.
+    contents:
+      - meta_power
+      - name: MetaPowerResult
         members: true
 
   - title: Subgroup analysis
@@ -160,6 +168,44 @@ reference:
       - name: MetaRegResult
         members: true
 
+  - title: Sensitivity analysis
+    desc: >
+      Refit the model without each study in turn (leave-one-out), or on many
+      subsets of the studies (GOSH), to see how much the pooled estimate and
+      the heterogeneity depend on particular studies.
+    contents:
+      - loo
+      - loo_plot
+      - loo_forest_plot
+      - name: LooResult
+        members: true
+      - gosh
+      - gosh_plot
+      - name: GoshResult
+        members: true
+
+  - title: Influence diagnostics
+    desc: >
+      Case-deletion diagnostics, as metafor's `influence()`: externally
+      studentized residuals, DFFITS, Cook's distance, covariance ratios,
+      DFBETAS, leave-one-out τ² and Q, and hat values, with metafor's cutoffs
+      for flagging influential studies.
+    contents:
+      - influence
+      - influence_plot
+      - name: InfluenceResult
+        members: true
+
+  - title: Baujat plot
+    desc: >
+      Each study's contribution to the heterogeneity against its influence on
+      the pooled estimate, as metafor's `baujat()`.
+    contents:
+      - baujat
+      - baujat_plot
+      - name: BaujatResult
+        members: true
+
   - title: Cumulative meta-analysis
     desc: >
       Re-fit the pooled model cumulatively, one study at a time.
@@ -168,6 +214,34 @@ reference:
       - cumulative_plot
       - cumulative_forest_plot
       - name: CumulativeResult
+        members: true
+
+  - title: Publication bias
+    desc: >
+      The funnel plot; tests for funnel-plot asymmetry (Egger's regression,
+      Begg's rank correlation, and the LFK index of the Doi plot); the
+      fail-safe N; and two corrections of the pooled estimate for selective
+      publication, the step-function selection model and p-uniform.
+    contents:
+      - funnel_plot
+      - egger_test
+      - name: EggerResult
+        members: true
+      - begg_test
+      - name: BeggResult
+        members: true
+      - doi
+      - doi_plot
+      - name: DoiResult
+        members: true
+      - failsafe
+      - name: FailsafeResult
+        members: true
+      - selection_model
+      - name: SelectionResult
+        members: true
+      - puniform
+      - name: PuniformResult
         members: true
 
   - title: Trim-and-fill
@@ -179,59 +253,6 @@ reference:
       - name: TrimFillResult
         members: true
 
-  - title: Baujat plot
-    desc: >
-      Diagnostic scatter of Q contribution vs. influence on the pooled estimate.
-    contents:
-      - baujat
-      - baujat_plot
-      - name: BaujatResult
-        members: true
-
-  - title: Influence diagnostics
-    desc: >
-      Per-study leverage, externally studentized residuals, Cook's D, DFFITS,
-      and LOO heterogeneity statistics.
-    contents:
-      - influence
-      - influence_plot
-      - name: InfluenceResult
-        members: true
-
-  - title: Prediction intervals, τ² CI, and I² CI
-    desc: >
-      Prediction interval for a future study's true effect, Q-profile
-      confidence interval for the between-study variance τ², and the derived
-      confidence interval for I².
-    contents:
-      - name: MetaResult
-        members:
-          - pred_low
-          - pred_high
-          - tau2_ci_low
-          - tau2_ci_high
-          - i2_ci_low
-          - i2_ci_high
-
-  - title: Publication bias
-    desc: >
-      Rank-based and regression-based tests for funnel-plot asymmetry,
-      complementing the visual contour-enhanced funnel plot.
-    contents:
-      - funnel_plot
-      - begg_test
-      - name: BeggResult
-        members: true
-      - egger_test
-      - name: EggerResult
-        members: true
-      - failsafe
-      - name: FailsafeResult
-        members: true
-      - selection_model
-      - name: SelectionResult
-        members: true
-
   - title: Multilevel meta-analysis
     desc: >
       Three-level model for clustered or nested effect sizes, partitioning
@@ -239,16 +260,6 @@ reference:
     contents:
       - meta3
       - name: Meta3Result
-        members: true
-
-  - title: Publication bias
-    desc: >
-      Step-function selection model that corrects the pooled estimate for
-      publication bias by modelling selective reporting as a function of
-      study p-values.
-    contents:
-      - selection_model
-      - name: SelectionResult
         members: true
 
   - title: Multivariate meta-analysis
@@ -260,24 +271,6 @@ reference:
       - name: MvmetaResult
         members: true
 
-  - title: Power analysis
-    desc: >
-      Compute the expected power of a meta-analytic test, or find the minimum
-      number of studies needed to achieve a target power.
-    contents:
-      - meta_power
-      - name: MetaPowerResult
-        members: true
-
-  - title: Publication bias
-    desc: >
-      p-uniform corrects the pooled estimate for publication bias using the
-      distribution of p-values from statistically significant studies.
-    contents:
-      - puniform
-      - name: PuniformResult
-        members: true
-
   - title: Robust variance estimation
     desc: >
       Sandwich standard errors for pooled effects and meta-regression
@@ -285,18 +278,6 @@ reference:
     contents:
       - rve
       - name: RveResult
-        members: true
-
-  - title: Inference
-    desc: >
-      Profile likelihood confidence intervals for the pooled effect, and
-      equivalence testing via TOST.
-    contents:
-      - equiv_test
-      - name: EquivResult
-        members: true
-      - profile_ci
-      - name: ProfileCIResult
         members: true
 
   - title: Working with results
@@ -310,3 +291,10 @@ reference:
       - name: Summary
         members: true
       - summary_table
+
+  - title: Datasets
+    desc: >
+      Example data from R's metafor, returned as a new data frame in pandas,
+      polars or PyArrow.
+    contents:
+      - dat_bcg
