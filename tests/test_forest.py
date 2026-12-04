@@ -63,6 +63,12 @@ class TestBackTransform:
         # X label should be the back-transformed label
         assert "Odds Ratio" in spec_str
 
+    def test_logit_proportions_by_default(self) -> None:
+        # PLO back-transforms through the inverse logit: the null line sits at a proportion of 0.5.
+        es = EffectSizeResult(yi=YI.copy(), vi=VI.copy(), measure="PLO")
+        spec_str = str(forest_plot(_result(es)).to_dict())
+        assert "Proportion" in spec_str and "{'x': 0.5}" in spec_str
+
     def test_smd_no_back_transform_by_default(self) -> None:
         es = _es("SMD")
         result = _result(es)
