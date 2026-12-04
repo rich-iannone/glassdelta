@@ -90,15 +90,9 @@ def forest_plot(
     Draw a forest plot for BCG-trial log odds ratios pooled with REML:
 
     ```{python}
-    import pandas as pd
     import glassdelta as gd
 
-    bcg = pd.DataFrame({
-        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
-        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
-        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
-        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
-    })
+    bcg = gd.dat_bcg()
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es, method="REML")
     m.forest()
@@ -482,15 +476,9 @@ def loo_plot(
     Plot leave-one-out sensitivity for BCG-trial log odds ratios:
 
     ```{python}
-    import pandas as pd
     import glassdelta as gd
 
-    bcg = pd.DataFrame({
-        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
-        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
-        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
-        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
-    })
+    bcg = gd.dat_bcg()
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es, method="REML")
     loo_result = gd.loo(m)
@@ -669,15 +657,9 @@ def loo_forest_plot(
     LOO forest plot for the BCG vaccine trials:
 
     ```{python}
-    import pandas as pd
     import glassdelta as gd
 
-    bcg = pd.DataFrame({
-        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
-        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
-        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
-        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
-    })
+    bcg = gd.dat_bcg()
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es, method="REML")
     lr = gd.loo(m)
@@ -900,17 +882,10 @@ def subgroup_plot(
     Compare BCG vaccine trials by latitude band:
 
     ```{python}
-    import pandas as pd
     import glassdelta as gd
 
-    bcg = pd.DataFrame({
-        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
-        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
-        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
-        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
-        "latitude": ["High", "High", "High", "High", "Low", "Low",
-                     "Low", "Low", "Low", "High", "Low", "High", "Low"],
-    })
+    bcg = gd.dat_bcg()
+    bcg["latitude"] = ["High" if lat > 30 else "Low" for lat in bcg["ablat"]]
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es, method="REML")
     sg = gd.subgroup(m, bcg["latitude"])
@@ -1088,24 +1063,10 @@ def grouped_forest_plot(
     Examples
     --------
     ```{python}
-    import pandas as pd
     import glassdelta as gd
 
-    bcg = pd.DataFrame({
-        "author": [
-            "Aronson", "Ferguson & Simes", "Rosenthal et al",
-            "Hart & Sutherland", "Frimodt-Moller et al", "Stein & Aronson",
-            "Vandiviere et al", "TPT Madras", "Coetzee & Berjak",
-            "Rosenthal et al", "Comstock et al", "Comstock & Webster",
-            "Comstock et al",
-        ],
-        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
-        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
-        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
-        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
-        "latitude": ["High", "High", "High", "High", "Low", "Low",
-                     "Low", "Low", "Low", "High", "Low", "High", "Low"],
-    })
+    bcg = gd.dat_bcg()
+    bcg["latitude"] = ["High" if lat > 30 else "Low" for lat in bcg["ablat"]]
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg",
                         labels="author")
     m = gd.meta(es, method="REML")
@@ -1603,15 +1564,9 @@ def cumulative_forest_plot(
     Draw a cumulative forest plot for BCG-trial log odds ratios:
 
     ```{python}
-    import pandas as pd
     import glassdelta as gd
 
-    bcg = pd.DataFrame({
-        "tpos": [4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27],
-        "tneg": [119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886],
-        "cpos": [11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29],
-        "cneg": [128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825],
-    })
+    bcg = gd.dat_bcg()
     es = gd.effect_size(bcg, measure="OR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
     m = gd.meta(es, method="REML")
     m_cum = gd.cumulative(m)
