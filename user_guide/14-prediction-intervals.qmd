@@ -1,6 +1,6 @@
 ---
 title: Prediction intervals
-guide-section: "Core concepts"
+guide-section: "Inference"
 ---
 
 ```{python}
