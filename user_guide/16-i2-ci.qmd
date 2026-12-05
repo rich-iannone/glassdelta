@@ -98,9 +98,7 @@ import numpy as np
 
 yi5 = es.yi[:5]
 vi5 = es.vi[:5]
-from glassdelta._effect_sizes import EffectSizeResult
-
-es5 = EffectSizeResult(yi=yi5, vi=vi5, measure="OR")
+es5 = gd.EffectSizeResult(yi=yi5, vi=vi5, measure="OR")
 m5 = gd.meta(es5, method="REML")
 print(f"k = {m5.k}   I² = {m5.i2:.1f}%   95%CI = [{m5.i2_ci_low:.1f}%, {m5.i2_ci_high:.1f}%]")
 ```
