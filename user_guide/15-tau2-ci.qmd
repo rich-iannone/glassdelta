@@ -103,9 +103,7 @@ import numpy as np
 
 yi_hom = np.full(8, 0.3)
 vi_hom = np.full(8, 0.05)
-from glassdelta._effect_sizes import EffectSizeResult
-
-es_hom = EffectSizeResult(yi=yi_hom, vi=vi_hom, measure="SMD")
+es_hom = gd.EffectSizeResult(yi=yi_hom, vi=vi_hom, measure="SMD")
 m_hom = gd.meta(es_hom, method="REML")
 print(
     f"τ² = {m_hom.tau2:.4f}, CI = [{m_hom.tau2_ci_low:.4f}, {m_hom.tau2_ci_high:.4f}]"
