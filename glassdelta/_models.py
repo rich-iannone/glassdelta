@@ -322,7 +322,7 @@ class MetaResult(Result):
             X-axis label. Inferred from the measure when omitted.
         back_transform : bool, optional
             Show effects back-transformed to the original scale: exponentiated for log-scale
-            measures (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse
+            measures (`OR`, `RR`, `IRR`, `IRLN`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse
             logit for `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True`
             for these measures and `False` otherwise.
         add_pi : bool
@@ -356,7 +356,7 @@ class MetaResult(Result):
         *,
         x_label: str | None = None,
         back_transform: bool | None = None,
-        add_contours: bool = True,
+        add_contours: bool = False,
         width: int = 500,
     ) -> Any:
         """Render a funnel plot for visual assessment of publication bias.
@@ -367,12 +367,12 @@ class MetaResult(Result):
             X-axis label. Inferred from the measure when omitted.
         back_transform : bool, optional
             Show effects back-transformed to the original scale: exponentiated for log-scale
-            measures (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse
+            measures (`OR`, `RR`, `IRR`, `IRLN`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse
             logit for `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to
             `False`, as the transformed scale is conventional for funnel plots.
         add_contours : bool
-            Overlay significance contour lines at p = 0.10, 0.05, and 0.01.
-            Default `True`.
+            Overlay significance contour lines at p = 0.10, 0.05, and 0.01. Defaults to `False`,
+            as in metafor.
         width : int
             Total chart width in pixels. Default 500.
 
@@ -483,21 +483,9 @@ class MetaResult(Result):
         -------
         EggerResult
         """
-        keep = self._keep
-        if ni is not None and keep is not None:
-            ni_arr = np.asarray(ni, dtype=np.float64)
-            ni = ni_arr[keep] if ni_arr.shape == keep.shape else ni_arr
         from glassdelta._pubbias import egger_test
 
-        return egger_test(
-            self.es,
-            model=model,
-            predictor=predictor,
-            ni=ni,
-            method=self.method,
-            hartung_knapp=self.hartung_knapp,
-            conf_level=self.conf_level,
-        )
+        return egger_test(self, model=model, predictor=predictor, ni=ni)
 
     def begg_test(self) -> Any:
         """Begg & Mazumdar's rank correlation test on the studies of this result.
@@ -511,7 +499,7 @@ class MetaResult(Result):
         """
         from glassdelta._pubbias import begg_test
 
-        return begg_test(self.es)
+        return begg_test(self)
 
     def trimfill(
         self,
