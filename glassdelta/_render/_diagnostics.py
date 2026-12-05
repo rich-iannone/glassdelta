@@ -744,9 +744,9 @@ def gosh_plot(
         Output of `gosh()`.
     back_transform : bool, optional
         Show effects back-transformed to the original scale: exponentiated for log-scale measures
-        (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for `PLO`,
-        `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these measures
-        and `False` otherwise.
+        (`OR`, `RR`, `IRR`, `IRLN`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for
+        `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these
+        measures and `False` otherwise.
     width : int
         Chart width in pixels. Default 500.
     height : int
