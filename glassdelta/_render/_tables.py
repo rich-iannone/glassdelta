@@ -28,9 +28,9 @@ def summary_table(
         and the other analyses.
     back_transform : bool, optional
         Show effects back-transformed to the original scale: exponentiated for log-scale measures
-        (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for `PLO`,
-        `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these measures
-        and `False` otherwise. Results without effect-size estimates ignore it.
+        (`OR`, `RR`, `IRR`, `IRLN`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for
+        `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these
+        measures and `False` otherwise. Results without effect-size estimates ignore it.
     digits : int
         Decimal places for numeric values. Default 4.
 
