@@ -7,6 +7,7 @@ Citations are given per function for the audience that cites methods.
 from __future__ import annotations
 
 import warnings
+from collections.abc import Iterable
 from typing import Any
 
 import narwhals as nw
@@ -206,7 +207,7 @@ def _calc_rd(
     return yi, vi
 
 
-def _calc_praw(
+def _calc_pr(
     xi: NDArray[_F64],
     ni: NDArray[_F64],
 ) -> tuple[NDArray[_F64], NDArray[_F64]]:
@@ -220,7 +221,7 @@ def _calc_praw(
     return yi, vi
 
 
-def _calc_ir(
+def _calc_irln(
     xi: NDArray[_F64],
     ti: NDArray[_F64],
 ) -> tuple[NDArray[_F64], NDArray[_F64]]:
@@ -456,10 +457,10 @@ _REQUIRED_COLS: dict[str, list[str]] = {
     "PETO": ["ai", "bi", "ci", "di"],
     "COR": ["ri", "ni"],
     "PLO": ["xi", "ni"],
-    "PRAW": ["xi", "ni"],
+    "PR": ["xi", "ni"],
     "PFT": ["xi", "ni"],
     "IRR": ["x1i", "t1i", "x2i", "t2i"],
-    "IR": ["xi", "ti"],
+    "IRLN": ["xi", "ti"],
     "ZCOR": ["ri", "ni"],
     "SMCR": ["m1i", "m2i", "sd1i", "ni", "ri"],
     "SMCC": ["m1i", "m2i", "sd1i", "sd2i", "ni", "ri"],
@@ -468,6 +469,24 @@ _REQUIRED_COLS: dict[str, list[str]] = {
     "CVR": ["m1i", "m2i", "sd1i", "sd2i", "n1i", "n2i"],
     "VR": ["sd1i", "sd2i", "n1i", "n2i"],
 }
+
+
+# Codes that mean something else in metafor, or nothing there, with what to use instead.
+_MEASURE_HINTS: dict[str, str] = {
+    "PRAW": 'The raw proportion is "PR", as in metafor.',
+    "IR": (
+        "metafor's \"IR\" is the raw incidence rate, which glassdelta doesn't compute; the log "
+        'incidence rate is "IRLN".'
+    ),
+}
+
+
+def _unknown_measure(measure: str, valid: Iterable[str]) -> ValueError:
+    """The error for an unknown `measure`, with a hint if it is a known mistake."""
+    if measure in _MEASURE_HINTS:
+        return ValueError(f"Unknown measure {measure!r}. {_MEASURE_HINTS[measure]}")
+    names = ", ".join(f'"{m}"' for m in sorted(valid))
+    return ValueError(f"Unknown measure {measure!r}. Valid measures: {names}.")
 
 
 # Input checks from metafor's `escalc()`: (column keys, failing condition, message).
@@ -505,7 +524,7 @@ def _check_inputs(measure: str, cols: dict[str, NDArray[_F64]], labels: list[str
                 bad |= np.abs(x) > 1
         fail(bad, message)
     if "ni" in cols:
-        proportion = measure in ("PLO", "PRAW", "PFT")
+        proportion = measure in ("PLO", "PR", "PFT")
         size = "group sizes" if proportion else "sample sizes"
         fail(cols["ni"] <= 0, f"One or more {size} are <= 0")
         if proportion:
@@ -523,9 +542,9 @@ def _sample_sizes(measure: str, cols: dict[str, NDArray[_F64]]) -> NDArray[_F64]
         return cols["ai"] + cols["bi"] + cols["ci"] + cols["di"]
     if measure == "IRR":
         return cols["t1i"] + cols["t2i"]
-    if measure == "IR":
+    if measure == "IRLN":
         return cols["ti"].copy()
-    return cols["ni"].copy()  # COR, ZCOR, PLO, PRAW, PFT, SMCR, SMCC, MN
+    return cols["ni"].copy()  # COR, ZCOR, PLO, PR, PFT, SMCR, SMCC, MN
 
 
 # ── Result object ─────────────────────────────────────────────────────────────
@@ -551,9 +570,9 @@ class EffectSizeResult(Result):
     ni : ndarray, shape (k,), or None
         Study sample sizes, as metafor's `escalc()` records them (its `ni` attribute) for the
         sample-size predictors of `egger_test()`: the total of both groups (or all four cells of
-        a 2×2 table), the single-group n, or the total person-time for `"IR"` and `"IRR"`. Counts
-        are taken before any continuity correction. `None` for precomputed effects without
-        `ni`.
+        a 2×2 table), the single-group n, or the total person-time for `"IRLN"` and `"IRR"`.
+        Counts are taken before any continuity correction. `None` for precomputed effects
+        without `ni`.
     inputs : dict[str, ndarray] or None
         The study data the effects were computed from, keyed by `effect_size()`'s column
         arguments (`ai`, `bi`, `ci` and `di` for a 2×2 table) and taken before any continuity
@@ -693,10 +712,10 @@ def effect_size(
         * `"PETO"`: Peto's log odds ratio for rare events (2x2 table)
         * `"COR"`: raw correlation coefficient r
         * `"PLO"`: logit-transformed proportion
-        * `"PRAW"`: raw (untransformed) proportion (metafor's `"PR"`)
+        * `"PR"`: raw (untransformed) proportion
         * `"PFT"`: Freeman-Tukey double arcsine transformation for proportions
         * `"IRR"`: log incidence rate ratio (two-group)
-        * `"IR"`: log incidence rate (single-group; metafor's `"IRLN"`)
+        * `"IRLN"`: log incidence rate (single-group)
         * `"ZCOR"`: Fisher's z (back-transforms to correlation r via tanh)
         * `"SMCR"`: standardized mean change for pre-post designs, standardized by `sd1i`
         * `"SMCC"`: standardized mean change for pre-post designs, standardized by the SD of the
@@ -714,8 +733,8 @@ def effect_size(
         Continuity correction for zero counts, applied study by study as metafor's `escalc()` does
         by default (`add=1/2, to="only0"`): to all four cells of a 2×2 table with a zero cell
         (`"OR"`, `"RR"`, `"RD"`, `"PETO"`); to `xi` and `ni - xi` when `xi` is 0 or `ni`
-        (`"PLO"`, `"PRAW"`); to both counts when either is zero (`"IRR"`); and to a zero count
-        (`"IR"`). `"PFT"` needs no correction. Default 0.5 (Gart & Zweifel, 1967; Woolf, 1955).
+        (`"PLO"`, `"PR"`); to both counts when either is zero (`"IRR"`); and to a zero count
+        (`"IRLN"`). `"PFT"` needs no correction. Default 0.5 (Gart & Zweifel, 1967; Woolf, 1955).
         Set to `None` to disable — use only when you are certain no zero counts are present, as
         log-scale measures are undefined otherwise. Not used for precomputed effects.
     labels : str, optional
@@ -727,9 +746,9 @@ def effect_size(
         * `"SMD"`, `"MD"`: `m1i`, `sd1i`, `n1i`, `m2i`, `sd2i`, `n2i`
         * `"OR"`, `"RR"`, `"RD"`, `"PETO"`: `ai`, `bi`, `ci`, `di`
         * `"COR"`, `"ZCOR"`: `ri`, `ni`
-        * `"PLO"`, `"PRAW"`, `"PFT"`: `xi`, `ni`
+        * `"PLO"`, `"PR"`, `"PFT"`: `xi`, `ni`
         * `"IRR"`: `x1i`, `t1i`, `x2i`, `t2i`
-        * `"IR"`: `xi`, `ti`
+        * `"IRLN"`: `xi`, `ti`
         * `"SMCR"`: `m1i`, `m2i`, `sd1i`, `ni`, `ri`
         * `"SMCC"`: `m1i`, `m2i`, `sd1i`, `sd2i`, `ni`, `ri`
         * `"ROM"`, `"CVR"`: `m1i`, `m2i`, `sd1i`, `sd2i`, `n1i`, `n2i`
@@ -825,8 +844,7 @@ def effect_size(
     if measure == "GEN":
         raise ValueError('measure="GEN" is for precomputed effects: pass `yi` and `vi` or `sei`.')
     if measure not in _REQUIRED_COLS:
-        valid = ", ".join(f'"{m}"' for m in sorted(_REQUIRED_COLS))
-        raise ValueError(f"Unknown measure {measure!r}. Valid measures: {valid}.")
+        raise _unknown_measure(measure, _REQUIRED_COLS)
 
     required = _REQUIRED_COLS[measure]
     missing = [key for key in required if key not in col_args]
@@ -882,8 +900,7 @@ def _precomputed(
     else:
         measure = measure.upper()
         if measure != "GEN" and measure not in _REQUIRED_COLS:
-            valid = ", ".join(f'"{m}"' for m in sorted([*_REQUIRED_COLS, "GEN"]))
-            raise ValueError(f"Unknown measure {measure!r}. Valid measures: {valid}.")
+            raise _unknown_measure(measure, [*_REQUIRED_COLS, "GEN"])
 
     yi = _arr(frame[col_args["yi"]])
     if "vi" in col_args:
@@ -945,7 +962,7 @@ def _compute(
         zero_mask = (cols["ai"] == 0) | (cols["bi"] == 0) | (cols["ci"] == 0) | (cols["di"] == 0)
         for key in ("ai", "bi", "ci", "di"):
             cols[key] = np.where(zero_mask, cols[key] + cc, cols[key])
-    elif cc is not None and measure in {"PLO", "PRAW"}:
+    elif cc is not None and measure in {"PLO", "PR"}:
         zero_mask = (cols["xi"] == 0) | (cols["xi"] == cols["ni"])
         cols["xi"] = np.where(zero_mask, cols["xi"] + cc, cols["xi"])
         cols["ni"] = np.where(zero_mask, cols["ni"] + 2.0 * cc, cols["ni"])
@@ -953,7 +970,7 @@ def _compute(
         zero_mask = (cols["x1i"] == 0) | (cols["x2i"] == 0)
         cols["x1i"] = np.where(zero_mask, cols["x1i"] + cc, cols["x1i"])
         cols["x2i"] = np.where(zero_mask, cols["x2i"] + cc, cols["x2i"])
-    elif cc is not None and measure == "IR":
+    elif cc is not None and measure == "IRLN":
         cols["xi"] = np.where(cols["xi"] == 0, cols["xi"] + cc, cols["xi"])
 
     with np.errstate(all="ignore"):
@@ -1017,14 +1034,14 @@ def _dispatch(measure: str, cols: dict[str, NDArray[_F64]]) -> tuple[NDArray[_F6
         yi, vi = _calc_cor(cols["ri"], cols["ni"])
     elif measure == "PLO":
         yi, vi = _calc_plo(cols["xi"], cols["ni"])
-    elif measure == "PRAW":
-        yi, vi = _calc_praw(cols["xi"], cols["ni"])
+    elif measure == "PR":
+        yi, vi = _calc_pr(cols["xi"], cols["ni"])
     elif measure == "PFT":
         yi, vi = _calc_pft(cols["xi"], cols["ni"])
     elif measure == "IRR":
         yi, vi = _calc_irr(cols["x1i"], cols["t1i"], cols["x2i"], cols["t2i"])
-    elif measure == "IR":
-        yi, vi = _calc_ir(cols["xi"], cols["ti"])
+    elif measure == "IRLN":
+        yi, vi = _calc_irln(cols["xi"], cols["ti"])
     elif measure == "ZCOR":
         yi, vi = _calc_zcor(cols["ri"], cols["ni"])
     elif measure == "SMCR":
