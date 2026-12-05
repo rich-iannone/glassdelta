@@ -56,7 +56,7 @@ gd.summary_table(m.loo())
 
 ## Back-transformation
 
-For the log-scale measures (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`),
+For the log-scale measures (`OR`, `RR`, `IRR`, `IRLN`, `ROM`, `PETO`, `CVR`, `VR`),
 `back_transform` defaults to `True`, adding exponentiated rows alongside the log-scale estimate.
 `PLO` estimates are back-transformed to proportions through the inverse logit, `ZCOR` estimates are back-transformed to correlations through `tanh`, and `PFT` estimates to
 proportions through the inverse arcsine. Set `back_transform` explicitly to override:
