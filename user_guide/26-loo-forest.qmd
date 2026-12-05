@@ -58,7 +58,7 @@ For log-scale measures (OR, RR, IRR, …) the x-axis shows exponentiated values 
 ratios, …) while Δ is reported on the underlying log scale. This keeps Δ symmetric: excluding a
 study that inflates the estimate gives Δ < 0 of the same magnitude regardless of direction.
 
-For raw-scale measures (SMD, MD, RD, PRAW) Δ is on the natural scale.
+For raw-scale measures (SMD, MD, RD, PR) Δ is on the natural scale.
 
 ## Back-transformation
 
