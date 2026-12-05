@@ -112,7 +112,7 @@ class SubgroupResult(Result):
             X-axis label. Inferred from the measure when omitted.
         back_transform : bool, optional
             Show effects back-transformed to the original scale: exponentiated for log-scale
-            measures (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse
+            measures (`OR`, `RR`, `IRR`, `IRLN`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse
             logit for `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True`
             for these measures and `False` otherwise.
         add_overall : bool
@@ -152,7 +152,7 @@ class SubgroupResult(Result):
             X-axis label. Inferred from the measure when omitted.
         back_transform : bool, optional
             Show effects back-transformed to the original scale: exponentiated for log-scale
-            measures (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse
+            measures (`OR`, `RR`, `IRR`, `IRLN`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse
             logit for `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True`
             for these measures and `False` otherwise.
         width : int
@@ -611,7 +611,7 @@ class MetaRegResult(Result):
             Y-axis label. Inferred from the measure when omitted.
         back_transform : bool, optional
             Show effects back-transformed to the original scale: exponentiated for log-scale
-            measures (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse
+            measures (`OR`, `RR`, `IRR`, `IRLN`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse
             logit for `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True`
             for these measures and `False` otherwise.
         width : int
