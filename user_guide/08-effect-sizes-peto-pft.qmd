@@ -68,7 +68,7 @@ for label, yi, vi in zip(es.labels, es.yi, es.vi):
 ## Freeman-Tukey double arcsine for proportions
 
 The **Freeman-Tukey double arcsine** transformation (`"PFT"`) is a variance-stabilising
-transformation for a single proportion. It is more stable than the raw arcsine (and than `"PRAW"`)
+transformation for a single proportion. It is more stable than the raw arcsine (and than `"PR"`)
 when sample sizes are small or event proportions are close to 0 or 1.
 
 Use `"PFT"` when:
@@ -78,7 +78,7 @@ Use `"PFT"` when:
 - You want automatic variance stabilisation without a logit link.
 
 Prefer `"PLO"` (logit proportion) when you want a model that maps naturally onto a logistic
-regression framework. Use `"PRAW"` only when proportions are comfortably away from 0 and 1 and
+regression framework. Use `"PR"` only when proportions are comfortably away from 0 and 1 and
 sample sizes are large.
 
 ### Back-transform caveat
