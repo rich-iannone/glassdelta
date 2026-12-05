@@ -304,6 +304,26 @@ class TestEggerTestMethod:
         eg = m.egger_test(predictor="ni", ni=n)
         assert eg.bias == pytest.approx(egger_test(_bcg(), predictor="ni", ni=n).bias)
 
+    def test_function_takes_meta_result(self) -> None:
+        # As metafor's regtest() on a fitted model.
+        m = meta(_bcg(), method="DL", hartung_knapp=True, conf_level=0.9)
+        eg = egger_test(m)
+        assert (eg.method, eg.df, eg.conf_level) == ("DL", 11, 0.9)
+        assert eg.stat == m.egger_test().stat
+        assert eg.stat == egger_test(_bcg(), method="DL", hartung_knapp=True).stat
+
+    def test_explicit_settings_override_the_fit(self) -> None:
+        eg = egger_test(
+            meta(_bcg(), method="DL", hartung_knapp=True), method="REML", hartung_knapp=False
+        )
+        ref = egger_test(_bcg())
+        assert (eg.method, eg.df) == ("REML", None)
+        assert eg.stat == pytest.approx(ref.stat, rel=1e-12)
+
+    def test_rejects_other_input(self) -> None:
+        with pytest.raises(TypeError, match="EffectSizeResult or a MetaResult; got list"):
+            egger_test([0.1, 0.2, 0.3])  # type: ignore[arg-type]
+
 
 # ── funnel_plot ───────────────────────────────────────────────────────────────
 
@@ -450,6 +470,17 @@ class TestBeggTest:
         bg = gd.begg_test(_es6())
         assert isinstance(bg, gd.BeggResult)
 
+    def test_takes_meta_result(self) -> None:
+        # As metafor's ranktest() on a fitted model: the studies, whatever the τ² method.
+        bg = begg_test(meta(_bcg(), method="DL"))
+        ref = begg_test(_bcg())
+        assert (bg.tau, bg.pval, bg.k) == (ref.tau, ref.pval, ref.k)
+        assert meta(_bcg()).begg_test().tau == ref.tau
+
+    def test_rejects_other_input(self) -> None:
+        with pytest.raises(TypeError, match="EffectSizeResult or a MetaResult"):
+            begg_test([0.1, 0.2, 0.3])  # type: ignore[arg-type]
+
     def test_repr_contains_begg_result(self) -> None:
         bg = begg_test(_es6())
         assert "BeggResult" in repr(bg)
@@ -490,6 +521,12 @@ class TestBeggTest:
 
 
 class TestFunnelContours:
+    def test_no_contours_by_default(self) -> None:
+        # As metafor's funnel(), which draws contours only when given `level=`.
+        result = meta(_es6())
+        assert funnel_plot(result).to_dict() == funnel_plot(result, add_contours=False).to_dict()
+        assert result.funnel().to_dict() == funnel_plot(result).to_dict()
+
     def test_add_contours_true_differs_from_false(self) -> None:
         es = _es6()
         result = meta(es)
