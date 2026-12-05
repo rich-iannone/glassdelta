@@ -78,7 +78,7 @@ dev = [
     "vl-convert-python>=1.9",
 ]
 docs = [
-    "great-docs @ git+https://github.com/posit-dev/great-docs.git@main",
+    "great-docs>=0.17",
     "jupyter",
     "nbclient",
     "nbformat",
