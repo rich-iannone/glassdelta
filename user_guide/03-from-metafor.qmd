@@ -98,10 +98,8 @@ profile-likelihood CI for μ), which metafor doesn't have.
 | `cumul(res, order = year)` | `cumulative(m, order=np.argsort(year, kind="stable"))` |
 | `gosh(res, subsets = 1e6)` | `gosh(m, max_subsets=1_000_000)` |
 
-The column arguments are metafor's, and so are the measure codes, except two: a raw proportion
-is `"PRAW"` (metafor: `"PR"`), and `"IR"` is the log incidence rate (metafor: `"IRLN"`; its
-`"IR"` is the raw rate). The [Effect sizes](04-effect-sizes.qmd) page lists the columns for each
-measure.
+The column arguments and the measure codes are metafor's. The [Effect sizes](04-effect-sizes.qmd)
+page lists the columns for each measure.
 
 Moderators are a dict of arrays or a data frame rather than a formula. String and categorical
 moderators are dummy-coded as R's `factor()` codes them, with the first level as the reference.
