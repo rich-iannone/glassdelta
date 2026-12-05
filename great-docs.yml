@@ -7,13 +7,7 @@ site_url: "https://rich-iannone.github.io/glassdelta/"
 
 dynamic: true
 
-logo:
-  light: assets/glassdelta_logo_light.png
-  dark: assets/glassdelta_logo_dark.png
-
 hero:
-  name: false
-  logo_height: 120px
   badges: false
 
 # Lucide icons prepended to sidebar entries, matched by their text: the user-guide page
@@ -41,7 +35,7 @@ nav_icons:
     "Pooling models": layers
     "Forest plots": chart-gantt
     "Grouped forest plot": layout-list
-    "Funnel plots and publication bias": filter
+    "Funnel plots": filter
     "Sensitivity analysis": flask-conical
     "Subgroup analysis": layers-2
     "Meta-regression": trending-up
