@@ -334,7 +334,7 @@ def test_swapping_groups_flips_mean_difference(measure, df):
     np.testing.assert_allclose(b.vi, a.vi, rtol=1e-12)
 
 
-@pytest.mark.parametrize("measure", ["PLO", "PRAW", "PFT"])
+@pytest.mark.parametrize("measure", ["PLO", "PR", "PFT"])
 @PROPS
 @given(
     xn=st.lists(
@@ -349,7 +349,7 @@ def test_complementary_proportion(measure, xn):
     df["yi_c"] = df["ni"] - df["xi"]
     a = gd.effect_size(df, measure=measure, xi="xi", ni="ni")
     b = gd.effect_size(df, measure=measure, xi="yi_c", ni="ni")
-    expected = {"PLO": -a.yi, "PRAW": 1.0 - a.yi, "PFT": np.pi / 2 - a.yi}[measure]
+    expected = {"PLO": -a.yi, "PR": 1.0 - a.yi, "PFT": np.pi / 2 - a.yi}[measure]
     np.testing.assert_allclose(b.yi, expected, rtol=1e-12, atol=1e-12)
     np.testing.assert_allclose(b.vi, a.vi, rtol=1e-12)
 
