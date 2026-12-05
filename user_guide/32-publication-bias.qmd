@@ -16,11 +16,14 @@ depends on the direction or significance of its results. In a meta-analysis
 this inflates the pooled estimate and distorts heterogeneity statistics.
 GlassDelta provides complementary tools:
 
-- **Funnel plot**: visual assessment via symmetry
+- **Funnel plot**: visual assessment via symmetry (see the
+  [Funnel plots](33-funnel-plots.qmd) guide)
 - **Egger's test**: regression-based asymmetry test (weighted on precision)
 - **Begg's test**: rank-based asymmetry test (non-parametric)
 - **Trim-and-fill**: sensitivity analysis with imputed studies (see the
   [Trim-and-fill](34-trimfill.qmd) guide)
+
+This page covers the two tests.
 
 ```{python}
 import glassdelta as gd
@@ -35,41 +38,64 @@ es = gd.effect_size(
 m = gd.meta(es, method="REML")
 ```
 
-## Contour-enhanced funnel plot
-
-`m.funnel()` overlays three significance contour lines (at p = 0.10,
-0.05, and 0.01 relative to the null) alongside the usual CI funnel. Studies
-that fall outside the contours are statistically significant on their own.
-If the asymmetry clusters in the non-significant region, publication bias is
-a more likely explanation than heterogeneity.
-
-```{python}
-m.funnel()
-```
-
-The footer shows both Egger's and Begg's tests automatically. Pass
-`add_contours=False` to suppress the contour lines:
-
-```{python}
-m.funnel(add_contours=False)
-```
-
 ## Egger's test
 
-`egger_test()` regresses the effects on their standard errors ($y_i = b_0 + b_1 \text{se}_i$)
-and tests whether the `bias` coefficient b₁ is zero. This is equivalent to the intercept of
-Egger's original regression of the standardized effect ($y_i / \text{se}_i$) on precision
-($1/\text{se}_i$). A non-zero b₁ indicates asymmetry. The default (`model="rma"`) allows for
-residual heterogeneity, as metafor's `regtest()` does; `model="lm"` gives the classic test.
+`egger_test()` regresses the effects on their standard errors,
+
+$$y_i = b_0 + b_1 \cdot se_i + \varepsilon_i,$$
+
+and tests H₀: b₁ = 0. A non-zero `bias` coefficient b₁ indicates asymmetry: smaller (less
+precise) studies report systematically different effects. b₁ is the same quantity as the
+intercept in Egger's original regression of $y_i / se_i$ on $1 / se_i$. The intercept b₀ is
+the *limit estimate*, the expected effect for a study with $se_i \to 0$. The test requires
+k ≥ 3 studies.
+
+By default (`model="rma"`) the regression is a mixed-effects meta-regression with weights
+$1 / (v_i + \tau^2)$ and a z-test, matching `regtest()` in metafor. `model="lm"` gives the
+classic Egger et al. (1997) test: weights $1 / v_i$, a multiplicative residual variance, and a
+t-test on k − 2 degrees of freedom.
 
 ```{python}
 eg = gd.egger_test(es)
 eg
 ```
 
-Egger's test has low power when k < 10 and inflated type-I error in the
-presence of heterogeneity. Interpret cautiously for the BCG data (k = 13,
-high heterogeneity).
+The classic version:
+
+```{python}
+gd.egger_test(es, model="lm")
+```
+
+### Using the model's settings
+
+Given a fitted model, `egger_test()` uses its studies and takes its τ² method, Hartung-Knapp
+setting and confidence level, as `regtest()` does when given a fitted model in metafor.
+`m.egger_test()` is the same test:
+
+```{python}
+m_hk = gd.meta(es, method="DL", hartung_knapp=True)
+gd.egger_test(m_hk)
+```
+
+### Other predictors
+
+`predictor` swaps the standard error for another measure of precision, as in
+`regtest()`: the sampling variance (`"vi"`), or the sample size n (`"ni"`) and its
+transforms 1/n (`"ninv"`), √n (`"sqrtni"`) and 1/√n (`"sqrtninv"`). Sample-size
+predictors avoid a known artefact of the standard error for odds ratios and
+SMDs: their sampling variance depends on the effect itself, which can make a
+symmetric funnel look asymmetric.
+
+`effect_size()` records each study's total sample size in `es.ni` (here, all
+four cells of each 2×2 table), and `egger_test()` uses it by default. Pass `ni=`
+to supply other sample sizes.
+
+```{python}
+gd.egger_test(es, predictor="sqrtninv")
+```
+
+For `"ni"` and `"sqrtni"`, which grow rather than vanish with precision, there is
+no limit estimate and it is reported as `nan`.
 
 ## Begg's test
 
@@ -83,12 +109,13 @@ bg = gd.begg_test(es)
 bg
 ```
 
-`m.begg_test()` runs the same test on the studies of a fitted model. Whatever the model's
-settings, it uses the fixed-effects estimate, as metafor's `ranktest()` does on a fitted model.
+`begg_test()` also takes a fitted model, and `m.begg_test()` is the same test. Whatever the
+model's settings, it uses the fixed-effects estimate, as metafor's `ranktest()` does on a fitted
+model.
 
-Both tests agree for the BCG data: no significant asymmetry. The wide
-prediction interval and trim-and-fill analysis (see guide 11) show the
-substantial heterogeneity drives the imprecision, not missing studies.
+At their defaults, neither test finds asymmetry in the BCG data; the 1/√n predictor above comes
+closer. The trials' large heterogeneity explains their spread better than missing studies do.
+The [Trim-and-fill](34-trimfill.qmd) guide takes the analysis further.
 
 ## Comparing the two tests
 
@@ -98,14 +125,18 @@ substantial heterogeneity drives the imprecision, not missing studies.
 | Statistic | z (or t) on the bias coefficient | Kendall's τ |
 | Sensitivity to heterogeneity | Higher | Lower |
 | Power | Higher | Lower |
-| Recommended when | Continuous moderators available | Heterogeneity is high |
 
-Egger's test requires k ≥ 3 and Begg's test k ≥ 2, and both have low power for small k. They
-are screening tools, not definitive evidence of bias.
+Egger's test requires k ≥ 3 and Begg's test k ≥ 2. Both have low power when k < 10, and Egger's
+test has an inflated type I error under heterogeneity. A p-value below 0.1 is often taken to
+suggest asymmetry, given the low power. They are screening tools, not definitive evidence of
+bias: asymmetry has causes other than publication bias (see
+[Funnel plots](33-funnel-plots.qmd#interpretation-caveats)).
 
 ## Accessing results numerically
 
 ```{python}
-print(f"Egger p = {eg.pval:.3f}, bias = {eg.bias:.3f}")
-print(f"Begg  p = {bg.pval:.3f}, tau = {bg.tau:.4f}")
+print(f"Egger bias:      {eg.bias:.4f} (SE {eg.se:.4f})")
+print(f"Egger {eg.stat_label}:         {eg.stat:.3f}, p = {eg.pval:.3f}")
+print(f"Limit estimate:  {eg.limit_estimate:.4f}")
+print(f"Begg tau:        {bg.tau:.4f}, p = {bg.pval:.3f}")
 ```
