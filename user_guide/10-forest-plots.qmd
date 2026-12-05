@@ -58,7 +58,7 @@ plus the pooling method and any Hartung-Knapp note.
 
 ## Back-transformation
 
-For log-scale measures (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), the x-axis and
+For log-scale measures (`OR`, `RR`, `IRR`, `IRLN`, `ROM`, `PETO`, `CVR`, `VR`), the x-axis and
 statistics column are exponentiated by default (`back_transform=True`); `PLO` goes back to
 proportions through the inverse logit, `ZCOR` to correlations through `tanh` and `PFT` to
 proportions through the inverse arcsine. Pass `back_transform=False` to work on the transformed
