@@ -1228,8 +1228,8 @@ write_fixture("power")
 # escalc() runs at its defaults: add = 1/2, to = "only0", vtype = "LS", correct = TRUE.
 
 es_rows <- list()
-add_es <- function(measure, dataset, inputs, metafor_measure = measure) {
-  args <- c(list(measure = metafor_measure), as.list(inputs))
+add_es <- function(measure, dataset, inputs) {
+  args <- c(list(measure = measure), as.list(inputs))
   es <- suppressWarnings(do.call(escalc, args))  # e.g. "unusually large SMD values"
   out <- data.frame(case = paste(measure, dataset, sep = "|"), study = seq_len(nrow(inputs)))
   for (col in names(inputs)) out[[col]] <- sprintf("%.17g", inputs[[col]])
@@ -1279,8 +1279,7 @@ props <- list(
   edge  = data.frame(xi = c(0, 5, 20, 1), ni = c(20, 20, 20, 40))
 )
 for (d in names(props)) {
-  for (meas in c("PLO", "PFT")) add_es(meas, d, props[[d]])
-  add_es("PRAW", d, props[[d]], metafor_measure = "PR")
+  for (meas in c("PLO", "PFT", "PR")) add_es(meas, d, props[[d]])
 }
 
 rates <- list(
@@ -1290,8 +1289,7 @@ rates <- list(
 )
 for (d in names(rates)) {
   add_es("IRR", d, rates[[d]])
-  # glassdelta's IR is the log incidence rate, which is metafor's IRLN.
-  add_es("IR", d, with(rates[[d]], data.frame(xi = x1i, ti = t1i)), metafor_measure = "IRLN")
+  add_es("IRLN", d, with(rates[[d]], data.frame(xi = x1i, ti = t1i)))
 }
 
 # Pre-post data for the treatment groups in Morris (2008), as in the escalc() examples.
