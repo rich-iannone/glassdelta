@@ -37,8 +37,8 @@ The `measure` argument selects the effect-size type. The most common measures ar
 | `"IRR"` | Log incidence rate ratio | `x1i, t1i, x2i, t2i` |
 
 All column names are passed as keyword arguments, which lets you use your own column names
-without renaming. The `effect_size()` reference lists the rest: `"RD"`, `"PETO"`, `"PRAW"`,
-`"PFT"`, `"IR"`, `"SMCR"`, `"SMCC"`, `"ROM"`, `"MN"`, `"CVR"`, and `"VR"`.
+without renaming. The `effect_size()` reference lists the rest: `"RD"`, `"PETO"`, `"PR"`,
+`"PFT"`, `"IRLN"`, `"SMCR"`, `"SMCC"`, `"ROM"`, `"MN"`, `"CVR"`, and `"VR"`.
 
 The formulas and defaults (bias corrections, variances, and zero-count corrections) match
 metafor's `escalc()`, and the test suite checks every measure against metafor. Two-group
