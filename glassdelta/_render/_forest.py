@@ -68,9 +68,9 @@ def forest_plot(
         X-axis label. Defaults to the measure-appropriate label.
     back_transform : bool, optional
         Show effects back-transformed to the original scale: exponentiated for log-scale measures
-        (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for `PLO`,
-        `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these measures
-        and `False` otherwise.
+        (`OR`, `RR`, `IRR`, `IRLN`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for
+        `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these
+        measures and `False` otherwise.
     add_pi : bool
         Overlay the prediction interval as a dashed line at the summary row.
         Shown only for random-effects models with k ≥ 3. Default `True`.
@@ -466,9 +466,9 @@ def loo_plot(
         X-axis label. Inferred from the measure when omitted.
     back_transform : bool, optional
         Show effects back-transformed to the original scale: exponentiated for log-scale measures
-        (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for `PLO`,
-        `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these measures
-        and `False` otherwise.
+        (`OR`, `RR`, `IRR`, `IRLN`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for
+        `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these
+        measures and `False` otherwise.
     width : int
         Chart width in pixels. Default 600.
 
@@ -643,9 +643,9 @@ def loo_forest_plot(
         X-axis label. Inferred from the measure when omitted.
     back_transform : bool, optional
         Show effects back-transformed to the original scale: exponentiated for log-scale measures
-        (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for `PLO`,
-        `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these measures
-        and `False` otherwise.
+        (`OR`, `RR`, `IRR`, `IRLN`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for
+        `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these
+        measures and `False` otherwise.
     width : int
         Total chart width in pixels. Default 700.
 
@@ -864,9 +864,9 @@ def subgroup_plot(
         X-axis label. Inferred from the measure when omitted.
     back_transform : bool, optional
         Show effects back-transformed to the original scale: exponentiated for log-scale measures
-        (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for `PLO`,
-        `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these measures
-        and `False` otherwise.
+        (`OR`, `RR`, `IRR`, `IRLN`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for
+        `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these
+        measures and `False` otherwise.
     width : int
         Chart width in pixels. Default 600.
 
@@ -1040,9 +1040,9 @@ def grouped_forest_plot(
         X-axis label. Inferred from the measure when omitted.
     back_transform : bool, optional
         Show effects back-transformed to the original scale: exponentiated for log-scale measures
-        (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for `PLO`,
-        `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these measures
-        and `False` otherwise.
+        (`OR`, `RR`, `IRR`, `IRLN`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for
+        `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these
+        measures and `False` otherwise.
     add_overall : bool
         Append an overall pooled summary row below all subgroup blocks. Default `True`.
     width : int
@@ -1375,9 +1375,9 @@ def cumulative_plot(
         X-axis label. Inferred from measure when omitted.
     back_transform : bool, optional
         Show effects back-transformed to the original scale: exponentiated for log-scale measures
-        (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for `PLO`,
-        `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these measures
-        and `False` otherwise.
+        (`OR`, `RR`, `IRR`, `IRLN`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for
+        `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these
+        measures and `False` otherwise.
     width : int
         Chart width in pixels. Default 650.
 
@@ -1569,9 +1569,9 @@ def cumulative_forest_plot(
         X-axis label. Inferred from measure when omitted.
     back_transform : bool, optional
         Show effects back-transformed to the original scale: exponentiated for log-scale measures
-        (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for `PLO`,
-        `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these measures
-        and `False` otherwise.
+        (`OR`, `RR`, `IRR`, `IRLN`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for
+        `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these
+        measures and `False` otherwise.
     width : int
         Total chart width in pixels. Default 700.
 
