@@ -127,7 +127,7 @@ text:
 print(m.summary())
 ```
 
-For the log-scale measures (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), and for `PLO`,
+For the log-scale measures (`OR`, `RR`, `IRR`, `IRLN`, `ROM`, `PETO`, `CVR`, `VR`), and for `PLO`,
 `ZCOR` and `PFT`, the summary adds the estimates back-transformed to the original scale: the odds
 ratios here. `back_transform=False` leaves them out, and `digits` sets the number of decimal places
 (p-values always have four):
