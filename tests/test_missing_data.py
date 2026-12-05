@@ -83,7 +83,7 @@ def _es(measure: str, labels: list[str] | None = None, cc: float | None = 0.5, *
         ),
         ("PLO", {"xi": [3, 0], "ni": [10, 0]}, "group sizes are <= 0"),
         ("COR", {"ri": [0.3, 0.2], "ni": [10, 0]}, "sample sizes are <= 0"),
-        ("PRAW", {"xi": [3, 12], "ni": [10, 11]}, "larger than the corresponding group sizes"),
+        ("PR", {"xi": [3, 12], "ni": [10, 11]}, "larger than the corresponding group sizes"),
         ("ZCOR", {"ri": [0.3, -1.2], "ni": [10, 20]}, "correlations are > 1 or < -1"),
     ],
 )
@@ -156,7 +156,7 @@ def test_undefined_values_become_nan() -> None:
 @pytest.mark.parametrize(
     ("measure", "cols", "cc"),
     [
-        ("PRAW", {"xi": [3, 0], "ni": [10, 12]}, None),  # p = 0 without a correction
+        ("PR", {"xi": [3, 0], "ni": [10, 12]}, None),  # p = 0 without a correction
         ("MN", {"mi": [1.0, 2.0], "sdi": [0.2, 0.0], "ni": [10, 10]}, 0.5),
     ],
 )
