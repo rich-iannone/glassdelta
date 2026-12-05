@@ -17,7 +17,7 @@ from glassdelta._effect_sizes import (
     EffectSizeResult,
     _calc_cor,
     _calc_cvr,
-    _calc_ir,
+    _calc_irln,
     _calc_irr,
     _calc_md,
     _calc_mn,
@@ -25,7 +25,7 @@ from glassdelta._effect_sizes import (
     _calc_peto,
     _calc_pft,
     _calc_plo,
-    _calc_praw,
+    _calc_pr,
     _calc_rd,
     _calc_rom,
     _calc_rr,
@@ -443,6 +443,21 @@ class TestEffectSizeAPI:
         with pytest.raises(ValueError, match="Unknown measure"):
             effect_size(df, measure="XYZ", x="x")
 
+    @pytest.mark.parametrize(
+        ("measure", "cols", "hint"),
+        [
+            ("PRAW", {"xi": "x", "ni": "n"}, 'raw proportion is "PR"'),
+            ("ir", {"xi": "x", "ti": "n"}, 'log incidence rate is "IRLN"'),
+        ],
+    )
+    def test_metafor_names_hint(self, measure: str, cols: dict[str, str], hint: str) -> None:
+        # The codes are metafor's; metafor's "IR" is the raw rate, which glassdelta lacks.
+        df = pd.DataFrame({"x": [3, 5], "n": [10, 12]})
+        with pytest.raises(ValueError, match=hint):
+            effect_size(df, measure=measure, **cols)
+        with pytest.raises(ValueError, match=hint):
+            effect_size(df, yi="x", vi="n", measure=measure)
+
     def test_missing_column_arg_raises(self) -> None:
         df = pd.DataFrame(
             {"mt": [10.0], "mc": [8.0], "st": [2.0], "sc": [2.0], "nt": [30], "nc": [30]}
@@ -479,16 +494,16 @@ class TestEffectSizeAPI:
         assert es.yi[0] == pytest.approx(0.20, rel=1e-10)
         assert es.k == 1
 
-    def test_praw(self) -> None:
+    def test_pr(self) -> None:
         df = pd.DataFrame({"x": [30.0], "n": [100.0]})
-        es = effect_size(df, measure="PRAW", xi="x", ni="n")
+        es = effect_size(df, measure="PR", xi="x", ni="n")
 
         assert es.yi[0] == pytest.approx(0.30, rel=1e-10)
         assert es.k == 1
 
     def test_ir(self) -> None:
         df = pd.DataFrame({"x1": [50.0], "t1": [1000.0]})
-        es = effect_size(df, measure="IR", xi="x1", ti="t1")
+        es = effect_size(df, measure="IRLN", xi="x1", ti="t1")
 
         assert es.yi[0] == pytest.approx(np.log(50.0 / 1000.0), rel=1e-10)
         assert es.k == 1
@@ -652,60 +667,60 @@ class TestCalcRD:
         assert yi[1] == pytest.approx(0.40 - 0.10, rel=1e-10)
 
 
-# ── _calc_praw ───────────────────────────────────────────────────────────────
+# ── _calc_pr ───────────────────────────────────────────────────────────────
 
 
-class TestCalcPRAW:
+class TestCalcPR:
     def test_basic(self) -> None:
-        yi, vi = _calc_praw(_arr(30.0), _arr(100.0))
+        yi, vi = _calc_pr(_arr(30.0), _arr(100.0))
 
         assert yi[0] == pytest.approx(0.30, rel=1e-10)
 
     def test_variance_formula(self) -> None:
         xi, ni = 30.0, 100.0
         expected_vi = xi * (ni - xi) / ni**3
-        yi, vi = _calc_praw(_arr(xi), _arr(ni))
+        yi, vi = _calc_pr(_arr(xi), _arr(ni))
 
         assert vi[0] == pytest.approx(expected_vi, rel=1e-10)
 
     def test_proportion_range(self) -> None:
-        yi, vi = _calc_praw(_arr(0.0, 50.0, 100.0), _arr(100.0, 100.0, 100.0))
+        yi, vi = _calc_pr(_arr(0.0, 50.0, 100.0), _arr(100.0, 100.0, 100.0))
 
         assert yi[0] == pytest.approx(0.0, abs=1e-12)
         assert yi[1] == pytest.approx(0.5, rel=1e-10)
         assert yi[2] == pytest.approx(1.0, rel=1e-10)
 
     def test_vi_positive(self) -> None:
-        yi, vi = _calc_praw(_arr(20.0, 50.0, 80.0), _arr(100.0, 100.0, 100.0))
+        yi, vi = _calc_pr(_arr(20.0, 50.0, 80.0), _arr(100.0, 100.0, 100.0))
 
         assert np.all(vi > 0)
 
     def test_zero_and_full_events_corrected(self) -> None:
         df = pd.DataFrame({"x": [0.0, 10.0], "n": [20.0, 10.0]})
-        es = effect_size(df, measure="PRAW", xi="x", ni="n")
+        es = effect_size(df, measure="PR", xi="x", ni="n")
 
         # metafor: 1/2 is added to xi and ni - xi, so p = 0.5 / 21 and 10.5 / 11
         np.testing.assert_allclose(es.yi, [0.5 / 21, 10.5 / 11], rtol=1e-12)
         np.testing.assert_allclose(es.vi, [0.5 * 20.5 / 21**3, 10.5 * 0.5 / 11**3], rtol=1e-12)
 
 
-# ── _calc_ir ─────────────────────────────────────────────────────────────────
+# ── _calc_irln ─────────────────────────────────────────────────────────────────
 
 
-class TestCalcIR:
+class TestCalcIRLN:
     def test_basic(self) -> None:
-        yi, vi = _calc_ir(_arr(50.0), _arr(1000.0))
+        yi, vi = _calc_irln(_arr(50.0), _arr(1000.0))
 
         assert yi[0] == pytest.approx(np.log(50.0 / 1000.0), rel=1e-10)
 
     def test_variance_formula(self) -> None:
         x1i = 25.0
-        yi, vi = _calc_ir(_arr(x1i), _arr(500.0))
+        yi, vi = _calc_irln(_arr(x1i), _arr(500.0))
 
         assert vi[0] == pytest.approx(1.0 / x1i, rel=1e-10)
 
     def test_multiple_studies(self) -> None:
-        yi, vi = _calc_ir(_arr(10.0, 100.0), _arr(100.0, 1000.0))
+        yi, vi = _calc_irln(_arr(10.0, 100.0), _arr(100.0, 1000.0))
 
         assert yi[0] == pytest.approx(np.log(0.10), rel=1e-10)
         assert yi[1] == pytest.approx(np.log(0.10), rel=1e-10)
@@ -713,7 +728,7 @@ class TestCalcIR:
 
     def test_zero_count_corrected(self) -> None:
         df = pd.DataFrame({"x": [0.0, 4.0], "t": [100.0, 100.0]})
-        es = effect_size(df, measure="IR", xi="x", ti="t")
+        es = effect_size(df, measure="IRLN", xi="x", ti="t")
 
         np.testing.assert_allclose(es.yi, np.log([0.5 / 100, 4 / 100]), rtol=1e-12)
         np.testing.assert_allclose(es.vi, [2.0, 0.25], rtol=1e-12)
@@ -721,7 +736,7 @@ class TestCalcIR:
     def test_cc_none_disables_correction(self) -> None:
         df = pd.DataFrame({"x": [0.0], "t": [100.0]})
         with pytest.warns(UserWarning, match="infinite yi or vi, set to NaN"):
-            es = effect_size(df, measure="IR", xi="x", ti="t", cc=None)
+            es = effect_size(df, measure="IRLN", xi="x", ti="t", cc=None)
 
         assert np.isnan(es.yi[0])  # log(0) = -Inf, recoded to NaN as escalc() does
 
@@ -1079,7 +1094,7 @@ class TestSampleSizes:
         df = pd.DataFrame({"x1": [3, 5], "t1": [100.0, 150.0], "x2": [4, 2], "t2": [90.0, 80.0]})
         irr = effect_size(df, measure="IRR", x1i="x1", t1i="t1", x2i="x2", t2i="t2")
         np.testing.assert_array_equal(irr.ni, [190.0, 230.0])
-        ir = effect_size(df, measure="IR", xi="x1", ti="t1")
+        ir = effect_size(df, measure="IRLN", xi="x1", ti="t1")
         np.testing.assert_array_equal(ir.ni, [100.0, 150.0])
 
     def test_mn_uses_its_sample_sizes(self) -> None:
