@@ -32,7 +32,7 @@ def funnel_plot(
     *,
     x_label: str | None = None,
     back_transform: bool | None = None,
-    add_contours: bool = True,
+    add_contours: bool = False,
     width: int = 500,
 ) -> Any:
     """Render a funnel plot for visual assessment of publication bias.
@@ -45,12 +45,13 @@ def funnel_plot(
         X-axis label. Defaults to the measure-appropriate label.
     back_transform : bool, optional
         Show effects back-transformed to the original scale: exponentiated for log-scale measures
-        (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for `PLO`,
-        `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `False`, as the transformed
-        scale is conventional for funnel plots.
+        (`OR`, `RR`, `IRR`, `IRLN`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for
+        `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `False`, as the
+        transformed scale is conventional for funnel plots.
     add_contours : bool
-        Overlay significance contour lines at p = 0.10, 0.05, and 0.01 relative
-        to the null (0, or its back-transform). Default `True`.
+        Overlay significance contour lines at p = 0.10, 0.05, and 0.01 relative to the null (0, or
+        its back-transform), as metafor's `funnel(level=c(90, 95, 99), refline=0)` does. Defaults
+        to `False`, as in metafor.
     width : int
         Chart width in pixels. Default 500.
 
@@ -295,9 +296,9 @@ def trimfill_plot(
         Output of `trimfill()`. The observed studies are those of `result.original.es`.
     back_transform : bool, optional
         Show effects back-transformed to the original scale: exponentiated for log-scale measures
-        (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for `PLO`,
-        `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `False`, as the transformed
-        scale is conventional for funnel plots.
+        (`OR`, `RR`, `IRR`, `IRLN`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for
+        `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `False`, as the
+        transformed scale is conventional for funnel plots.
     width : int
         Chart width in pixels. Default 500.
 
@@ -661,9 +662,9 @@ def doi_plot(
         X-axis label. Inferred from the measure when omitted.
     back_transform : bool, optional
         Show effects back-transformed to the original scale: exponentiated for log-scale measures
-        (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for `PLO`,
-        `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these measures
-        and `False` otherwise.
+        (`OR`, `RR`, `IRR`, `IRLN`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse logit for
+        `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True` for these
+        measures and `False` otherwise.
     width : int
         Chart width in pixels. Default 500.
     height : int
