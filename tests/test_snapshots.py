@@ -71,6 +71,7 @@ def _plots() -> dict[str, Callable[[], Any]]:
             gd.meta(SMD, method="FE"), sort_by="weight"
         ),
         "funnel": lambda: R.funnel_plot(m),
+        "funnel__contours": lambda: R.funnel_plot(m, add_contours=True),
         "loo": lambda: R.loo_plot(gd.loo(m)),
         "loo_forest": lambda: R.loo_forest_plot(gd.loo(m)),
         "subgroup": lambda: R.subgroup_plot(sg),
