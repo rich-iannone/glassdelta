@@ -1,7 +1,9 @@
-"""`great-docs.yml` lists the whole API once, and its sidebar icons match the sidebar."""
+"""`great-docs.yml` lists the whole API once, its sidebar icons match the sidebar, and the guide
+uses only the public API."""
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -61,3 +63,10 @@ def test_every_sidebar_icon_exists() -> None:
     icons = pytest.importorskip("great_docs._icons")
     names = CONFIG["nav_icons"]["sidebar"].values()
     assert [name for name in names if not icons.get_icon_svg(name)] == []
+
+
+def test_guide_uses_the_public_api() -> None:
+    # Readers copy the examples, so they import only what `glassdelta` exports.
+    pages = [*sorted((ROOT / "user_guide").glob("*.qmd")), ROOT / "README.md"]
+    private = re.compile(r"\bglassdelta\._|from glassdelta\.\w")
+    assert [p.name for p in pages if private.search(p.read_text())] == []
