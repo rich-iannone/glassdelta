@@ -207,14 +207,14 @@ class EggerResult(Result):
 
 
 def egger_test(
-    es: EffectSizeResult,
+    x: EffectSizeResult | MetaResult,
     *,
     model: str = "rma",
     predictor: str = "sei",
     ni: Any = None,
-    method: str = "REML",
-    hartung_knapp: bool = False,
-    conf_level: float = 0.95,
+    method: str | None = None,
+    hartung_knapp: bool | None = None,
+    conf_level: float | None = None,
 ) -> EggerResult:
     """Egger's regression test for funnel-plot asymmetry.
 
@@ -244,23 +244,29 @@ def egger_test(
 
     Parameters
     ----------
-    es : EffectSizeResult
-        Effect sizes and sampling variances from `effect_size()`.
+    x : EffectSizeResult or MetaResult
+        Effect sizes from `effect_size()`, or a pooled result from `meta()`. Given a pooled result,
+        the test uses the studies it was fitted to, and `method`, `hartung_knapp` and
+        `conf_level` default to its settings, as metafor's `regtest()` on a fitted model does.
     model : str
         `"rma"` (default) or `"lm"`. See above.
     predictor : str
         `"sei"` (default), `"vi"`, `"ni"`, `"ninv"`, `"sqrtni"`, or `"sqrtninv"`. See above.
     ni : array-like, optional
-        Sample sizes for the sample-size predictors. Defaults to `es.ni`, which `effect_size()`
-        fills in for every measure it computes.
-    method : str
-        τ² estimator for `model="rma"`: `"REML"` (default), `"ML"`, `"DL"`, `"PM"`, `"EB"`,
-        `"SJ"`, or `"FE"` / `"CE"` (τ² = 0). Ignored when `model="lm"`.
-    hartung_knapp : bool
+        Sample sizes for the sample-size predictors, one per study (or, for a pooled result, one
+        for every study given to `meta()`). Defaults to the `ni` of the effect sizes, which
+        `effect_size()` fills in for every measure it computes.
+    method : str, optional
+        τ² estimator for `model="rma"`: `"REML"`, `"ML"`, `"DL"`, `"PM"`, `"EB"`, `"SJ"`, or
+        `"FE"` / `"CE"` (τ² = 0). Defaults to the pooled result's, or `"REML"`. Ignored when
+        `model="lm"`.
+    hartung_knapp : bool, optional
         Use the Knapp-Hartung adjustment and a t(k - 2) reference distribution for
-        `model="rma"`. Default `False` (z-test). Ignored when `model="lm"`.
-    conf_level : float
-        Confidence level for the limit-estimate interval. Default 0.95.
+        `model="rma"`. Defaults to the pooled result's, or `False` (z-test). Ignored when
+        `model="lm"`.
+    conf_level : float, optional
+        Confidence level for the limit-estimate interval. Defaults to the pooled result's, or
+        0.95.
 
     Returns
     -------
@@ -292,8 +298,27 @@ def egger_test(
     ```{python}
     gd.egger_test(es, model="lm")
     ```
+
+    Given a pooled result, the test takes its τ² method and Knapp-Hartung setting:
+
+    ```{python}
+    gd.egger_test(gd.meta(es, method="DL", hartung_knapp=True))
+    ```
     """
-    es, keep = _omit_missing(es, "egger_test")
+    if isinstance(x, MetaResult):
+        es, keep = x.es, x._keep
+        method = x.method if method is None else method
+        hartung_knapp = x.hartung_knapp if hartung_knapp is None else hartung_knapp
+        conf_level = x.conf_level if conf_level is None else conf_level
+    elif isinstance(x, EffectSizeResult):
+        es, keep = _omit_missing(x, "egger_test")
+    else:
+        raise TypeError(
+            f"egger_test() needs an EffectSizeResult or a MetaResult; got {type(x).__name__}."
+        )
+    method = "REML" if method is None else method
+    hartung_knapp = bool(hartung_knapp)
+    conf_level = 0.95 if conf_level is None else conf_level
     k = es.k
     if k < 3:
         raise ValueError(f"egger_test requires k ≥ 3 studies; got k={k}.")
@@ -306,9 +331,9 @@ def egger_test(
     yi = es.yi
     vi = es.vi
     if predictor == "sei":
-        x = np.sqrt(vi)
+        pred = np.sqrt(vi)
     elif predictor == "vi":
-        x = vi
+        pred = vi
     else:
         n = es.ni if ni is None else np.asarray(ni, dtype=np.float64)
         if n is not None and keep is not None and n.shape == keep.shape:
@@ -320,10 +345,10 @@ def egger_test(
             )
         if n.shape != (k,):
             raise ValueError(f"`ni` must have one value per study ({k}); got shape {n.shape}.")
-        x = {"ni": n, "ninv": 1.0 / n, "sqrtni": np.sqrt(n), "sqrtninv": 1.0 / np.sqrt(n)}[
+        pred = {"ni": n, "ninv": 1.0 / n, "sqrtni": np.sqrt(n), "sqrtninv": 1.0 / np.sqrt(n)}[
             predictor
         ]
-    X = np.column_stack([np.ones(k), x])
+    X = np.column_stack([np.ones(k), pred])
     if np.linalg.matrix_rank(X) < 2:
         raise ValueError(
             f"The predictor {predictor!r} is constant across studies, so the test is undefined."
@@ -429,7 +454,7 @@ class BeggResult(Result):
         return f"BeggResult(k={self.k}, tau={self.tau:.4f}, z={self.zval:.4f}, p={self.pval:.4f})"
 
 
-def begg_test(es: EffectSizeResult) -> BeggResult:
+def begg_test(x: EffectSizeResult | MetaResult) -> BeggResult:
     """Begg & Mazumdar's rank correlation test for funnel-plot asymmetry.
 
     Computes Kendall's tau between the standardized deviations from the fixed-effects estimate,
@@ -440,8 +465,10 @@ def begg_test(es: EffectSizeResult) -> BeggResult:
 
     Parameters
     ----------
-    es : EffectSizeResult
-        Effect sizes and sampling variances from `effect_size()`.
+    x : EffectSizeResult or MetaResult
+        Effect sizes from `effect_size()`, or a pooled result from `meta()`, whose studies are
+        used. The test uses the fixed-effects estimate whatever the result's settings, as metafor's
+        `ranktest()` does on a fitted model.
 
     Returns
     -------
@@ -464,7 +491,7 @@ def begg_test(es: EffectSizeResult) -> BeggResult:
     gd.begg_test(es)
     ```
     """
-    es, _ = _omit_missing(es, "begg_test")
+    es, _ = _es_or_result(x, "begg_test")
     yi = es.yi.copy()
     vi = es.vi.copy()
     k = len(yi)
@@ -620,7 +647,7 @@ class TrimFillResult(Result):
         ----------
         back_transform : bool, optional
             Show effects back-transformed to the original scale: exponentiated for log-scale
-            measures (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse
+            measures (`OR`, `RR`, `IRR`, `IRLN`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse
             logit for `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True`
             for these measures and `False` otherwise.
         width : int
@@ -955,7 +982,7 @@ class DoiResult(Result):
             X-axis label.
         back_transform : bool, optional
             Show effects back-transformed to the original scale: exponentiated for log-scale
-            measures (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse
+            measures (`OR`, `RR`, `IRR`, `IRLN`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse
             logit for `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True`
             for these measures and `False` otherwise.
         width : int
