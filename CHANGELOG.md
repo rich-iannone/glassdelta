@@ -16,8 +16,9 @@ equivalent).
 - **Effect sizes:** `effect_size()` for 2×2 tables (OR, RR, RD and Peto's OR), raw and
   standardized mean differences, standardized mean changes, ratios of means, variability and CV
   ratios, single means, correlations, proportions (including the Freeman-Tukey transform),
-  incidence rates and rate ratios, and precomputed `yi`/`vi`. The column arguments are named as
-  metafor's `escalc()` names them (`m1i`, `sd1i`, `ai`, `xi`, …).
+  incidence rates and rate ratios, and precomputed `yi`/`vi`. The measure codes (`"PR"`,
+  `"IRLN"`, …) and column arguments (`m1i`, `sd1i`, `ai`, `xi`, …) are those of metafor's
+  `escalc()`.
 - **Pooling:** `meta()` with fixed (common) and random effects, the DL, REML, ML, PM, EB and SJ
   τ² estimators, the Hartung-Knapp adjustment, prediction intervals, and Q-profile CIs for τ²
   and I²; `meta_mh()` (Mantel-Haenszel); `profile_ci()`; `equiv_test()`;
@@ -27,11 +28,12 @@ equivalent).
   `rve()` (robust variance estimation).
 - **Sensitivity and influence:** `loo()`, `cumulative()`, `influence()`, `baujat()` and `gosh()`.
 - **Publication bias:** `egger_test()`, `begg_test()`, `trimfill()`, `failsafe()`,
-  `selection_model()`, `puniform()` and `doi()` (with the LFK index).
-- **Plots** (Altair): forest, grouped and subgroup forest, cumulative, leave-one-out, funnel,
-  trim-and-fill funnel, radial, L'Abbé, Baujat, influence, GOSH, Doi and bubble plots, and
-  residual and Q-Q plots of metafor's standardized residuals (the Q-Q plot with a simulated
-  envelope). The forest-type plots draw ratios on a log axis, as metafor's `atransf=exp` does.
+  `selection_model()`, `puniform()` and `doi()` (with the LFK index). The two tests take effect
+  sizes or, as metafor's `regtest()` and `ranktest()` do, a fitted model.
+- **Plots** (Altair): forest, grouped and subgroup forest, cumulative, leave-one-out, funnel
+  (optionally contour-enhanced), trim-and-fill funnel, radial, L'Abbé, Baujat, influence, GOSH,
+  Doi and bubble plots, and residual and Q-Q plots of metafor's standardized residuals (the Q-Q
+  plot with a simulated envelope). The forest-type plots draw ratios on a log axis, as metafor's `atransf=exp` does.
   PNG, SVG and PDF export needs the `save` extra.
 - **Tables:** every result has `summary()`, `to_dataframe()`, `to_json()` and an HTML repr;
   `summary_table()` and `to_gt()` give a Great Tables table. Summaries and most plots show
