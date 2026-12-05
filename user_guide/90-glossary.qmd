@@ -36,7 +36,7 @@ The 13 trials of the BCG vaccine against tuberculosis in Colditz et al. (1994), 
 **Back-transformation**
 Returning a transformed effect-size estimate to its original scale (metafor's `transf=`). For log
 odds ratios, $\exp(\hat\theta)$ gives the odds ratio. glassdelta exponentiates the log-scale
-measures (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`) and back-transforms `PLO` through
+measures (`OR`, `RR`, `IRR`, `IRLN`, `ROM`, `PETO`, `CVR`, `VR`) and back-transforms `PLO` through
 the inverse logit, `ZCOR` through `tanh` and `PFT` through the inverse arcsine. Summaries
 (`summary()`, `to_gt()`, `summary_table()`) and most plots do so by default; funnel plots and
 L'Abbé plots stay on the transformed scale unless asked. The forest-type plots draw exponentiated
@@ -80,7 +80,8 @@ coefficient on the standard error (the bias term) is zero. A non-zero bias term 
 funnel-plot asymmetry. The default is a mixed-effects version, as in metafor's `regtest()`, and
 the standard error can be replaced by the sampling variance or a function of the sample size
 (`predictor=`). Low power when k < 10; inflated Type I error in the presence of heterogeneity.
-Implemented by `egger_test()` and `MetaResult.egger_test()`.
+Implemented by `egger_test()`, which takes effect sizes or a fitted model (and then its
+settings), and by `MetaResult.egger_test()`.
 
 **EggerResult**
 The return type of `egger_test()`. Holds the bias coefficient and its standard error, the test
@@ -130,8 +131,8 @@ Implemented by `loo()`, following metafor's `leave1out()`, and visualized by `Lo
 A funnel plot augmented with significance contour lines at p = 0.10, 0.05, and 0.01 relative to
 the null value. Studies outside the contours are individually statistically significant. Asymmetry
 in the non-significant region is more consistent with publication bias; asymmetry in the
-significant region suggests heterogeneity. Rendered automatically by `MetaResult.funnel()` when
-`add_contours=True` (the default).
+significant region suggests heterogeneity. Drawn by `MetaResult.funnel(add_contours=True)`; like
+metafor's `funnel()`, which draws them when given `level=`, the default has no contours.
 
 **Funnel plot**
 A scatter of study effect sizes (x-axis) against standard errors (y-axis, inverted). Symmetric
