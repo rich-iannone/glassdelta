@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 __all__ = ["Result", "Summary"]
 
 # Measures shown back-transformed by default, by their inverse transform (metafor's `transf`).
-_LOG_MEASURES: frozenset[str] = frozenset({"OR", "RR", "IRR", "IR", "ROM", "PETO", "CVR", "VR"})
+_LOG_MEASURES: frozenset[str] = frozenset({"OR", "RR", "IRR", "IRLN", "ROM", "PETO", "CVR", "VR"})
 _LOGIT_MEASURES: frozenset[str] = frozenset({"PLO"})
 _TANH_MEASURES: frozenset[str] = frozenset({"ZCOR"})
 _ASIN2_MEASURES: frozenset[str] = frozenset({"PFT"})
@@ -37,9 +37,9 @@ _MEASURE_LABELS: dict[str, tuple[str, str]] = {
     "RD": ("Risk Difference", "Risk Difference"),
     "COR": ("Correlation (r)", "Correlation (r)"),
     "PLO": ("Proportion", "Logit Proportion"),
-    "PRAW": ("Proportion", "Proportion"),
+    "PR": ("Proportion", "Proportion"),
     "IRR": ("Incidence Rate Ratio", "Log Incidence Rate Ratio"),
-    "IR": ("Incidence Rate", "Log Incidence Rate"),
+    "IRLN": ("Incidence Rate", "Log Incidence Rate"),
     "ZCOR": ("Correlation (r)", "Fisher's z"),
     "SMCC": ("Std. Mean Change", "Std. Mean Change"),
     "SMCR": ("Std. Mean Change", "Std. Mean Change"),
@@ -535,7 +535,7 @@ class Result:
         ----------
         back_transform : bool, optional
             Show effects back-transformed to the original scale: exponentiated for log-scale
-            measures (`OR`, `RR`, `IRR`, `IR`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse
+            measures (`OR`, `RR`, `IRR`, `IRLN`, `ROM`, `PETO`, `CVR`, `VR`), through the inverse
             logit for `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to `True`
             for these measures and `False` otherwise. Results without effect-size estimates ignore
             it.
