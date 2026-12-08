@@ -94,7 +94,7 @@ class EggerResult(Result):
         Degrees of freedom (k - 2) for t-based tests; `None` for z-based tests.
     limit_estimate : float
         Limit estimate b₀ (the effect as `se_i → 0`). `nan` for the predictors `"ni"` and
-        `"sqrtni"`, which grow rather than vanish as precision increases (metafor reports none).
+        `"sqrtni"`, which grow rather than vanish as precision increases.
     limit_ci_low, limit_ci_high : float
         Confidence interval for the limit estimate (`nan` when it is).
     model : str
@@ -216,7 +216,7 @@ def egger_test(
     hartung_knapp: bool | None = None,
     conf_level: float | None = None,
 ) -> EggerResult:
-    """Egger's regression test for funnel-plot asymmetry.
+    """Run Egger's regression test for funnel-plot asymmetry.
 
     Regresses the observed effects on their standard errors,
 
@@ -228,12 +228,12 @@ def egger_test(
     which may indicate publication bias or other small-study effects. The intercept b₀ is the
     limit estimate: the expected effect for a hypothetical study with `se_i → 0`. Requires k ≥ 3.
 
-    `predictor` replaces `se_i` with another measure of precision, as in metafor's `regtest()`:
-    the sampling variance `"vi"`, or, from the sample sizes `n_i`, `"ni"`, `"ninv"` (1/n),
-    `"sqrtni"` (√n) or `"sqrtninv"` (1/√n). The limit estimate is reported for the predictors
-    that go to 0 as precision grows (`"sei"`, `"vi"`, `"ninv"`, `"sqrtninv"`).
+    `predictor` replaces `se_i` with another measure of precision: the sampling variance `"vi"`, or,
+    from the sample sizes `n_i`, `"ni"`, `"ninv"` (1/n), `"sqrtni"` (√n) or `"sqrtninv"` (1/√n). The
+    limit estimate is reported for the predictors that go to 0 as precision grows (`"sei"`, `"vi"`,
+    `"ninv"`, `"sqrtninv"`).
 
-    Two variants are available, matching `regtest()` in metafor (Viechtbauer, 2010):
+    Two variants are available:
 
     * `model="rma"` (default) fits a mixed-effects meta-regression with weights
       `1 / (v_i + τ²)`, τ² estimated by `method`, and a z-test (or a t(k - 2) test with the
@@ -247,12 +247,12 @@ def egger_test(
     x : EffectSizeResult or MetaResult
         Effect sizes from `effect_size()`, or a pooled result from `meta()`. Given a pooled result,
         the test uses the studies it was fitted to, and `method`, `hartung_knapp` and
-        `conf_level` default to its settings, as metafor's `regtest()` on a fitted model does.
+        `conf_level` default to its settings.
     model : str
         `"rma"` (default) or `"lm"`. See above.
     predictor : str
         `"sei"` (default), `"vi"`, `"ni"`, `"ninv"`, `"sqrtni"`, or `"sqrtninv"`. See above.
-    ni : array-like, optional
+    ni : array_like, optional
         Sample sizes for the sample-size predictors, one per study (or, for a pooled result, one
         for every study given to `meta()`). Defaults to the `ni` of the effect sizes, which
         `effect_size()` fills in for every measure it computes.
@@ -423,11 +423,10 @@ class BeggResult(Result):
         Kendall's tau-b between the standardized deviations from the fixed-effects estimate
         and the sampling variances.
     zval : float
-        Approximate z-statistic: `tau / sqrt(2*(2k+5) / (9*k*(k-1)))` (metafor reports none).
+        Approximate z-statistic: `tau / sqrt(2*(2k+5) / (9*k*(k-1)))`.
     pval : float
-        Two-sided p-value for H₀: tau = 0 (no asymmetry): exact without ties, as metafor's
-        `ranktest()` asks of R's `cor.test()`, and otherwise the normal approximation with the
-        variance corrected for ties.
+        Two-sided p-value for H₀: tau = 0 (no asymmetry): exact without ties, and otherwise the
+        normal approximation with the variance corrected for ties.
     k : int
         Number of studies.
     """
@@ -455,20 +454,18 @@ class BeggResult(Result):
 
 
 def begg_test(x: EffectSizeResult | MetaResult) -> BeggResult:
-    """Begg & Mazumdar's rank correlation test for funnel-plot asymmetry.
+    """Run Begg & Mazumdar's rank correlation test for funnel-plot asymmetry.
 
     Computes Kendall's tau between the standardized deviations from the fixed-effects estimate,
-    `(y_i − μ̂) / sqrt(v_i − Var(μ̂))`, and the sampling variances, as metafor's `ranktest()`
-    does. Under publication bias, larger studies tend to appear near the true effect and small
-    studies with unfavorable results are missing, producing a non-zero correlation. Requires
-    k ≥ 2.
+    `(y_i − μ̂) / sqrt(v_i − Var(μ̂))`, and the sampling variances. Under publication bias, larger
+    studies tend to appear near the true effect and small studies with unfavorable results are
+    missing, producing a non-zero correlation. Requires k ≥ 2.
 
     Parameters
     ----------
     x : EffectSizeResult or MetaResult
         Effect sizes from `effect_size()`, or a pooled result from `meta()`, whose studies are
-        used. The test uses the fixed-effects estimate whatever the result's settings, as metafor's
-        `ranktest()` does on a fitted model.
+        used. The test uses the fixed-effects estimate whatever the result's settings.
 
     Returns
     -------
@@ -598,9 +595,9 @@ class TrimFillResult(Result):
         Whether the Hartung-Knapp adjustment was applied.
     measure : str
         Effect-size measure.
-    filled_yi : ndarray, shape (k0,)
+    filled_yi : ndarray of shape (k0,)
         Effect-size estimates of the imputed studies.
-    filled_vi : ndarray, shape (k0,)
+    filled_vi : ndarray of shape (k0,)
         Sampling variances of the imputed studies.
     """
 
@@ -762,9 +759,9 @@ def trimfill(
     estimate, then imputes k0 mirror-image studies around that centre. Finally pools all original
     plus imputed studies to produce a bias-adjusted estimate.
 
-    Requires k ≥ 3. Studies with equal effect sizes keep their input order, as in metafor, so
-    when such studies have different sampling variances the result can depend on the order of
-    the studies: which of them is trimmed first is decided by that order.
+    Requires k ≥ 3. Studies with equal effect sizes keep their input order, so when such studies
+    have different sampling variances the result can depend on the order of the studies: which of
+    them is trimmed first is decided by that order.
 
     Parameters
     ----------
@@ -773,11 +770,11 @@ def trimfill(
         hartung_knapp and pi_type settings.
     side : str, optional
         Side of the funnel on which studies are assumed missing due to publication bias. `"left"`
-        assumes that small studies with low effects are unpublished; `"right"` assumes the same
-        for high effects. By default the side is chosen as in metafor: from the slope of a
-        meta-regression of the effects on their standard errors √vᵢ (the Egger-type test), fitted
-        with the result's τ² method. A negative slope (small studies with low effects in excess)
-        gives `"right"`, otherwise `"left"`. The chosen side is stored on the result.
+        assumes that small studies with low effects are unpublished; `"right"` assumes the same for
+        high effects. By default the side is chosen from the slope of a meta-regression of the
+        effects on their standard errors √vᵢ (the Egger-type test), fitted with the result's τ²
+        method. A negative slope (small studies with low effects in excess) gives `"right"`,
+        otherwise `"left"`. The chosen side is stored on the result.
     estimator : str
         Estimator for k0: `"L0"` (default), `"R0"`, or `"Q0"` (Duval & Tweedie, 2000a, 2000b).
         Estimates are rounded to the nearest integer and truncated at zero.
@@ -905,17 +902,17 @@ class DoiResult(Result):
 
     Attributes
     ----------
-    yi : ndarray, shape (k,)
+    yi : ndarray of shape (k,)
         Effect sizes sorted ascending (stably, so tied studies keep their order).
-    vi : ndarray, shape (k,)
+    vi : ndarray of shape (k,)
         Sampling variances, sorted with `yi`.
     labels : list of str
         Study labels, sorted with `yi`.
-    percentile : ndarray, shape (k,)
+    percentile : ndarray of shape (k,)
         Each study's cumulative percentile, from precision-weighted mid-ranks.
-    zscore : ndarray, shape (k,)
+    zscore : ndarray of shape (k,)
         Normal quantile of `percentile`.
-    abs_zscore : ndarray, shape (k,)
+    abs_zscore : ndarray of shape (k,)
         `|zscore|`, the Doi plot's y-axis.
     anchor : float
         The effect size of the study with the smallest `|zscore|`, the tip of the plot.
@@ -958,7 +955,7 @@ class DoiResult(Result):
 
     @property
     def lfk_interpretation(self) -> str:
-        """Verbal interpretation of the LFK index, with metasens's cut-offs."""
+        """Verbal interpretation of the LFK index, with the cut-offs ±1 and ±2."""
         a = abs(self.lfk)
         if a <= 1.0:
             return "no asymmetry"
@@ -1049,8 +1046,7 @@ def doi(x: EffectSizeResult | MetaResult) -> DoiResult:
     The Doi plot (Furuya-Kanamori, Barendregt & Doi, 2018) places each study at its effect size
     and the |z-score| of its precision-weighted percentile. Without small-study effects it forms
     a symmetric mountain whose tip is the study at the median. The LFK index measures how
-    unequal its two limbs are. This follows `lfkindex()` in the R package metasens and matches
-    it numerically.
+    unequal its two limbs are.
 
     Parameters
     ----------
@@ -1077,13 +1073,12 @@ def doi(x: EffectSizeResult | MetaResult) -> DoiResult:
 
         LFK = 5/(2k) · Σ [z_i + (max z − min z)/(max d − min d) · d_i],   d_i = y_i − y_j.
 
-    The cut-offs ±1 and ±2 are those of the paper; metasens counts exactly 1 or 2 in the lower
-    category. The index is negative when the effect sizes trail out further below the tip than
-    above it, and positive in the reverse case.
+    The cut-offs ±1 and ±2 are those of the paper; exactly 1 or 2 counts in the lower category. The
+    index is negative when the effect sizes trail out further below the tip than above it, and
+    positive in the reverse case.
 
-    Studies with equal effect sizes keep their input order, as in metasens, and their mid-ranks
-    depend on that order. With tied effect sizes, then, the LFK index can change when the studies
-    are reordered.
+    Studies with equal effect sizes keep their input order, and their mid-ranks depend on that
+    order. With tied effect sizes, then, the LFK index can change when the studies are reordered.
 
     References
     ----------
@@ -1297,27 +1292,25 @@ def failsafe(
     """Compute the Rosenthal, Orwin and Rosenberg fail-safe N statistics.
 
     Each statistic asks how many unpublished studies with null or trivial results would have to
-    exist to overturn the finding. They follow `fsn()` in the R package metafor (types
-    `"Rosenthal"`, `"Orwin"` and `"Rosenberg"`) and match it numerically.
+    exist to overturn the finding.
 
     Parameters
     ----------
     x : EffectSizeResult or MetaResult
         Effect sizes from `effect_size()`, or a pooled result from `meta()`. All three statistics
-        are computed from the effect sizes alone, as in metafor; a pooled result is only stored
-        on the returned object.
+        are computed from the effect sizes alone; a pooled result is only stored on the returned
+        object.
     alpha : float
         Significance level. Default 0.05. Rosenthal's N uses it one-sided, and Rosenberg's N
-        two-sided, as in metafor.
+        two-sided.
     d_target : float, optional
         Orwin's target effect. Defaults to half of Orwin's mean effect. Its sign is taken from
         that mean, so only its magnitude matters.
     d_missing : float
-        Effect size of the missing studies in Orwin's N. Default 0.0. metafor's `fsn()` has
-        no such option and always uses 0.
+        Effect size of the missing studies in Orwin's N. Default 0.0.
     weighted : bool
-        Whether Orwin's N starts from the inverse-variance weighted mean (default, as in
-        metafor) or from the unweighted mean (Orwin's original formulation).
+        Whether Orwin's N starts from the inverse-variance weighted mean (default) or from
+        the unweighted mean (Orwin's original formulation).
 
     Returns
     -------
@@ -1778,23 +1771,22 @@ def selection_model(
     Models publication bias as a step function of the study p-value: the probability that a
     study is published is taken to be constant within each p-value interval, and relative to the
     first (most significant) interval. The model jointly estimates the pooled effect, the
-    between-study variance and the selection weights by maximum likelihood. It follows metafor's
-    `selmodel(type="stepfun")`.
+    between-study variance and the selection weights by maximum likelihood.
 
     Parameters
     ----------
     result : MetaResult
         Unadjusted pooled result from `meta()`, which provides the studies. Fixed-effects input
         (`"FE"`/`"CE"`) fixes τ² at 0; otherwise τ² is estimated. The model without selection is
-        refitted by ML for the likelihood-ratio test, as metafor does.
+        refitted by ML for the likelihood-ratio test.
     cuts : float or tuple of float
         Upper bounds of the p-value intervals, in (0, 1]; 1 is appended if missing. The default
         `(0.025, 1.0)` is the three-parameter selection model, which separates studies that are
         significant at the one-sided 0.025 level (two-sided 0.05) from the rest.
     alternative : str
-        Direction of the p-values. `"greater"` (default, as in metafor) assumes that significant
-        positive effects are favoured, and `"less"` that significant negative effects are. With
-        `"two.sided"`, selection depends only on significance, not on direction.
+        Direction of the p-values. `"greater"` (default) assumes that significant positive effects
+        are favoured, and `"less"` that significant negative effects are. With `"two.sided"`,
+        selection depends only on significance, not on direction.
     conf_level : float
         Confidence level for the Wald intervals. Default 0.95.
 
@@ -1812,16 +1804,14 @@ def selection_model(
     -----
     RuntimeWarning
         If an interval contains no p-values, a weight ends at its bound (0 or 100), the
-        optimizer does not converge, or the Hessian cannot be inverted. These match metafor's
-        warnings and errors.
+        optimizer does not converge, or the Hessian cannot be inverted.
 
     Notes
     -----
     The weights are bounded to [0, 100]. Standard errors come from the inverse Hessian of the
-    log-likelihood with respect to μ, τ² and the weights. As in metafor, τ² is held fixed in the
-    Hessian when it is below `min(min(vi)/10, 1e-4)`, and so is any weight below 1e-4. Inference
-    on μ uses the normal distribution (any Hartung-Knapp adjustment of `result` is not carried
-    over).
+    log-likelihood with respect to μ, τ² and the weights. τ² is held fixed in the Hessian when it is
+    below `min(min(vi)/10, 1e-4)`, and so is any weight below 1e-4. Inference on μ uses the normal
+    distribution (any Hartung-Knapp adjustment of `result` is not carried over).
 
     References
     ----------
@@ -2097,12 +2087,12 @@ class PuniformResult(Result):
     ci_high : float
         Upper confidence-interval bound (`nan` if it could not be found).
     effect_stat : float
-        Statistic of the test of no effect (H0: the true effect is 0), puniform's `L.0`.
+        Statistic of the test of no effect (H0: the true effect is 0).
     effect_pval : float
         One-sided p-value of the test of no effect (likelihood-ratio for method `"ML"`).
     bias_stat : float
-        Statistic of the publication-bias test, puniform's `L.pb`: the conditional p-values are
-        evaluated at the fixed-effect estimate of all studies.
+        Statistic of the publication-bias test: the conditional p-values are evaluated at the
+        fixed-effect estimate of all studies.
     bias_pval : float
         One-sided p-value of the publication-bias test (likelihood-ratio for method `"ML"`).
     fe_estimate : float
@@ -2261,8 +2251,7 @@ def puniform(
     publication, and that the studies share one true effect. Given the true effect, the
     conditional p-values of the significant studies (their p-values divided by the
     significance threshold) are uniform. The estimate is the effect at which they look most
-    uniform. It follows `puniform()` in the R package puniform, for effect sizes given as `yi`
-    and `vi`.
+    uniform (van Assen, van Aert & Wicherts, 2015).
 
     Parameters
     ----------
@@ -2271,18 +2260,17 @@ def puniform(
         comparison, and is used to choose `side` when it is not given.
     side : str or None
         `"right"` if significant positive effects are taken to be selected, `"left"` for
-        negative ones. The R package has no default; here the default `None` takes the sign of
-        the unadjusted estimate.
+        negative ones. The default `None` takes the sign of the unadjusted estimate.
     method : str
-        How uniformity is measured: `"P"` (default, as in puniform) sets the sum of the
-        conditional p-values to its expectation; `"LNP"` and `"LN1MINP"` use the sums of
-        −log q and −log(1 − q) (gamma distributed); `"ML"` maximizes the likelihood of the
-        significant studies, truncated at the significance threshold.
+        How uniformity is measured: `"P"` (default) sets the sum of the conditional p-values to its
+        expectation; `"LNP"` and `"LN1MINP"` use the sums of −log q and −log(1 − q) (gamma
+        distributed); `"ML"` maximizes the likelihood of the significant studies, truncated at the
+        significance threshold.
     alpha : float
         Two-sided significance level; a study is significant if its one-sided p-value on `side`
         is below `alpha / 2`. Default 0.05.
     conf_level : float
-        Confidence level for the CIs. Default 0.95 (fixed at 0.95 in puniform).
+        Confidence level for the CIs. Default 0.95.
 
     Returns
     -------
@@ -2308,9 +2296,8 @@ def puniform(
     selection, the conditional p-values there are too large. For `"ML"` both tests are
     likelihood-ratio tests, and so two-sided.
 
-    Tail probabilities are computed on the log scale throughout. Where puniform switches to an
-    asymptotic approximation (a study more than 38 standard errors beyond the true effect),
-    glassdelta's results are exact, and can differ slightly from puniform's.
+    Tail probabilities are computed on the log scale throughout, so the results stay exact
+    even for a study many standard errors beyond the true effect.
 
     References
     ----------
