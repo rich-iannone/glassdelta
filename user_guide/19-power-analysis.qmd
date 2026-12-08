@@ -39,7 +39,7 @@ increases. Setting `tau2=0.0` (the default) gives fixed-effect power.
 
 ## Computing power for a planned study
 
-Use `meta_power()` with a fixed `k` to compute the expected power:
+Use `meta_power()` with a fixed `k`{.gd-no-link} to compute the expected power:
 
 ```{python}
 import glassdelta as gd
@@ -51,12 +51,12 @@ result
 The noncentrality parameter is λ = `mu / sqrt((avg_vi + tau2) / k)`, stored as
 `result.ncp`. For the two-tailed z test, power is 1 − Φ(c − λ) + Φ(−c − λ), where c
 is the normal critical value (Hedges & Pigott, 2001); this is the fixed-effects power
-of the metapower R package, with the per-study variance `avg_vi + tau2`. The
+with the per-study variance `avg_vi + tau2`. The
 one-tailed test is of μ > 0. τ² is treated as known.
 
 ## Finding the minimum k for target power
 
-Pass `target_power` instead of `k` to find the smallest k that achieves the desired
+Pass `target_power` instead of `k`{.gd-no-link} to find the smallest k that achieves the desired
 power:
 
 ```{python}
