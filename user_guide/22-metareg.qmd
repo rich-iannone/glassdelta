@@ -35,8 +35,7 @@ m = gd.meta(es, method="REML")
 
 Pass `metareg()` the effect sizes, the pooled result, and a dict mapping
 moderator names to arrays. The residual τ² of the mixed model is estimated with
-the pooled result's method (here REML). `metareg()` follows metafor's
-`rma(mods = )` and matches it numerically.
+the pooled result's method (here REML).
 
 ```{python}
 mr = gd.metareg(m, {"ablat": bcg["ablat"]})
@@ -52,8 +51,7 @@ The summary shows:
 - **Estimate**: regression coefficient for each predictor (log-scale for OR), stored as `coef`
 - **SE / z / p-value**: standard error, z-statistic, and two-sided p-value
 - **Q_model**: omnibus Wald test for all non-intercept coefficients (χ² with p − 1 df);
-  for a model without moderators (`moderators={}`), the test of the intercept on 1 df, as in
-  metafor
+  for a model without moderators (`moderators={}`), the test of the intercept on 1 df
 - **Q_res**: residual heterogeneity Q, with fixed-effects weights (k − p df)
 
 Absolute latitude has a significant negative coefficient: trials at higher
@@ -93,8 +91,7 @@ is in percent, as in `MetaResult`.
 ## Categorical moderators
 
 Pass a string-valued array as a moderator; GlassDelta dummy-codes it
-automatically, as R's `factor()` and metafor do: the levels are sorted, and the
-first one is the reference.
+automatically: the levels are sorted, and the first one is the reference.
 
 ```{python}
 mr_cat = gd.metareg(m, {"alloc": bcg["alloc"]})
@@ -146,12 +143,12 @@ print(f"FE meta-regression  τ² = {mr_fe.tau2:.4f}  (τ² fixed at 0),  R² = {
 ```
 
 With fixed effects there is no τ² to explain, so R² is the adjusted R² of the
-weighted regression instead, as in metafor.
+weighted regression instead.
 
 ### The Knapp-Hartung adjustment
 
 If the result uses `hartung_knapp=True`, the meta-regression gets the Knapp and
-Hartung (2003) adjustment, metafor's `test = "knha"`. The covariance matrix of
+Hartung (2003) adjustment. The covariance matrix of
 the coefficients is scaled by the weighted residual sum of squares over k − p,
 the coefficients get t-tests on k − p degrees of freedom, and the omnibus test
 becomes an F-test on (p − 1, k − p) degrees of freedom:
