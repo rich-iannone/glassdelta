@@ -60,13 +60,13 @@ def test_every_sidebar_icon_matches_an_entry() -> None:
 
 
 def test_every_sidebar_icon_exists() -> None:
-    icons = pytest.importorskip("great_docs._icons")
+    icons = pytest.importorskip("great_docs._website.icons")
     names = CONFIG["nav_icons"]["sidebar"].values()
     assert [name for name in names if not icons.get_icon_svg(name)] == []
 
 
 def test_guide_uses_the_public_api() -> None:
     # Readers copy the examples, so they import only what `glassdelta` exports.
-    pages = [*sorted((ROOT / "user_guide").glob("*.qmd")), ROOT / "README.md"]
+    pages = [*sorted((ROOT / "user_guide").glob("*.qmd")), ROOT / "README.md", ROOT / "index.qmd"]
     private = re.compile(r"\bglassdelta\._|from glassdelta\.\w")
     assert [p.name for p in pages if private.search(p.read_text())] == []
