@@ -34,8 +34,7 @@ m = gd.meta(es, method="REML")
 Pass `influence()` the effect sizes and the pooled result. At least three
 studies are required. Each study is deleted in turn and the model refitted
 with the same method and settings, and the diagnostics compare each refit
-with the full fit. They are the case-deletion diagnostics of metafor's
-`influence()`, and GlassDelta matches it numerically.
+with the full fit.
 
 ```{python}
 inf = gd.influence(m)
@@ -43,7 +42,7 @@ inf
 ```
 
 The table has a row of diagnostics per study, and an asterisk in its
-Influential column flags the studies that metafor treats as influential. A
+Influential column flags the influential studies. A
 study is influential if any of these hold:
 
 - |DFFITS| > 3 √(1/(k − 1))
@@ -68,7 +67,7 @@ No BCG trial meets any of them. The same flags are in `inf.is_influential`.
 inf.plot()
 ```
 
-Orange reference lines mark metafor's cutoffs in each panel. Studies that
+Orange reference lines mark the cutoffs in each panel. Studies that
 stand out visually should be examined more closely.
 
 `gd.influence_plot(inf, stat=...)` plots a single diagnostic, with its cutoff
