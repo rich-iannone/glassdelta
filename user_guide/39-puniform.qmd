@@ -13,9 +13,6 @@ the true δ, this *conditional p-value* q_i(δ) is uniformly distributed on (0, 
 p-uniform estimates δ as the value at which the conditional p-values look most
 uniform.
 
-The implementation follows `puniform()` in the R package puniform and matches it
-numerically.
-
 ## Assumptions
 
 1. **Selection on significance.** Significant studies on one side are published,
@@ -65,7 +62,7 @@ selected. Set it with `side`:
 - `"right"`: significant positive effects are selected.
 - `"left"`: significant negative effects are selected.
 
-The R package requires `side`. In glassdelta, by default, it follows the sign of
+By default, `side` follows the sign of
 the unadjusted estimate, so the BCG example above used `"left"`. Set it
 explicitly when the expected direction is known in advance:
 
