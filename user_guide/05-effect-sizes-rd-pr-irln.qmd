@@ -64,7 +64,7 @@ $$
 $$
 
 The variance is zero when $x_i$ is 0 or $n_i$, so for those studies 0.5 is added to both the
-events and the non-events, as in metafor. Pass `cc=None` to keep the uncorrected proportion.
+events and the non-events. Pass `cc=None` to keep the uncorrected proportion.
 
 ```{python}
 prev = pd.DataFrame({
@@ -96,7 +96,7 @@ $$
 \hat v_i = \frac{1}{x_{1i}}
 $$
 
-A zero count gets 0.5 added, which keeps the log rate finite, as in metafor. To compare two
+A zero count gets 0.5 added, which keeps the log rate finite. To compare two
 groups, use `IRR` (the log incidence rate ratio) instead.
 
 ```{python}
