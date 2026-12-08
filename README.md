@@ -1,12 +1,11 @@
 # glassdelta
 
-Meta-analysis in Python, checked value by value against R's metafor.
+Meta-analysis in Python, from effect sizes to publication bias.
 
 glassdelta computes effect sizes from study-level data, pools them under fixed or random effects,
-and goes on to heterogeneity, moderators, sensitivity analysis and publication bias. Its defaults
-and warnings follow metafor's, so a glassdelta analysis gives the numbers its R counterpart would.
-Results come back as Altair charts, Great Tables tables and data frames in your own library
-(pandas, Polars or PyArrow).
+and goes on to heterogeneity, moderators, sensitivity analysis and publication bias. Results come
+back as Altair charts, Great Tables tables and data frames in your own library (pandas, Polars or
+PyArrow).
 
 ## Installation
 
@@ -28,7 +27,7 @@ pip install "glassdelta[all]"
 ## Example
 
 Thirteen trials of the BCG vaccine against tuberculosis (Colditz et al., 1994), which glassdelta
-bundles as `dat_bcg()` (metafor's `dat.bcg`). The columns hold the TB cases (`pos`) and non-cases
+bundles as `dat_bcg()`. The columns hold the TB cases (`pos`) and non-cases
 (`neg`) in the vaccinated (`t`) and control (`c`) groups:
 
 ```python
@@ -44,9 +43,8 @@ m.forest()
 
 ![Forest plot of the 13 BCG trials](assets/readme-forest.png)
 
-The pooled risk ratio is 0.489 (95% CI 0.344 to 0.696), with τ² = 0.313 and I² = 92.2%: the
-values metafor's `rma(measure = "RR", ...)` gives for these data. `m.summary()` prints the rest
-of the fit, and `m.to_dataframe()` returns it as a data frame.
+The pooled risk ratio is 0.489 (95% CI 0.344 to 0.696), with τ² = 0.313 and I² = 92.2%.
+`m.summary()` prints the rest of the fit, and `m.to_dataframe()` returns it as a data frame.
 
 ## Features
 
@@ -67,22 +65,12 @@ of the fit, and `m.to_dataframe()` returns it as a data frame.
 - **Results as data:** every result has a printed summary, an HTML view, a data frame and JSON,
   and the summaries convert to Great Tables tables.
 
-## Validation
-
-The tests compare glassdelta with R on 1,764 cases and about 68,000 values, mostly from
-metafor 5.2, and from meta, metasens, puniform, robumeta and clubSandwich where metafor has no
-equivalent. Closed-form results agree to 1e-10, and iterative fits to between 1e-9 and 1e-6. The
-R scripts that make the fixtures are in the repository, so the comparison can be rerun against
-newer versions of the R packages. The
-[validation page](https://rich-iannone.github.io/glassdelta/user-guide/validation.html) lists the
-cases and tolerances for each analysis.
-
 ## Learn more
 
 - [Documentation](https://rich-iannone.github.io/glassdelta/): a user guide and the API
   reference.
 - [Contributing](https://github.com/rich-iannone/glassdelta/blob/main/CONTRIBUTING.md): the
-  tests, the R fixtures and the docs build.
+  tests and the docs build.
 - [Changelog](https://github.com/rich-iannone/glassdelta/blob/main/CHANGELOG.md).
 
 glassdelta is released under the [MIT license](https://github.com/rich-iannone/glassdelta/blob/main/LICENSE).
