@@ -38,11 +38,7 @@ where:
 - **T** is the unknown between-study covariance matrix (p × p)
 
 T is unstructured: every between-study variance and covariance is estimated, by REML (the
-default) or ML. This is the model of metafor's
-
-    rma.mv(yi, V, mods = ~ outcome - 1, random = ~ outcome | study, struct = "UN")
-
-and `mvmeta()` matches it. T is estimated through its Cholesky factor, which keeps it positive
+default) or ML. T is estimated through its Cholesky factor, which keeps it positive
 semi-definite and lets it reach the boundary: a between-study variance of 0, or a between-study
 correlation of ±1, is returned when that is the optimum.
 
@@ -82,9 +78,9 @@ result
 
 The result shows the pooled effect for each outcome with its z test, the
 between-study variances τ², and the between-study correlation ρ. `Q` tests for heterogeneity
-(the weighted residual sum of squares of the model with T = 0, metafor's QE), and `QM` tests
+(the weighted residual sum of squares of the model with T = 0), and `QM` tests
 whether all the pooled effects are 0. The same values are attributes of the result: `estimates`,
-`se`, `zval`, `pval`, `ci_low`, `ci_high`, `tau2`, `rho`, `T`, `cov_mu`, `q`, `qm`, and the
+`se`, `zval`{.gd-no-link}, `pval`{.gd-no-link}, `ci_low`, `ci_high`, `tau2`, `rho`, `T`, `cov_mu`, `q`, `qm`, and the
 log-likelihood `loglik`.
 
 The default method is REML. To use ML instead:
@@ -156,7 +152,7 @@ same names.
 
 Five trials compared surgical and non-surgical treatment of periodontal disease on two
 outcomes: probing depth (PD) and attachment level (AL). The trials report the full within-study
-covariance matrices. This is metafor's `dat.berkey1998`, with one row per trial:
+covariance matrices, here with one row per trial:
 
 ```{python}
 berkey_df = pd.DataFrame({
@@ -173,7 +169,7 @@ berkey = gd.mvmeta(
 berkey
 ```
 
-As in metafor's analysis, surgery improves probing depth (0.35) and worsens attachment level
+Surgery improves probing depth (0.35) and worsens attachment level
 (−0.34), with between-study variances 0.0117 and 0.0327 and a between-study correlation of 0.61.
 
 ## Interpreting T
@@ -202,6 +198,6 @@ on outcome 1 also tend to have large true effects on outcome 2—the outcomes
 move together across studies.
 
 With few studies, the estimated correlation often lands on the boundary. In the eight-study
-example above, it is exactly 1 (T is singular), as in metafor. Treat such an estimate as a sign
+example above, it is exactly 1 (T is singular). Treat such an estimate as a sign
 that the data cannot pin down the correlation, not as evidence that the outcomes are
 interchangeable.
