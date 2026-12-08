@@ -11,10 +11,10 @@ import great_docs as gd
 gd.enable_tbl_preview(n_head=8, n_tail=3)
 ```
 
-A forest plot is the canonical visualization for a meta-analysis. GlassDelta renders one through
+A forest plot is the canonical visualization for a meta-analysis. glassdelta renders one through
 `MetaResult.forest()`, which returns an Altair chart suitable for display in notebooks or export
 to PNG/SVG. The method is a thin wrapper around `gd.forest_plot(m)`, which takes the same keyword
-arguments; every plot method in GlassDelta wraps an exported `*_plot` function in the same way.
+arguments; every plot method in glassdelta wraps an exported `*_plot` function in the same way.
 
 ```{python}
 import pandas as pd

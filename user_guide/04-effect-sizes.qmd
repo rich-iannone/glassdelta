@@ -11,7 +11,7 @@ import great_docs as gd
 gd.enable_tbl_preview(n_head=8, n_tail=3)
 ```
 
-The `effect_size()` function is GlassDelta's entry point. It converts raw study-level summary
+The `effect_size()` function is glassdelta's entry point. It converts raw study-level summary
 statistics into a standardized effect estimate `yi` and a sampling variance `vi` for each study, or
 takes effects that were computed elsewhere (see [Precomputed effects](#precomputed-effects)). The
 resulting `EffectSizeResult` can then be passed to `meta()` for pooling.
@@ -126,7 +126,7 @@ typically back-transform these to ORs on a multiplicative scale.
 
 ### Zero-cell correction
 
-When any cell in a row is zero, GlassDelta adds 0.5 to all four cells in that row (Gart & Zweifel,
+When any cell in a row is zero, glassdelta adds 0.5 to all four cells in that row (Gart & Zweifel,
 1967). This keeps the log OR defined while minimally perturbing the data. The correction is applied
 to a copy of the data. The original DataFrame is never modified.
 

@@ -13,7 +13,7 @@ gd.enable_tbl_preview(n_head=8, n_tail=3)
 
 A subgroup analysis pools effect sizes independently within each level of a
 categorical moderator and tests whether the group-level estimates differ from
-one another. GlassDelta implements this through `subgroup()`, which re-fits the
+one another. glassdelta implements this through `subgroup()`, which re-fits the
 model within each group and reports the test of subgroup differences, Q_between.
 
 ```{python}

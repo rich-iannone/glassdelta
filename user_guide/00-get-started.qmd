@@ -3,13 +3,13 @@ title: Get started
 guide-section: "Getting started"
 ---
 
-GlassDelta brings rigorous meta-analysis to Python. It computes standardized effect sizes from
+glassdelta brings rigorous meta-analysis to Python. It computes standardized effect sizes from
 raw study data, pools them under fixed or random effects with six τ² estimators, quantifies
 heterogeneity, and renders publication-ready forest plots. The full pipeline takes two function calls.
 
 ## The pipeline
 
-Every GlassDelta analysis follows the same three-step workflow:
+Every glassdelta analysis follows the same three-step workflow:
 
 1. **Compute effect sizes**: call `effect_size()` on a study-level DataFrame. You get an
    `EffectSizeResult` that holds the per-study estimates `yi` and sampling variances `vi`.
@@ -19,7 +19,7 @@ Every GlassDelta analysis follows the same three-step workflow:
 3. **Visualize**: call `result.forest()` for a publication-ready forest plot with study-level
    squares, confidence intervals, and a heterogeneity footer.
 
-## What GlassDelta provides
+## What glassdelta provides
 
 - **Nineteen effect-size measures**: mean differences
   (raw and Hedges' g), standardized mean changes, ratios of means, variability and CV ratios,

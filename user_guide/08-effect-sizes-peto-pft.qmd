@@ -87,11 +87,11 @@ The back-transform `sin(y)^2` is an approximation that recovers the true proport
 only as n → ∞. For small samples the pooled estimate on the PFT scale is more reliable than its
 back-transformed value; report the back-transformed result as an approximate proportion.
 (Miller's (1978) inversion refines the back-transform with the harmonic mean of the sample
-sizes; GlassDelta's tables and plots use the simple `sin(y)^2`.)
+sizes; glassdelta's tables and plots use the simple `sin(y)^2`.)
 
 ### Formula
 
-GlassDelta halves the sum of the two arcsines, so that $y_i$ is on the same scale as
+glassdelta halves the sum of the two arcsines, so that $y_i$ is on the same scale as
 $\arcsin\sqrt{p}$:
 
 $$y_i = \frac{1}{2}\left(\arcsin\!\sqrt{\frac{x_i}{n_i + 1}}

@@ -16,7 +16,7 @@ errors. When there is no publication bias and no heterogeneity, the studies
 should form a symmetric inverted funnel around the pooled estimate. Asymmetry
 suggests that small studies with unfavorable results may be missing.
 
-GlassDelta draws funnel plots with `MetaResult.funnel()` (or `funnel_plot()`). The formal
+glassdelta draws funnel plots with `MetaResult.funnel()` (or `funnel_plot()`). The formal
 asymmetry tests, Egger's and Begg's, are on the [Publication bias](32-publication-bias.qmd) page.
 
 ```{python}

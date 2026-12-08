@@ -25,7 +25,7 @@ The critical value $c$ is the normal quantile
 by default, and the $t_{k-1}$ quantile when the model was fitted with
 `hartung_knapp=True`. In that case $\operatorname{SE}(\hat\mu)$ is the
 Hartung-Knapp standard error. Other choices are available through `pi_type`
-(see below). GlassDelta returns `None` for fixed-effects models.
+(see below). glassdelta returns `None` for fixed-effects models.
 
 ```{python}
 import glassdelta as gd

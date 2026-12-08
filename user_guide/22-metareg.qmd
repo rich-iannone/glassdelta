@@ -90,7 +90,7 @@ is in percent, as in `MetaResult`.
 
 ## Categorical moderators
 
-Pass a string-valued array as a moderator; GlassDelta dummy-codes it
+Pass a string-valued array as a moderator; glassdelta dummy-codes it
 automatically: the levels are sorted, and the first one is the reference.
 
 ```{python}

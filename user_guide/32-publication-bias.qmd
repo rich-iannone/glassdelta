@@ -14,7 +14,7 @@ gd.enable_tbl_preview(n_head=8, n_tail=3)
 Publication bias occurs when the probability of a study being published
 depends on the direction or significance of its results. In a meta-analysis
 this inflates the pooled estimate and distorts heterogeneity statistics.
-GlassDelta provides complementary tools:
+glassdelta provides complementary tools:
 
 - **Funnel plot**: visual assessment via symmetry (see the
   [Funnel plots](33-funnel-plots.qmd) guide)

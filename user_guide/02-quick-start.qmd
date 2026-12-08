@@ -18,7 +18,7 @@ vaccinated group and a control group.
 
 ## Load the data
 
-GlassDelta ships the dataset as `dat_bcg()`. It returns a pandas data frame when pandas is
+glassdelta ships the dataset as `dat_bcg()`. It returns a pandas data frame when pandas is
 installed, and `backend="polars"` or `backend="pyarrow"` picks another library. Your own data
 would come from a CSV or any other source, as a frame of any of these libraries.
 

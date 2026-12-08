@@ -3,9 +3,9 @@ title: "Coming from metafor"
 guide-section: "Reference"
 ---
 
-For readers who know R's metafor: GlassDelta has the same estimators and the same defaults, so the
+For readers who know R's metafor: glassdelta has the same estimators and the same defaults, so the
 same analysis gives the same numbers. This page maps metafor's functions, arguments and results to
-GlassDelta's, and lists where the two differ.
+glassdelta's, and lists where the two differ.
 
 ## A first analysis, side by side
 
@@ -20,7 +20,7 @@ res
 forest(res)
 ```
 
-In GlassDelta, `effect_size()` takes the data frame and the names of its columns, as strings,
+In glassdelta, `effect_size()` takes the data frame and the names of its columns, as strings,
 and `meta()` takes the effect sizes it returns:
 
 ```{python}
@@ -46,7 +46,7 @@ The result keeps the studies it was fitted to, so the next steps need only the r
 
 ## Functions
 
-| metafor (or another R package) | GlassDelta |
+| metafor (or another R package) | glassdelta |
 |---|---|
 | `escalc()` | `effect_size()` |
 | `rma()` | `meta()` |
@@ -78,12 +78,12 @@ The result keeps the studies it was fitted to, so the next steps need only the r
 | robumeta: `robu()` | `rve()` |
 | metapower: `mpower()` | `meta_power()` |
 
-GlassDelta adds `equiv_test()` (two one-sided tests of equivalence) and `profile_ci()` (a
+glassdelta adds `equiv_test()` (two one-sided tests of equivalence) and `profile_ci()` (a
 profile-likelihood CI for μ), which metafor doesn't have.
 
 ## Arguments
 
-| metafor | GlassDelta |
+| metafor | glassdelta |
 |---|---|
 | `method = "REML"` (and `"EE"`, `"FE"`, `"DL"`, `"ML"`, `"PM"`, `"EB"`, `"SJ"`) | `method="REML"` (and `"FE"` or `"CE"`, `"DL"`, `"ML"`, `"PM"`, `"EB"`, `"SJ"`) |
 | `test = "knha"` | `hartung_knapp=True` |
@@ -108,7 +108,7 @@ Interactions and transformations are columns you compute, such as `{"x": x, "x2"
 
 ## Results
 
-| metafor | GlassDelta (`MetaResult`) |
+| metafor | glassdelta (`MetaResult`) |
 |---|---|
 | `res$b`, `res$beta` | `m.estimate` |
 | `res$se`, `res$zval`, `res$pval` | `m.se`, `m.zval`, `m.pval` |
@@ -133,7 +133,7 @@ print(f"τ² CI: [{m.tau2_ci_low:.4f}, {m.tau2_ci_high:.4f}]")
 
 These are the values that `res`, `predict(res)` and `confint(res)` print in R.
 
-## Where GlassDelta differs
+## Where glassdelta differs
 
 - **Convergence.** REML and ML iterate until a step changes τ² by less than 10⁻¹⁰ of
   τ² + mean(vᵢ), where metafor stops at an absolute change of 10⁻⁵ by default. So τ², and the

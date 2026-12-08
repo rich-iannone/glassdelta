@@ -5,7 +5,7 @@ guide-section: "Results"
 
 ## Overview
 
-Every analysis in GlassDelta returns a result object: a `MetaResult` from `meta()`, a
+Every analysis in glassdelta returns a result object: a `MetaResult` from `meta()`, a
 `MetaRegResult` from `metareg()`, a `LooResult` from `loo()`, and so on. They all share one base
 class, `gd.Result`, so they can all be handled the same way:
 

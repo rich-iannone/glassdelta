@@ -15,7 +15,7 @@ I² is a ratio that expresses what fraction of the total variability in observed
 effects is due to heterogeneity rather than sampling error. Because I² is
 derived from the estimated τ², it carries its own uncertainty. A point
 estimate alone can mislead when k is small or when studies differ widely in
-size. GlassDelta propagates the Q-profile CI for τ² into a CI for I² using
+size. glassdelta propagates the Q-profile CI for τ² into a CI for I² using
 the formula of Higgins and Thompson (2002).
 
 ```{python}

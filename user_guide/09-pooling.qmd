@@ -62,7 +62,7 @@ less downward bias than DL in small samples.
 
 ## τ² estimators
 
-GlassDelta implements six random-effects τ² estimators:
+glassdelta implements six random-effects τ² estimators:
 
 | Method | Description |
 |---|---|

@@ -11,7 +11,7 @@ import great_docs as gd
 gd.enable_tbl_preview(n_head=8, n_tail=3)
 ```
 
-GlassDelta supports three additional effect-size measures for count and
+glassdelta supports three additional effect-size measures for count and
 rate data: the risk difference (`RD`), the raw proportion (`PR`), and the
 single-group log incidence rate (`IRLN`).
 

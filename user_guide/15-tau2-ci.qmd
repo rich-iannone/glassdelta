@@ -17,7 +17,7 @@ been pinned down. This is essential context when τ² is the primary focus of th
 analysis, when comparing heterogeneity across subgroups, or when feeding τ²
 into a subsequent decision model.
 
-GlassDelta uses the **Q-profile method** (Viechtbauer, 2007): find the τ²
+glassdelta uses the **Q-profile method** (Viechtbauer, 2007): find the τ²
 values at which the weighted Q statistic equals the lower and upper χ²
 quantiles for k − 1 degrees of freedom. Because Q is monotone decreasing
 in τ², these two roots bracket the true τ² with the stated confidence.
