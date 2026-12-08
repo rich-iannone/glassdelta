@@ -51,7 +51,7 @@ the *limit estimate*, the expected effect for a study with $se_i \to 0$. The tes
 k ≥ 3 studies.
 
 By default (`model="rma"`) the regression is a mixed-effects meta-regression with weights
-$1 / (v_i + \tau^2)$ and a z-test, matching `regtest()` in metafor. `model="lm"` gives the
+$1 / (v_i + \tau^2)$ and a z-test. `model="lm"` gives the
 classic Egger et al. (1997) test: weights $1 / v_i$, a multiplicative residual variance, and a
 t-test on k − 2 degrees of freedom.
 
@@ -69,7 +69,7 @@ gd.egger_test(es, model="lm")
 ### Using the model's settings
 
 Given a fitted model, `egger_test()` uses its studies and takes its τ² method, Hartung-Knapp
-setting and confidence level, as `regtest()` does when given a fitted model in metafor.
+setting and confidence level.
 `m.egger_test()` is the same test:
 
 ```{python}
@@ -100,7 +100,7 @@ no limit estimate and it is reported as `nan`.
 ## Begg's test
 
 `begg_test()` uses Kendall's tau to test whether the standardized deviations from the
-fixed-effects estimate correlate with the sampling variances, as metafor's `ranktest()` does. It
+fixed-effects estimate correlate with the sampling variances. It
 is non-parametric and less sensitive to heterogeneity than Egger's test. The p-value is exact
 when there are no ties, and otherwise uses the tie-corrected normal approximation.
 
@@ -110,8 +110,7 @@ bg
 ```
 
 `begg_test()` also takes a fitted model, and `m.begg_test()` is the same test. Whatever the
-model's settings, it uses the fixed-effects estimate, as metafor's `ranktest()` does on a fitted
-model.
+model's settings, it uses the fixed-effects estimate.
 
 At their defaults, neither test finds asymmetry in the BCG data; the 1/√n predictor above comes
 closer. The trials' large heterogeneity explains their spread better than missing studies do.
