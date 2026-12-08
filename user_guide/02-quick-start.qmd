@@ -12,7 +12,7 @@ gd.enable_tbl_preview(n_head=8, n_tail=3)
 ```
 
 This tour goes from raw study data to a pooled estimate and a forest plot in a few lines. The BCG
-vaccination dataset (`dat.bcg` in the R package metafor) is a classic meta-analysis benchmark: 13
+vaccination dataset (Colditz et al., 1994) is a classic meta-analysis benchmark: 13
 trials published from 1948 to 1980, each recording the number of TB cases and non-cases in a
 vaccinated group and a control group.
 
@@ -89,5 +89,3 @@ x-axis shows odds ratios directly. Pass `back_transform=False` to show log ORs i
 - **[Pooling models](09-pooling.qmd)**: fixed effects, all six τ² estimators, and Hartung-Knapp.
 - **[Forest plots](10-forest-plots.qmd)**: customizing axes, labels, and width.
 - **[Working with results](43-results.qmd)**: results as data frames, JSON, and summary tables.
-- **[Coming from metafor](03-from-metafor.qmd)**: the GlassDelta name for each metafor function
-  and argument.
