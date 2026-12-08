@@ -46,7 +46,7 @@ upper = np.log(1.25)  # corresponds to OR = 1.25
 
 `equiv_test()` returns an `EquivResult` with:
 
-- `pval` — the combined TOST p-value; equivalence is declared when `pval < alpha`.
+- `pval`{.gd-no-link} — the combined TOST p-value; equivalence is declared when `pval < alpha`.
 - `equivalent` — boolean verdict.
 - `ci_low`, `ci_high` — the `(1 − 2·alpha) × 100%` CI for cross-checking with the CI-based rule.
 - `stat_lower`, `stat_upper` and `df` — the two test statistics and, under Hartung-Knapp, their degrees of freedom.
@@ -94,7 +94,7 @@ gd.equiv_test(m_smd, lower=-0.2, upper=0.2)
 
 ## Hartung-Knapp results
 
-The tests use the same reference distribution as `result`. That is the standard normal by default, and t with k − 1 degrees of freedom when the result was fitted with `hartung_knapp=True`, together with its adjusted standard error. The `(1 − 2·alpha)` CI is then exactly the CI that `meta()` reports at that level. This matches metafor's `rma(test="knha")`. With few studies the t reference can change the verdict:
+The tests use the same reference distribution as `result`. That is the standard normal by default, and t with k − 1 degrees of freedom when the result was fitted with `hartung_knapp=True`, together with its adjusted standard error. The `(1 − 2·alpha)` CI is then exactly the CI that `meta()` reports at that level. With few studies the t reference can change the verdict:
 
 ```{python}
 es6 = gd.EffectSizeResult(
@@ -109,4 +109,4 @@ gd.equiv_test(gd.meta(es6), lower=-0.12, upper=0.12)
 gd.equiv_test(gd.meta(es6, hartung_knapp=True), lower=-0.12, upper=0.12)
 ```
 
-This applies to fixed/common-effect results too, because `meta()` applies the Hartung-Knapp adjustment to them, as metafor does.
+This applies to fixed/common-effect results too, because `meta()` applies the Hartung-Knapp adjustment to them.
