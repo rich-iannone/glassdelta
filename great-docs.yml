@@ -7,9 +7,22 @@ site_url: "https://rich-iannone.github.io/glassdelta/"
 
 dynamic: true
 
-# The homepage is index.qmd, with the name and tagline in a hero above it
+# The logo (assets/logo/make_logo.py writes it): the simplified mark in the navbar, beside the
+# name, and a favicon made from the PNG
+logo:
+  light: assets/logo/mark.svg
+  dark: assets/logo/mark-dark.svg
+  show_title: true
+favicon: assets/logo/favicon.png
+
+# The homepage is index.qmd, with the animated logo, the name and the tagline in a hero above it
 homepage: index
 hero:
+  logo:
+    light: assets/logo/logo-hero.svg
+    dark: assets/logo/logo-hero-dark.svg
+    alt: glassdelta logo
+  logo_height: 150px
   tagline: "Meta-analysis in Python, from effect sizes to publication bias"
   badges: false
 
