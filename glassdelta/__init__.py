@@ -1,4 +1,4 @@
-"""GlassDelta: meta-analysis in Python."""
+"""glassdelta: meta-analysis in Python."""
 
 from __future__ import annotations
 
