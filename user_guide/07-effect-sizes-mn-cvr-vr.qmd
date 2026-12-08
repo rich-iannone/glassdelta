@@ -7,7 +7,7 @@ Three additional effect-size measures are available for single-group means (`MN`
 
 ## Raw mean (MN)
 
-Use `MN` when each study reports a single-group mean, its standard deviation and its sample size. The effect size is the mean itself (`yi = mi`) and the sampling variance is `vi = sdi² / ni`, as in metafor.
+Use `MN` when each study reports a single-group mean, its standard deviation and its sample size. The effect size is the mean itself (`yi = mi`) and the sampling variance is `vi = sdi² / ni`.
 
 ```{python}
 import pandas as pd
@@ -28,7 +28,7 @@ No back-transformation is applied; the pooled estimate is on the original mean s
 
 ## Variability ratio (VR)
 
-`VR` compares the standard deviations of two groups on the log scale: `yi = log(sd1 / sd2) + 1/(2(n1 − 1)) − 1/(2(n2 − 1))`, where the last two terms are a small-sample bias correction (as in metafor), and `vi = 1/(2(n1 − 1)) + 1/(2(n2 − 1))`. The back-transformed value is the SD ratio sd1 / sd2. This measure is useful for studying whether an intervention changes within-group variability.
+`VR` compares the standard deviations of two groups on the log scale: `yi = log(sd1 / sd2) + 1/(2(n1 − 1)) − 1/(2(n2 − 1))`, where the last two terms are a small-sample bias correction, and `vi = 1/(2(n1 − 1)) + 1/(2(n2 − 1))`. The back-transformed value is the SD ratio sd1 / sd2. This measure is useful for studying whether an intervention changes within-group variability.
 
 ```{python}
 import numpy as np
@@ -53,7 +53,7 @@ The pooled estimate is the log SD ratio. Exponentiate to recover the SD ratio on
 
 ## Coefficient of variation ratio (CVR)
 
-`CVR` compares relative variability (CV = SD / mean) between two groups: `yi = log(sd1/m1) − log(sd2/m2)`, plus the same kind of small-sample bias correction for the log SDs and log means that metafor applies. The back-transformed value is the ratio of coefficients of variation, CV1 / CV2. Nakagawa et al. (2015) recommend this measure for comparing variability when group means differ.
+`CVR` compares relative variability (CV = SD / mean) between two groups: `yi = log(sd1/m1) − log(sd2/m2)`, plus the same kind of small-sample bias correction for the log SDs and the log means. The back-transformed value is the ratio of coefficients of variation, CV1 / CV2. Nakagawa et al. (2015) recommend this measure for comparing variability when group means differ.
 
 ```{python}
 import numpy as np
