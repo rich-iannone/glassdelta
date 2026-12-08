@@ -387,15 +387,14 @@ def residual_plot(
     width: int = 450,
     height: int = 350,
 ) -> Any:
-    """Residual plot for a meta-regression model.
+    """Render a residual plot for a meta-regression model.
 
-    Plots each study's standardized residual against its fitted value, as the residual panel of
-    metafor's `plot.rma.uni()` does. The residuals are metafor's `rstandard()`: each residual
-    yᵢ − ŷᵢ divided by its own standard error, which allows for the uncertainty in the fitted
-    coefficients (the leverage of the study). The dashed line at 0 is the expectation under the
-    model, and the dotted lines at ±1.96 bound about 95% of the residuals if the model holds.
-    Points outside them, or a trend, suggest misfit or influential studies. A residual that
-    can't be standardized (0 with a variance of 0) is left out.
+    Plots each study's standardized residual against its fitted value. Each residual yᵢ − ŷᵢ is
+    divided by its own standard error, which allows for the uncertainty in the fitted coefficients
+    (the leverage of the study). The dashed line at 0 is the expectation under the model, and the
+    dotted lines at ±1.96 bound about 95% of the residuals if the model holds. Points outside them,
+    or a trend, suggest misfit or influential studies. A residual that can't be standardized (0 with
+    a variance of 0) is left out.
 
     Parameters
     ----------
@@ -507,18 +506,16 @@ def qq_plot(
     width: int = 400,
     height: int = 400,
 ) -> Any:
-    """Normal Q-Q plot of meta-regression standardized residuals.
+    """Render a normal Q-Q plot of a meta-regression's standardized residuals.
 
-    Plots the standardized residuals (metafor's `rstandard()`, as in `residual_plot()`) against
-    the standard normal quantiles, as metafor's `qqnorm.rma.uni()` does. The quantiles are at R's
-    `ppoints()`, as R's `qqnorm()` places them. Points off the diagonal suggest that the
-    residuals aren't normal, or outliers.
+    Plots the standardized residuals (as in `residual_plot()`) against the standard normal quantiles
+    at the plotting positions (i − a)/(k + 1 − 2a), with a = 3/8 for k ≤ 10 and ½ otherwise. Points
+    off the diagonal suggest that the residuals aren't normal, or outliers.
 
-    The shaded band is a pointwise envelope, simulated as metafor does: `reps` vectors of
-    standard normal deviates are projected onto the residual space of the model and sorted, and
-    the band holds the middle `conf_level` of the simulated values at each rank. metafor smooths
-    the band's edges (with `supsmu()`); glassdelta draws them as simulated, so they are a little
-    ragged. The simulation is random, so the band differs from metafor's in detail.
+    The shaded band is a simulated pointwise envelope: `reps` vectors of standard normal deviates
+    are projected onto the residual space of the model and sorted, and the band holds the middle
+    `conf_level` of the simulated values at each rank. Its edges are a little ragged, and more
+    `reps` smooth them.
 
     Parameters
     ----------
@@ -526,12 +523,11 @@ def qq_plot(
         Fitted meta-regression from `metareg()`, which keeps the studies in
         `reg_result.original.es`.
     envelope : bool
-        Draw the simulated envelope. Default `True`, as in metafor.
+        Draw the simulated envelope. Default `True`.
     conf_level : float, optional
-        Coverage of the envelope. Defaults to `reg_result.conf_level`, as metafor uses the
-        model's `level`.
+        Coverage of the envelope. Defaults to `reg_result.conf_level`.
     reps : int
-        Number of simulated vectors for the envelope. Default 1000, as in metafor.
+        Number of simulated vectors for the envelope. Default 1000.
     seed : int
         Seed for the simulation. Default 23.
     width : int
