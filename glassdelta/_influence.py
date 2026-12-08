@@ -43,23 +43,23 @@ class LooResult(Result):
     ----------
     labels : list of str
         Label of the excluded study for each row.
-    estimates : ndarray, shape (k,)
+    estimates : ndarray of shape (k,)
         Pooled estimates with each study excluded.
-    ci_lows : ndarray, shape (k,)
+    ci_lows : ndarray of shape (k,)
         Lower confidence-interval bounds.
-    ci_highs : ndarray, shape (k,)
+    ci_highs : ndarray of shape (k,)
         Upper confidence-interval bounds.
-    ses : ndarray, shape (k,)
+    ses : ndarray of shape (k,)
         Standard errors of the leave-one-out pooled estimates.
-    pvals : ndarray, shape (k,)
+    pvals : ndarray of shape (k,)
         Two-sided p-values of the test of μ = 0 with each study excluded.
-    tau2s : ndarray, shape (k,)
+    tau2s : ndarray of shape (k,)
         τ² estimates with each study excluded (0 for fixed effects).
-    i2s : ndarray, shape (k,)
+    i2s : ndarray of shape (k,)
         I² values with each study excluded.
-    h2s : ndarray, shape (k,)
+    h2s : ndarray of shape (k,)
         H² values with each study excluded.
-    qs : ndarray, shape (k,)
+    qs : ndarray of shape (k,)
         Cochran's Q of the remaining studies.
     original : MetaResult
         The pooled result for the full dataset (all k studies).
@@ -240,12 +240,12 @@ class LooResult(Result):
 
 
 def loo(result: MetaResult) -> LooResult:
-    """Run leave-one-out sensitivity analysis.
+    """Run a leave-one-out sensitivity analysis.
 
-    Re-fits the meta-analytic model k times, excluding one study at a time, using the same
-    settings (method, conf_level, hartung_knapp) as `result`, as metafor's `leave1out()` does.
-    Requires k ≥ 2. With k = 2 each fit has one study, so τ² is 0 and the z test is used even
-    under the Hartung-Knapp adjustment (as `meta()` does for a single study).
+    Re-fits the meta-analytic model k times, excluding one study at a time, using the same settings
+    (method, conf_level, hartung_knapp) as `result`. Requires k ≥ 2. With k = 2 each fit has one
+    study, so τ² is 0 and the z test is used even under the Hartung-Knapp adjustment (as `meta()`
+    does for a single study).
 
     Parameters
     ----------
@@ -356,23 +356,23 @@ class CumulativeResult(Result):
     ----------
     labels : list[str]
         Label of the study added at each step. Length k.
-    estimates : ndarray, shape (k,)
+    estimates : ndarray of shape (k,)
         Pooled estimates after adding each study.
-    ci_lows : ndarray, shape (k,)
+    ci_lows : ndarray of shape (k,)
         Lower CI bounds.
-    ci_highs : ndarray, shape (k,)
+    ci_highs : ndarray of shape (k,)
         Upper CI bounds.
-    ses : ndarray, shape (k,)
+    ses : ndarray of shape (k,)
         Standard errors.
-    pvals : ndarray, shape (k,)
+    pvals : ndarray of shape (k,)
         Two-sided p-values of the test of μ = 0 at each step.
-    tau2s : ndarray, shape (k,)
+    tau2s : ndarray of shape (k,)
         τ² estimates at each step.
-    i2s : ndarray, shape (k,)
+    i2s : ndarray of shape (k,)
         I² values at each step.
-    h2s : ndarray, shape (k,)
+    h2s : ndarray of shape (k,)
         H² values at each step.
-    qs : ndarray, shape (k,)
+    qs : ndarray of shape (k,)
         Cochran's Q at each step.
     order : list[int]
         Study indices in accumulation order.
@@ -567,17 +567,17 @@ def cumulative(
 ) -> CumulativeResult:
     """Run a cumulative meta-analysis.
 
-    Re-fits the model on a growing evidence base, adding one study at a time in the specified order,
-    as metafor's `cumul()` does. Each step shows the pooled estimate and CI for all studies
-    accumulated so far. The first step is the first study alone: τ² is 0 and the z test is used
-    even under the Hartung-Knapp adjustment (as `meta()` does for a single study).
+    Re-fits the model on a growing evidence base, adding one study at a time in the specified order.
+    Each step shows the pooled estimate and CI for all studies accumulated so far. The first step is
+    the first study alone: τ² is 0 and the z test is used even under the Hartung-Knapp adjustment
+    (as `meta()` does for a single study).
 
     Parameters
     ----------
     result : MetaResult
         Original pooled result from `meta()`; provides the studies and the method, conf_level,
         hartung_knapp and pi_type settings.
-    order : array-like of int, optional
+    order : array_like of int, optional
         Indices defining the accumulation order. Must be a permutation of range(k). Defaults to the
         original study order (0, 1, …, k - 1). If `meta()` omitted studies, it may instead be a
         permutation of the indices of all the studies given to `meta()`; the omitted ones are
@@ -686,22 +686,21 @@ def cumulative(
 class BaujatResult(Result):
     """Results for a Baujat diagnostic plot.
 
-    Each study is characterised by two quantities, as in metafor's `baujat()`:
-
-    - `heterogeneity`: its squared Pearson residual (y_i − μ̂)² / (v_i + τ²) under the fitted
-    model. For fixed effects this is the study's contribution to Cochran's Q.
-    - `influence`: the squared shift in the pooled estimate when the study is removed,
-    standardized by the variance of the leave-one-out estimate, (μ̂_{(−i)} − μ̂)² / Var(μ̂_{(−i)}).
+    Each study is characterised by two quantities (Baujat et al., 2002). Its heterogeneity is its
+    squared Pearson residual (y_i − μ̂)² / (v_i + τ²) under the fitted model; for fixed effects this
+    is the study's contribution to Cochran's Q. Its influence is the squared shift in the pooled
+    estimate when the study is removed, standardized by the variance of the leave-one-out estimate,
+    (μ̂_{(−i)} − μ̂)² / Var(μ̂_{(−i)}).
 
     Studies with large values on both axes exert a disproportionate effect on both the heterogeneity
     and the pooled estimate.
 
     Attributes
     ----------
-    heterogeneity : ndarray, shape (k,)
+    heterogeneity : ndarray of shape (k,)
         Squared Pearson residuals, (y_i − μ̂)² / (v_i + τ²), with the estimate and τ² of the
         original fit. They sum to Cochran's Q for fixed effects.
-    influence : ndarray, shape (k,)
+    influence : ndarray of shape (k,)
         Standardized squared leave-one-out shifts, (μ̂_{(−i)} − μ̂)² / SE(μ̂_{(−i)})². Each
         leave-one-out fit uses the method and settings of the original fit, so SE(μ̂_{(−i)}) is
         Hartung-Knapp adjusted when the original fit is.
@@ -801,7 +800,7 @@ class BaujatResult(Result):
 def baujat(result: MetaResult) -> BaujatResult:
     """Compute Baujat statistics for a diagnostic scatter plot.
 
-    For each study, computes the two coordinates of metafor's `baujat()`:
+    For each study, computes the two coordinates of a Baujat plot:
 
     - its squared Pearson residual under the fitted model, (y_i − μ̂)² / (v_i + τ²). For fixed
     effects this is the study's contribution to Cochran's Q, as in Baujat et al. (2002).
@@ -870,36 +869,36 @@ def baujat(result: MetaResult) -> BaujatResult:
 class InfluenceResult(Result):
     """Per-study influence diagnostics for a meta-analysis.
 
-    The diagnostics are those of metafor's `influence()`. Each study i is deleted in turn and the
-    model refitted with the same method and settings; quantities subscripted (−i) come from that
-    refit. Under the Hartung-Knapp adjustment, s²_{(−i)} is the refit's scale factor (the
-    weighted residual sum of squares over k − 2); otherwise it is 1.
+    The diagnostics are those of case deletion. Each study i is deleted in turn and the model
+    refitted with the same method and settings; quantities subscripted (−i) come from that refit.
+    Under the Hartung-Knapp adjustment, s²_{(−i)} is the refit's scale factor (the weighted residual
+    sum of squares over k − 2); otherwise it is 1.
 
     Attributes
     ----------
-    hat : ndarray, shape (k,)
+    hat : ndarray of shape (k,)
         Leverage values: w_i / Σw_j, with the weights of the full fit.
-    weight : ndarray, shape (k,)
+    weight : ndarray of shape (k,)
         Weights of the full fit, in percent (100 × `hat`).
-    rstudent : ndarray, shape (k,)
+    rstudent : ndarray of shape (k,)
         Externally studentized residuals, (y_i − μ̂_{(−i)}) /
         sqrt(s²_{(−i)}(v_i + τ²_{(−i)}) + SE(μ̂_{(−i)})²). Values beyond ±1.96 suggest outliers.
-    dffits : ndarray, shape (k,)
+    dffits : ndarray of shape (k,)
         DFFITS: (μ̂ − μ̂_{(−i)}) / sqrt(s²_{(−i)} h_i (τ²_{(−i)} + v_i)).
-    cook_d : ndarray, shape (k,)
+    cook_d : ndarray of shape (k,)
         Cook's distance: (μ̂ − μ̂_{(−i)})² / SE(μ̂)².
-    cov_r : ndarray, shape (k,)
+    cov_r : ndarray of shape (k,)
         Covariance ratio: SE(μ̂_{(−i)})² / SE(μ̂)². Values below 1 mean that deleting the study
         makes the estimate more precise.
-    dfbetas : ndarray, shape (k,)
+    dfbetas : ndarray of shape (k,)
         DFBETAS: (μ̂ − μ̂_{(−i)}) / sqrt(s²_{(−i)} / Σ_j 1/(v_j + τ²_{(−i)})), the sum over all
         k studies.
-    tau2_del : ndarray, shape (k,)
+    tau2_del : ndarray of shape (k,)
         τ² estimated after deleting each study.
-    q_del : ndarray, shape (k,)
+    q_del : ndarray of shape (k,)
         Cochran's Q after deleting each study.
-    is_influential : ndarray of bool, shape (k,)
-        metafor's flag for an influential study: |DFFITS| > 3 sqrt(1/(k − 1)), the χ²(1) CDF of
+    is_influential : ndarray of bool of shape (k,)
+        The usual flag for an influential study: |DFFITS| > 3 sqrt(1/(k − 1)), the χ²(1) CDF of
         Cook's distance > 0.5, hat > 3/k, or |DFBETAS| > 1.
     labels : list[str]
         Study labels.
@@ -968,7 +967,7 @@ class InfluenceResult(Result):
         height : int
             Per-study row height in pixels when `stat` is given. Default 40.
         threshold : float, optional
-            Reference line when `stat` is given. Defaults to metafor's cutoff for the statistic.
+            Reference line when `stat` is given. Defaults to the usual cutoff for the statistic.
 
         Returns
         -------
@@ -1008,7 +1007,7 @@ class InfluenceResult(Result):
             "Influential": ["*" if x else "" for x in self.is_influential],
         }
         note = (
-            "* Influential by metafor's criteria: |DFFITS| > 3√(1/(k − 1)), the χ²(1) CDF of "
+            "* Influential by the usual criteria: |DFFITS| > 3√(1/(k − 1)), the χ²(1) CDF of "
             "Cook's D > 0.5, hat > 3/k, or |DFBETAS| > 1."
         )
         return Summary(
@@ -1048,11 +1047,11 @@ def influence(
 ) -> InfluenceResult:
     """Compute per-study influence diagnostics.
 
-    For each study, computes the case-deletion diagnostics of metafor's `influence()`: leverage,
-    weight, externally studentized residuals, DFFITS, Cook's distance, the covariance ratio,
-    DFBETAS, and the τ² and Q values after that study is deleted. Each deletion refits the model
-    with the same method and settings as `result`, including the Hartung-Knapp adjustment. A study
-    is flagged as influential by metafor's criteria (see `InfluenceResult.is_influential`).
+    For each study, computes the case-deletion diagnostics:
+    leverage, weight, externally studentized residuals, DFFITS, Cook's distance, the covariance
+    ratio, DFBETAS, and the τ² and Q values after that study is deleted. Each deletion refits the
+    model with the same method and settings as `result`, including the Hartung-Knapp adjustment. A
+    study is flagged as influential by the usual criteria (see `InfluenceResult.is_influential`).
     Requires k ≥ 3.
 
     Parameters
@@ -1193,12 +1192,12 @@ class GoshResult(Result):
 
     Attributes
     ----------
-    estimates : ndarray, shape (n_subsets,)
+    estimates : ndarray of shape (n_subsets,)
         Pooled estimate for each subset (on the raw/log scale).
-    i2s : ndarray, shape (n_subsets,)
+    i2s : ndarray of shape (n_subsets,)
         I² (%) for each subset, defined as in `meta()`: τ²-based for random-effects methods and
         Q-based for fixed effects. Single-study subsets have I² = 0.
-    subset_sizes : ndarray, shape (n_subsets,)
+    subset_sizes : ndarray of shape (n_subsets,)
         Number of studies in each subset.
     n_subsets : int
         Number of subsets actually computed.
@@ -1330,10 +1329,9 @@ def gosh(
     max_subsets : int
         Maximum number of subsets to evaluate (at least 2). When 2^k − 1 ≤
         `max_subsets` all subsets are used; otherwise `max_subsets` random
-        subsets are drawn as metafor's `gosh()` draws them: each study is
-        included with probability 1/2, conditional on the subset not being
-        empty. Default 10 000 (metafor's is 10^6, more points than an
-        interactive plot can draw).
+        subsets are drawn: each study is included with probability 1/2,
+        conditional on the subset not being empty. Default 10 000, about
+        as many points as an interactive plot can draw.
     seed : int
         Random seed for reproducible sampling. Default 23.
 
