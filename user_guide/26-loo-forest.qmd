@@ -80,8 +80,7 @@ lr.forest(back_transform=False)
 Use `lr.plot()` for exploratory work. Use `lr.forest()` when you need a presentation-quality figure
 with explicit column headers and influence deltas. The same rule holds for `CumulativeResult` and
 `SubgroupResult`: `.forest()` always draws the forest-plot layout (labels, intervals, and statistics
-columns, like `m.forest()`), and `.plot()` draws the result's compact summary chart. metafor makes
-the same split between `forest()` and `plot()` on its `cumul()` results.
+columns, like `m.forest()`), and `.plot()` draws the result's compact summary chart.
 
 ## Standalone function
 
