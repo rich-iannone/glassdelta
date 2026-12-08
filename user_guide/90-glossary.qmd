@@ -3,468 +3,504 @@ title: Glossary
 guide-section: "Reference"
 ---
 
-**Begg's test**
-Begg & Mazumdar's (1994) rank correlation test for funnel-plot asymmetry. Computes Kendall's τ
-between the standardized deviations from the fixed-effects estimate and the sampling variances; a
-non-zero τ suggests that larger studies cluster near the mean while smaller studies are selectively
-missing. Less sensitive to heterogeneity than Egger's test but also lower power. Implemented by
-`begg_test()` (or `MetaResult.begg_test()`): the p-value is
-exact without ties and uses the tie-corrected normal approximation otherwise.
-
-**BeggResult**
-The return type of `begg_test()`. Holds Kendall's `tau` (tau-b), an approximate `zval`{.gd-no-link} statistic,
-the two-sided `pval`{.gd-no-link}, and the study count `k`{.gd-no-link}.
-
-**Baujat plot**
-A diagnostic scatter that shows each study's contribution to the heterogeneity (x-axis, its
-squared Pearson residual, which for fixed effects is its contribution to Cochran's Q) against its
-influence on the pooled estimate (y-axis, the squared leave-one-out shift standardized by the
-leave-one-out variance). Studies in the top-right quadrant are the most problematic. Implemented
-by `baujat()`.
-
-**BaujatResult**
-The return type of `baujat()`. Holds per-study `heterogeneity` and `influence`{.gd-no-link} arrays, study
-labels, and the original `MetaResult`. For a fixed-effects model, `heterogeneity` sums to
-Cochran's Q exactly.
-
-**BCG trials**
-The 13 trials of the BCG vaccine against tuberculosis in Colditz et al. (1994).
-GlassDelta bundles them as `dat_bcg()`, which returns the 2×2 counts (`tpos`, `tneg`,
-`cpos`, `cneg`), the authors and year, and two moderators: the absolute latitude of the trial site
-(`ablat`) and the allocation method (`alloc`). Most of the examples in this guide use them.
-
-**Back-transformation**
-Returning a transformed effect-size estimate to its original scale. For log
-odds ratios, $\exp(\hat\theta)$ gives the odds ratio. glassdelta exponentiates the log-scale
-measures (`OR`, `RR`, `IRR`, `IRLN`, `ROM`, `PETO`, `CVR`, `VR`) and back-transforms `PLO` through
-the inverse logit, `ZCOR` through `tanh` and `PFT` through the inverse arcsine. Summaries
-(`summary()`, `to_gt()`, `summary_table()`) and most plots do so by default; funnel plots and
-L'Abbé plots stay on the transformed scale unless asked. The forest-type plots draw exponentiated
-ratios on a log axis labelled in ratios, so each interval stays
-symmetric about its estimate.
-
-**Cochran's Q**
-A chi-squared test statistic for homogeneity. Computed as $Q = \sum w_i (y_i - \hat\mu)^2$ where
-$w_i = 1/v_i$ are the fixed-effects weights. A large Q (relative to the degrees of freedom k−1)
-indicates more between-study variability than expected from sampling error alone.
-
-**Common effects model**
-Synonym for fixed effects. Encoded as `method="CE"` in GlassDelta (normalized to `"FE"` internally).
-Assumes all studies estimate the same true effect.
-
-**Conf level**
-Confidence level for the pooled estimate's interval. Default is 0.95 (95% CI). Controlled via
-`conf_level` in `meta()`.
-
-**Continuity correction**
-Addition of 0.5 to zero cells in a 2×2 table to keep the log odds or log risk ratio defined.
-Applied row-wise. Only rows with at least one zero cell are corrected.
-
-**Data frames**
-GlassDelta reads data frames through Narwhals, so the functions that take one (`effect_size()`,
-`meta_mh()`, `mvmeta()`, the moderators of `metareg()` and the `X` of `rve()`) accept pandas,
-polars, PyArrow or any other Narwhals-compatible frame, with the same results. A lazy frame (a
-polars `LazyFrame`, a DuckDB relation, …) is collected first. Per-study arguments such as groups,
-clusters and moderators may be lists, NumPy arrays or series of any of these libraries. No
-data-frame library is required: the plots and tables work without pandas. The data frames the
-results give back (`to_dataframe()`) come in the input's library, or for array input the first of
-pandas, polars and PyArrow that is installed; `backend=` picks another.
-
-**DerSimonian-Laird (DL)**
-A moment estimator of τ²: $\max(0,\,(Q - (k-1)) / c)$, where $c = \sum w_i - \sum w_i^2 / \sum w_i$.
-Fast and closed-form but can be biased downward when k is small.
-
-**Egger's test**
-A weighted regression of each study's effect size on its standard error, testing whether the
-coefficient on the standard error (the bias term) is zero. A non-zero bias term indicates
-funnel-plot asymmetry. The default is a mixed-effects version, and
-the standard error can be replaced by the sampling variance or a function of the sample size
-(`predictor=`). Low power when k < 10; inflated Type I error in the presence of heterogeneity.
-Implemented by `egger_test()`, which takes effect sizes or a fitted model (and then its
-settings), and by `MetaResult.egger_test()`.
-
-**EggerResult**
-The return type of `egger_test()`. Holds the bias coefficient and its standard error, the test
-statistic and p-value, the limit estimate with its confidence interval, the predictor, and the
-model settings.
-
-**Empirical Bayes (EB)**
-A τ² estimator defined by the fixed point of Morris's (1983) update
-$\tau^2 \leftarrow \tau^2 + \left(Q^*(\tau^2)\,k/(k-p) - k\right) / \sum w_i$. The fixed point is
-where $Q^*(\tau^2) = k - p$, which is the Paule-Mandel estimating equation, so EB and PM give the
-same estimate.
-
-**EffectSizeResult**
-The return type of `effect_size()`. Holds per-study effect-size estimates `yi`, sampling variances
-`vi`, the measure code, optional study labels, the study sample sizes `ni`, and derived properties `sei` and `k`. Effects computed from study data
-also keep those data as `inputs` (the counts, means, … before any continuity correction) and the
-continuity correction `cc`, which `meta_mh()` and `labbe_plot()` use. `effect_size()` raises a
-`ValueError` for impossible inputs, and sets undefined or infinite values to
-`nan` (see **Missing data**). It also takes precomputed effects, `effect_size(df, yi=..., vi=...)`
-(or `sei=`). Their measure is `"GEN"` (generic) unless one
-is named, and they have no `inputs`. Like every result it is a **Result**: `to_dataframe()`
-gives a row per study.
-
-**Fixed effects**
-A pooling model that assumes a single shared true effect. τ² = 0 and weights are $1/v_i$.
-Use `method="FE"` in `meta()`. Appropriate only when between-study heterogeneity is negligible.
-
-**Forest plot**
-The canonical meta-analysis visualization. Each study is shown as a weighted square with a
-horizontal CI bar and the summary estimate is a diamond. Rendered by `MetaResult.forest()` or the
-standalone `forest_plot()` function. `LooResult`, `CumulativeResult` and `SubgroupResult` also have
-a `.forest()` method (see **Plot functions and methods**).
-
-**Grouped forest plot**
-A forest plot that organizes studies into labeled subgroup blocks, each with its own bold header,
-study rows, and a "Subtotal" diamond. An optional "Overall" row at the bottom shows the pooled
-estimate across all studies. Rendered by `SubgroupResult.forest()` or the standalone
-`grouped_forest_plot()` function. Weights shown are within-subgroup RE percentage weights.
-
-**Leave-one-out (LOO)**
-A sensitivity analysis that re-fits the pooled model k times, each time omitting one study. Used to
-identify studies that disproportionately influence the pooled estimate or heterogeneity statistics.
-Implemented by `loo()`, and visualized by `LooResult.plot()`.
-
-**Contour-enhanced funnel plot**
-A funnel plot augmented with significance contour lines at p = 0.10, 0.05, and 0.01 relative to
-the null value. Studies outside the contours are individually statistically significant. Asymmetry
-in the non-significant region is more consistent with publication bias; asymmetry in the
-significant region suggests heterogeneity. Drawn by `MetaResult.funnel(add_contours=True)`; the default has no contours.
-
-**Funnel plot**
-A scatter of study effect sizes (x-axis) against standard errors (y-axis, inverted). Symmetric
-funnels indicate no publication bias; asymmetric funnels suggest that small studies with
-unfavorable results may be missing. Rendered by `MetaResult.funnel()`.
-
-**GOSH plot**
-A scatter of the pooled estimate against I² for subsets of the studies (Olkin, Dahabreh &
-Trikalinos, 2012). A single tight cloud means no study drives the result; satellite clusters point
-to influential studies. All 2^k − 1 subsets are used when there are few enough, and otherwise a
-random sample in which each study is included with probability 1/2.
-Implemented by `gosh()` and drawn by `GoshResult.plot()`.
-
-**H²**
-The ratio of total to within-study variability. $H^2 = \hat\tau^2/\tilde v + 1$
-for random-effects models ($\tilde v$ as under **I²**) and $H^2 = Q/(k-1)$ for fixed effects,
-where it can be below 1. H² = 1 means no excess heterogeneity. H² = 4 means four times more
-variability than expected. Related to I² by $I^2 = 1 - 1/H^2$ when H² ≥ 1.
-
-**Hartung-Knapp (HK) adjustment**
-A variance correction for the pooled estimate that scales the standard error by
-$\sqrt{Q^*/(k-1)}$, where $Q^*$ is the weighted residual sum of squares, and uses a $t_{k-1}$
-reference distribution. Improves coverage when k is small. Enabled by `hartung_knapp=True` in
-`meta()`. It also applies to fixed-effects models, where $Q^*$ is Cochran's Q, and
-it is dropped (with a warning) for a single study.
-
-**Hedges' g**
-A bias-corrected standardized mean difference. The small-sample correction factor
-$J(m) = 1 - 3/(4m-1)$ is applied to Cohen's d to reduce upward bias when sample sizes are small.
-
-**I²**
-The percentage of total variability attributable to between-study heterogeneity.
-$I^2 = 100\,\hat\tau^2/(\hat\tau^2 + \tilde v)$ for random-effects models, with the typical
-within-study variance $\tilde v = (k-1)\sum w_i / ((\sum w_i)^2 - \sum w_i^2)$ and $w_i = 1/v_i$
-(Higgins & Thompson, 2002), and $I^2 = \max(0,\, (Q - (k-1))/Q) \times 100$ for fixed effects.
-Commonly interpreted as 25% (low), 50% (moderate), 75% (high), though context matters.
-
-**Influential study**
-A study whose removal from the meta-analysis substantially shifts the pooled estimate or changes
-conclusions about heterogeneity. Identified visually with a leave-one-out plot (`LooResult.plot()`)
-or numerically by comparing LOO estimates to the full-data estimate.
-
-**Inverse-variance weighting**
-The pooling principle: each study is weighted by the reciprocal of its total variance. Under fixed
-effects the weight is $1/v_i$ and under random effects it is $1/(v_i + \tau^2)$.
-
-**L'Abbé plot**
-A plot of the two arms of each study of 2×2 tables or incidence rates against each other: the
-outcome in group 2 on the x-axis and in group 1 on the y-axis, on the scale of the measure (the
-log odds, log risk, risk or log rate). The diagonal is no effect and a parallel line is the pooled
-effect, so the scatter around that line shows heterogeneity. Drawn by `labbe_plot()` (or
-`.labbe()`) from a `meta()` or `meta_mh()` model.
-
-**Maximum likelihood (ML)**
-A τ² estimator that maximizes the full log-likelihood (without the REML correction for fixed
-effects). Biased downward relative to REML. Useful for likelihood ratio tests comparing models with
-different fixed parts.
-
-**Mantel-Haenszel (MH) method**
-A fixed-effects pooling of 2×2 tables that works from the raw cell counts rather than from
-per-study estimates, so it needs no continuity correction and suits sparse data. Implemented by
-`meta_mh()`, from a data frame of counts or from the
-`EffectSizeResult` of a 2×2 measure. Its `MetaMHResult` holds the estimate on the
-analysis scale (the log OR or log RR, or the RD), like `MetaResult`, and also Cochran's Q around
-the MH estimate and, for the odds ratio, the Cochran-Mantel-Haenszel test and Tarone's test for
-heterogeneity. Its `es` holds the per-study effects behind Q.
-
-**Missing data**
-A study whose `yi` or `vi` is `nan`, from a missing input or from an effect size that is undefined
-for its data (for example a correlation of 1 on the Fisher's z scale, or a correlation with
-$n \le 3$). `meta()` and the other models leave such
-studies out of the fit with a warning that names them. A `MetaResult` keeps only the remaining
-studies, so the functions that take it use the same ones; their per-study arguments (groups,
-moderators, `order`, `ni`) may also have one entry for each study given to `meta()`, and the entries
-of the omitted studies are dropped. `meta_mh()` leaves out studies with missing counts.
-
-**MetaResult**
-The return type of `meta()`. Holds the pooled estimate, standard error, confidence interval, τ², I²,
-H², Q, Q df, Q p-value, study weights, pooling method, confidence level, and the `hartung_knapp`
-flag, plus the studies it was fitted to as `es`. Also provides `zval`, `pval`, and methods such as
-`forest()`, `funnel()`, `loo()` and `trimfill()`. Because the result carries its studies, the
-functions that take it (`gd.loo(m)`, `gd.subgroup(m, groups)`, `gd.metareg(m, moderators)`, the
-plots, …) need no `EffectSizeResult`. As a **Result**, its `to_dataframe()` gives one row of
-its statistics, and `to_dataframe(studies=True)` a row per study with the effect, variance,
-confidence interval and weight.
-
-**Naming conventions**
-The fields and arguments use the same names everywhere. A
-result's main test has its p-value in `pval`{.gd-no-link} and any other test in `<test>_pval` (`q_pval`,
-`cmh_pval`, `bias_pval`). The test statistic is `zval`{.gd-no-link} (also under Hartung-Knapp,
-where it follows a t distribution), except in `EggerResult`, `MetaRegResult`, `RveResult` and
-`EquivResult`, which call their t or z statistic `stat` (`stat_lower` and `stat_upper` for the two
-TOST tests). Estimates, standard errors and CIs (`estimate`, `se`, `ci_low`,
-`ci_high`) are on the analysis scale. `conf_level` is the coverage of a confidence interval, while
-`alpha` is the significance level of a test (`failsafe()`, `puniform()`, `meta_power()`,
-`equiv_test()`). The Hartung-Knapp switch is `hartung_knapp`. Choice arguments such as `method`,
-`measure` or `side` ignore case, and the result holds the canonical spelling.
-
-**Paule-Mandel (PM)**
-A τ² estimator that finds the value of τ² for which the weighted Q statistic equals its expectation
-k−1. Solved by root-finding (`brentq`). Generally comparable to REML.
-
-**Plot functions and methods**
-Every plot is a function exported from `glassdelta` whose name ends in `_plot` (`forest_plot()`,
-`loo_plot()`, `influence_plot()`, …), and each takes a result as its first argument. A method
-that draws a plot is a thin wrapper around one
-of these functions, with the same keyword arguments and defaults: `m.forest()` is `forest_plot(m)`
-and `inf.plot()` is `influence_plot(inf)`. On `LooResult`, `CumulativeResult` and
-`SubgroupResult`, `.forest()` always draws the forest-plot layout (labels, intervals, and
-statistics columns) and `.plot()` draws the result's compact summary chart.
-
-**Publication bias**
-The tendency for studies with statistically significant or positive results to be more likely to be
-published. In a meta-analysis, this can inflate the pooled estimate and produce funnel asymmetry.
-Assessed visually with a funnel plot and formally with Egger's test.
-
-**Random effects**
-A pooling model that accounts for genuine between-study heterogeneity. Each study estimates a
-draw from a distribution of true effects with variance τ². Weights are $1/(v_i + \tau^2)$.
-
-**REML**
-Restricted maximum likelihood. The default τ² estimator in GlassDelta. Accounts for uncertainty in
-the pooled mean by profiling it out of the likelihood before estimating τ², giving less downward
-bias than ML.
-
-**Result**
-The base class of every result object (`gd.Result`), from `EffectSizeResult` and `MetaResult` to
-`ProfileCIResult`. It gives each of them `to_dataframe()` (a data frame with a row per study,
-coefficient or group, or a single row of statistics), `to_dict()` and `to_json()` (the values as
-plain Python or JSON, with `NaN` and infinite values as `null`), `summary()` (a **Summary**) and
-`to_gt()`. In a notebook a result shows as its summary table, and `print()` gives a short text
-form. See [Working with results](43-results.qmd).
-
-**Q_between**
-The test of subgroup differences: Σ w_g (μ̂_g − μ̄)², a Wald-type test of the subgroup estimates
-μ̂_g with weights w_g = 1/SE_g² and weighted mean μ̄. Follows χ²(G − 1) under the null hypothesis
-that all group-level true effects are equal. For fixed effects, it equals Q_total − Σ Q_within.
-Computed by `subgroup()` and reported in the subgroup plot footer.
-
-**Sampling variance**
-The within-study variance of the effect-size estimate, denoted $v_i$. Depends only on the study's
-own data (sample size, event counts, etc.) and drives the inverse-variance weight.
-
-**Sidik-Jonkman (SJ)**
-A one-step τ² estimator (Sidik and Jonkman 2005). Starting from the sample variance of the effects,
-$\tau_0^2 = \sum (y_i - \bar y)^2 / k$, it takes $\hat\tau^2 = \tau_0^2\, Q^*(\tau_0^2) / (k - p)$,
-where $Q^*$ is the generalized Q statistic with weights $1/(v_i + \tau_0^2)$. Always positive.
-Performs well when τ² is large.
-
-**SubgroupResult**
-The return type of `subgroup()`. Holds a per-group `results` dict of `MetaResult` objects, the
-Q_between statistic and its p-value, the original full-data `MetaResult`, and the `groups` it was
-given (one per study the result was fitted to).
-
-**Subgroup analysis**
-Re-pooling effect sizes within levels of a categorical moderator and testing whether the group
-estimates differ via Q_between. Implemented by `subgroup()` and visualized by
-`SubgroupResult.plot()`.
-
-**Summary**
-The formatted summary of a result (`gd.Summary`), returned by `Result.summary()`. Its numbers are
-strings with `digits` decimal places, and the estimates of log-scale, `ZCOR` and `PFT` measures are
-back-transformed unless `back_transform=False`. It prints as aligned text, shows as a great_tables
-table in a notebook, and converts with `to_gt()` and `to_dataframe()`. `summary_table(result)` is
-`result.to_gt()`.
-
-**CumulativeResult**
-The return type of `cumulative()`. Holds per-step arrays of pooled estimates, CIs, p-values, τ², I²,
-H², Q, and labels, plus the accumulation order and the original full-data `MetaResult`.
-
-**Cumulative meta-analysis**
-Re-fitting the pooled model after adding one study at a time in a specified order. Used to assess
-the stability of the pooled estimate as evidence accumulated. The first step is the first study on
-its own. Implemented by `cumulative()`, and visualized by
-`CumulativeResult.plot()`.
-
-**Multivariate meta-analysis**
-Joint pooling of p correlated outcomes per study: $y_i \sim \text{MVN}(\mu, S_i + T)$, with
-known within-study covariance matrices $S_i$ and an unstructured between-study covariance
-matrix T estimated by REML or ML. Implemented by `mvmeta()`, from arrays of effects and covariance matrices or from the columns of a
-data frame (`yi`, `vi`, and `rho` or `cov`). T can be singular: a between-study variance of 0 or a
-correlation of ±1.
-
-**MvmetaResult**
-The return type of `mvmeta()`. Holds the pooled `estimates` with their `se`, `zval`{.gd-no-link}, `pval`{.gd-no-link} and
-CIs, the between-study covariance matrix `T` with its variances `tau2` and correlations `rho`,
-the covariance of the estimates `cov_mu`, the heterogeneity test `q`, the omnibus test `qm`, the
-log-likelihood `loglik`, the outcome names `outcomes` and the study `labels`.
-
-**MetaRegResult**
-The return type of `metareg()`. Holds regression coefficients, standard errors, test statistics
-(z, or t under Hartung-Knapp), p-values, CIs, the residual τ², I² and H², R², Q_model, and
-Q_residual for a mixed-effects meta-regression, plus the `original` `MetaResult` it was fitted
-from.
-
-**Meta-regression**
-A weighted least-squares regression of effect sizes on study-level moderators. Numeric moderators
-are used as-is; string and categorical moderators are dummy-coded,
-with sorted levels (or the declared levels of a pandas `Categorical` or polars `Enum`) and the
-first level as the reference. The moderators are a dict of arrays or a data frame. The residual
-τ² is estimated with the pooled result's method. Implemented by `metareg()`, visualized by
-`MetaRegResult.plot()` (the coefficients) and `bubble_plot()`, and checked with `residual_plot()`
-and `qq_plot()`.
-
-**Mixed model**
-A meta-regression model that includes both fixed-effect moderators and a random-effects residual τ².
-Allows study true effects to vary around a moderator-predicted mean.
-
-**Q_model**
-Omnibus Wald test for the non-intercept coefficients in a meta-regression. Follows χ²(p − 1) under
-the null that all moderator coefficients are zero. Under the Hartung-Knapp adjustment, it is an
-F-statistic on (p − 1, k − p) degrees of freedom. For a model without moderators it tests the
-intercept on 1 degree of freedom.
-
-**Q_residual**
-Residual heterogeneity Q after accounting for moderators in a meta-regression, with fixed-effects
-weights. Follows χ²(k − p) under the null of no remaining heterogeneity.
-
-**R² (pseudo)**
-The proportion of between-study variance (τ²) explained by moderators in a meta-regression:
-max(0, (τ²_null − τ²_model) / τ²_null), with both τ² from the same estimator. R² = 0 when the model
-does not reduce τ². For fixed effects, it is the adjusted R² of the weighted regression. It is
-undefined (`nan`) for a model without moderators.
-
-**Power analysis**
-The probability that the pooled test rejects μ = 0 when the true effect is μ, for k studies with
-average sampling variance $\bar v$ and a known τ². With noncentrality
-$\lambda = \mu / \sqrt{(\bar v + \tau^2)/k}$, the z test has power $1 - \Phi(c - \lambda) +
-\Phi(-c - \lambda)$ (Hedges & Pigott, 2001), and the Hartung-Knapp test's statistic is noncentral
-t on k − 1 df. Implemented by `meta_power()`, which also finds the minimum k for a target power.
-
-**Prediction interval**
-$\hat\mu \pm c \sqrt{\hat\tau^2 + \operatorname{SE}(\hat\mu)^2}$: the interval within which the
-true effect of a new, similar study is expected to fall with the stated confidence. Wider than
-the CI because it adds between-study variance τ². $c$ is the normal
-quantile by default, or $t_{k-1}$ with the Hartung-Knapp adjustment. `pi_type="riley"` gives the
-$t_{k-2}$ interval of Higgins et al. (2009). Available as `MetaResult.pred_low` and
-`MetaResult.pred_high` for random-effects models. Shown visually in `forest()` when
-`add_pi=True`.
-
-**Q-profile CI (for τ²)**
-A confidence interval for the between-study variance τ² obtained by inverting the Q test:
-find τ² values at which Q(τ²) equals the lower and upper χ²_{k-1} quantiles. Because Q
-is monotone decreasing in τ², the two roots bracket τ² with the stated confidence. The
-interval is identical regardless of which τ² estimator was used for the point estimate.
-Implemented in `meta()`; available as `MetaResult.tau2_ci_low` and `MetaResult.tau2_ci_high`.
-Reference: Viechtbauer (2007).
-
-**I² CI (confidence interval for I²)**
-A confidence interval for the I² heterogeneity statistic derived by mapping the Q-profile τ² CI
-through the Higgins and Thompson (2002) formula. Uses the typical within-study variance
-s²_wi = (k−1)·Σwᵢ / ((Σwᵢ)² − Σwᵢ²), where the wᵢ are fixed-effects weights. Bounds are clamped
-to [0%, 100%]. Available as `MetaResult.i2_ci_low` and `MetaResult.i2_ci_high` for RE models.
-Displayed in the forest plot footer alongside the τ² CI.
-
-**τ² (tau-squared)**
-The between-study variance parameter in a random-effects model. τ² = 0 reduces to fixed effects.
-GlassDelta offers six estimators: DL, REML, ML, PM, EB, SJ.
-
-**Three-level (multilevel) model**
-A random-effects model for effect sizes nested in clusters (outcomes within studies, studies
-within research groups) that splits the heterogeneity into a within-cluster τ²_w and a
-between-cluster τ²_b, both estimated by REML or ML and constrained to be ≥ 0. I² is split the
-same way, with Viechtbauer's multilevel I². Implemented by `meta3()`; its `Meta3Result` also holds the test of μ = 0
-and Cochran's Q.
-
-**Trim-and-fill**
-A publication-bias correction that iteratively estimates the number of missing studies (k0) on one
-side of the funnel, trims extreme studies to find a more symmetric centre, then imputes k0 mirror-image
-studies and re-pools. Implemented by `trimfill()`. Results should be treated as a sensitivity analysis:
-large k0 or high heterogeneity can make the adjusted estimate unreliable.
-
-**TrimFillResult**
-The return type of `trimfill()`. Holds k0, the side (given, or chosen from the sign of the
-Egger-type slope), the estimator used, the filled study arrays
-(`filled_yi`, `filled_vi`), the original `MetaResult`, and the bias-adjusted `MetaResult` (`.adjusted`).
-
-**Cook's D**
-An influence measure: $(\hat\mu - \hat\mu_{(-i)})^2 / \text{SE}(\hat\mu)^2$, the squared shift in
-the pooled estimate when study i is removed, in units of the variance of the full-data estimate.
-The usual cutoff is the median of χ²(1), 0.455. Reported by `influence()`.
-
-**Covariance ratio (cov_r)**
-$\text{SE}(\hat\mu_{(-i)})^2 / \text{SE}(\hat\mu)^2$. Values below 1 mean that removing study i
-makes the pooled estimate more precise. Reported by `influence()`.
-
-**DFBETAS**
-The shift $\hat\mu - \hat\mu_{(-i)}$ divided by its standard error with all k studies and the
-τ² of the leave-one-out fit. The usual cutoff is |DFBETAS| > 1. Reported by `influence()`.
-
-**DFFITS**
-$(\hat\mu - \hat\mu_{(-i)}) / \sqrt{s^2_{(-i)} h_i (\hat\tau^2_{(-i)} + v_i)}$, where s²_(−i)
-is the Hartung-Knapp scale of the leave-one-out fit (1 without the adjustment): the scaled shift
-in the pooled estimate when study i is removed. Positive values indicate the study pulls the
-estimate upward. The usual cutoff is |DFFITS| > 3 √(1/(k − 1)). Reported by `influence()`.
-
-**Externally studentized residual (rstudent)**
-The difference between a study's observed effect and the leave-one-out pooled mean, divided by a
-scale factor combining the LOO τ², LOO standard error, and the study's own sampling variance.
-Values outside ±1.96 suggest the study is a statistical outlier. Reported by `influence()`.
-
-**Standardized residual (rstandard)**
-A study's residual in a meta-regression, $e_i = y_i - \hat y_i$, divided by its standard error,
-the square root of the i-th diagonal element of $(I - H) M (I - H)^\top$, where
-$M = \operatorname{diag}(v_i + \tau^2)$ and H is the hat matrix of the weighted regression. About
-standard normal if the model holds. Unlike rstudent, it compares the study with the full fit, not
-one that leaves it out. Plotted by `residual_plot()` and
-`qq_plot()` (see [Residual and Q-Q plots](24-regression-diagnostics.qmd)).
-
-**Normal Q-Q plot**
-The sorted standardized residuals of a meta-regression against standard normal quantiles at
-the plotting positions (i − a)/(k + 1 − 2a), with a = 3/8 for k ≤ 10 and ½ otherwise. Points
-near the diagonal suggest normal residuals. `qq_plot()` adds a simulated pointwise envelope, whose
-coverage is the model's
-`conf_level`.
-
-**Influence diagnostics**
-A set of per-study numerical measures that quantify each study's control over the pooled estimate
-and heterogeneity: leverage (hat), weight, rstudent, DFFITS, Cook's D, the covariance ratio,
-DFBETAS, τ²_del, and Q_del. Implemented by `influence()`, and
-visualized by `InfluenceResult.plot()`.
-
-**InfluenceResult**
-The return type of `influence()`. Holds nine per-study arrays (`hat`, `weight`, `rstudent`,
-`dffits`, `cook_d`, `cov_r`, `dfbetas`, `tau2_del`, `q_del`), the `is_influential` flags, study
-labels, and the original `MetaResult`. Printing it lists the studies that the criteria flag as
-influential, and those beyond each cutoff; its summary table marks them with an asterisk.
-
-**Leverage (hat)**
-$h_i = w_i / \sum_j w_j$, with the weights of the full fit: the proportion of the total weight
-assigned to study i. Values sum to 1 across all studies. The usual cutoff is hat > 3/k, a study
-that dominates the pooled average. Reported by `influence()`.
-
-**τ²_del / Q_del**
-Leave-one-out heterogeneity statistics: τ²_del[i] is the REML τ² estimated from the k−1 studies
-excluding study i; Q_del[i] is Cochran's Q (FE) for those same k−1 studies. A large drop in τ²
-or Q when a study is removed suggests that study is a primary driver of heterogeneity.
+Terms used throughout the glassdelta documentation, listed alphabetically. A term in bold has an
+entry of its own.
+
+{{< hr text="B" >}}
+
+Back-transformation
+:   Returning a transformed effect-size estimate to its original scale. For log odds ratios,
+    $\exp(\hat\theta)$ gives the odds ratio. glassdelta exponentiates the log-scale measures (`OR`,
+    `RR`, `IRR`, `IRLN`, `ROM`, `PETO`, `CVR`, `VR`) and back-transforms `PLO` through the inverse
+    logit, `ZCOR` through `tanh` and `PFT` through the inverse arcsine. Summaries (`summary()`,
+    `to_gt()`, `summary_table()`) and most plots do so by default; funnel plots and L'Abbé plots
+    stay on the transformed scale unless asked. The forest-type plots draw exponentiated ratios on a
+    log axis labelled in ratios, so each interval stays symmetric about its estimate.
+
+Baujat plot
+:   A diagnostic scatter that shows each study's contribution to the heterogeneity (x-axis, its
+    squared Pearson residual, which for fixed effects is its contribution to Cochran's Q) against
+    its influence on the pooled estimate (y-axis, the squared leave-one-out shift standardized by
+    the leave-one-out variance). Studies in the top-right quadrant are the most problematic.
+    Implemented by `baujat()`.
+
+BaujatResult
+:   The return type of `baujat()`. Holds per-study `heterogeneity` and `influence`{.gd-no-link}
+    arrays, study labels, and the original `MetaResult`. For a fixed-effects model, `heterogeneity`
+    sums to Cochran's Q exactly.
+
+BCG trials
+:   The 13 trials of the BCG vaccine against tuberculosis in Colditz et al. (1994). glassdelta
+    bundles them as `dat_bcg()`, which returns the 2×2 counts (`tpos`, `tneg`, `cpos`, `cneg`), the
+    authors and year, and two moderators: the absolute latitude of the trial site (`ablat`) and the
+    allocation method (`alloc`). Most of the examples in this guide use them.
+
+BeggResult
+:   The return type of `begg_test()`. Holds Kendall's `tau` (tau-b), an approximate
+    `zval`{.gd-no-link} statistic, the two-sided `pval`{.gd-no-link}, and the study count
+    `k`{.gd-no-link}.
+
+Begg's test
+:   Begg & Mazumdar's (1994) rank correlation test for funnel-plot asymmetry. Computes Kendall's τ
+    between the standardized deviations from the fixed-effects estimate and the sampling variances;
+    a non-zero τ suggests that larger studies cluster near the mean while smaller studies are
+    selectively missing. Less sensitive to heterogeneity than Egger's test but also lower power.
+    Implemented by `begg_test()` (or `MetaResult.begg_test()`): the p-value is exact without ties
+    and uses the tie-corrected normal approximation otherwise.
+
+{{< hr text="C" >}}
+
+Cochran's Q
+:   A chi-squared test statistic for homogeneity. Computed as $Q = \sum w_i (y_i - \hat\mu)^2$ where
+    $w_i = 1/v_i$ are the fixed-effects weights. A large Q (relative to the degrees of freedom k−1)
+    indicates more between-study variability than expected from sampling error alone.
+
+Common effects model
+:   Synonym for fixed effects. Encoded as `method="CE"` in glassdelta (normalized to `"FE"`
+    internally). Assumes all studies estimate the same true effect.
+
+Conf level
+:   Confidence level for the pooled estimate's interval. Default is 0.95 (95% CI). Controlled via
+    `conf_level` in `meta()`.
+
+Continuity correction
+:   Addition of 0.5 to zero cells in a 2×2 table to keep the log odds or log risk ratio defined.
+    Applied row-wise. Only rows with at least one zero cell are corrected.
+
+Contour-enhanced funnel plot
+:   A funnel plot augmented with significance contour lines at p = 0.10, 0.05, and 0.01 relative to
+    the null value. Studies outside the contours are individually statistically significant.
+    Asymmetry in the non-significant region is more consistent with publication bias; asymmetry in
+    the significant region suggests heterogeneity. Drawn by `MetaResult.funnel(add_contours=True)`;
+    the default has no contours.
+
+Cook's D
+:   An influence measure: $(\hat\mu - \hat\mu_{(-i)})^2 / \text{SE}(\hat\mu)^2$, the squared shift
+    in the pooled estimate when study i is removed, in units of the variance of the full-data
+    estimate. The usual cutoff is the median of χ²(1), 0.455. Reported by `influence()`.
+
+Covariance ratio (cov_r)
+:   $\text{SE}(\hat\mu_{(-i)})^2 / \text{SE}(\hat\mu)^2$. Values below 1 mean that removing study i
+    makes the pooled estimate more precise. Reported by `influence()`.
+
+Cumulative meta-analysis
+:   Re-fitting the pooled model after adding one study at a time in a specified order. Used to
+    assess the stability of the pooled estimate as evidence accumulated. The first step is the first
+    study on its own. Implemented by `cumulative()`, and visualized by `CumulativeResult.plot()`.
+
+CumulativeResult
+:   The return type of `cumulative()`. Holds per-step arrays of pooled estimates, CIs, p-values, τ²,
+    I², H², Q, and labels, plus the accumulation order and the original full-data `MetaResult`.
+
+{{< hr text="D" >}}
+
+Data frames
+:   glassdelta reads data frames through Narwhals, so the functions that take one (`effect_size()`,
+    `meta_mh()`, `mvmeta()`, the moderators of `metareg()` and the `X` of `rve()`) accept pandas,
+    polars, PyArrow or any other Narwhals-compatible frame, with the same results. A lazy frame (a
+    polars `LazyFrame`, a DuckDB relation, …) is collected first. Per-study arguments such as
+    groups, clusters and moderators may be lists, NumPy arrays or series of any of these libraries.
+    No data-frame library is required: the plots and tables work without pandas. The data frames the
+    results give back (`to_dataframe()`) come in the input's library, or for array input the first
+    of pandas, polars and PyArrow that is installed; `backend=` picks another.
+
+DerSimonian-Laird (DL)
+:   A moment estimator of τ²: $\max(0,\,(Q - (k-1)) / c)$, where
+    $c = \sum w_i - \sum w_i^2 / \sum w_i$. Fast and closed-form but can be biased downward when k
+    is small.
+
+DFBETAS
+:   The shift $\hat\mu - \hat\mu_{(-i)}$ divided by its standard error with all k studies and the τ²
+    of the leave-one-out fit. The usual cutoff is |DFBETAS| > 1. Reported by `influence()`.
+
+DFFITS
+:   $(\hat\mu - \hat\mu_{(-i)}) / \sqrt{s^2_{(-i)} h_i (\hat\tau^2_{(-i)} + v_i)}$, where s²_(−i) is
+    the Hartung-Knapp scale of the leave-one-out fit (1 without the adjustment): the scaled shift in
+    the pooled estimate when study i is removed. Positive values indicate the study pulls the
+    estimate upward. The usual cutoff is |DFFITS| > 3 √(1/(k − 1)). Reported by `influence()`.
+
+{{< hr text="E" >}}
+
+EffectSizeResult
+:   The return type of `effect_size()`. Holds per-study effect-size estimates `yi`, sampling
+    variances `vi`, the measure code, optional study labels, the study sample sizes `ni`, and
+    derived properties `sei` and `k`. Effects computed from study data also keep those data as
+    `inputs` (the counts, means, … before any continuity correction) and the continuity correction
+    `cc`, which `meta_mh()` and `labbe_plot()` use. `effect_size()` raises a `ValueError` for
+    impossible inputs, and sets undefined or infinite values to `nan` (see **Missing data**). It
+    also takes precomputed effects, `effect_size(df, yi=..., vi=...)` (or `sei=`). Their measure is
+    `"GEN"` (generic) unless one is named, and they have no `inputs`. Like every result it is a
+    **Result**: `to_dataframe()` gives a row per study.
+
+EggerResult
+:   The return type of `egger_test()`. Holds the bias coefficient and its standard error, the test
+    statistic and p-value, the limit estimate with its confidence interval, the predictor, and the
+    model settings.
+
+Egger's test
+:   A weighted regression of each study's effect size on its standard error, testing whether the
+    coefficient on the standard error (the bias term) is zero. A non-zero bias term indicates
+    funnel-plot asymmetry. The default is a mixed-effects version, and the standard error can be
+    replaced by the sampling variance or a function of the sample size (`predictor=`). Low power
+    when k < 10; inflated Type I error in the presence of heterogeneity. Implemented by
+    `egger_test()`, which takes effect sizes or a fitted model (and then its settings), and by
+    `MetaResult.egger_test()`.
+
+Empirical Bayes (EB)
+:   A τ² estimator defined by the fixed point of Morris's (1983) update
+    $\tau^2 \leftarrow \tau^2 + \left(Q^*(\tau^2)\,k/(k-p) - k\right) / \sum w_i$. The fixed point
+    is where $Q^*(\tau^2) = k - p$, which is the Paule-Mandel estimating equation, so EB and PM give
+    the same estimate.
+
+Externally studentized residual (rstudent)
+:   The difference between a study's observed effect and the leave-one-out pooled mean, divided by a
+    scale factor combining the LOO τ², LOO standard error, and the study's own sampling variance.
+    Values outside ±1.96 suggest the study is a statistical outlier. Reported by `influence()`.
+
+{{< hr text="F" >}}
+
+Fixed effects
+:   A pooling model that assumes a single shared true effect. τ² = 0 and weights are $1/v_i$. Use
+    `method="FE"` in `meta()`. Appropriate only when between-study heterogeneity is negligible.
+
+Forest plot
+:   The canonical meta-analysis visualization. Each study is shown as a weighted square with a
+    horizontal CI bar and the summary estimate is a diamond. Rendered by `MetaResult.forest()` or
+    the standalone `forest_plot()` function. `LooResult`, `CumulativeResult` and `SubgroupResult`
+    also have a `.forest()` method (see **Plot functions and methods**).
+
+Funnel plot
+:   A scatter of study effect sizes (x-axis) against standard errors (y-axis, inverted). Symmetric
+    funnels indicate no publication bias; asymmetric funnels suggest that small studies with
+    unfavorable results may be missing. Rendered by `MetaResult.funnel()`.
+
+{{< hr text="G" >}}
+
+GOSH plot
+:   A scatter of the pooled estimate against I² for subsets of the studies (Olkin, Dahabreh &
+    Trikalinos, 2012). A single tight cloud means no study drives the result; satellite clusters
+    point to influential studies. All 2^k − 1 subsets are used when there are few enough, and
+    otherwise a random sample in which each study is included with probability 1/2. Implemented by
+    `gosh()` and drawn by `GoshResult.plot()`.
+
+Grouped forest plot
+:   A forest plot that organizes studies into labeled subgroup blocks, each with its own bold
+    header, study rows, and a "Subtotal" diamond. An optional "Overall" row at the bottom shows the
+    pooled estimate across all studies. Rendered by `SubgroupResult.forest()` or the standalone
+    `grouped_forest_plot()` function. Weights shown are within-subgroup RE percentage weights.
+
+{{< hr text="H" >}}
+
+H²
+:   The ratio of total to within-study variability. $H^2 = \hat\tau^2/\tilde v + 1$ for
+    random-effects models ($\tilde v$ as under **I²**) and $H^2 = Q/(k-1)$ for fixed effects, where
+    it can be below 1. H² = 1 means no excess heterogeneity. H² = 4 means four times more
+    variability than expected. Related to I² by $I^2 = 1 - 1/H^2$ when H² ≥ 1.
+
+Hartung-Knapp (HK) adjustment
+:   A variance correction for the pooled estimate that scales the standard error by
+    $\sqrt{Q^*/(k-1)}$, where $Q^*$ is the weighted residual sum of squares, and uses a $t_{k-1}$
+    reference distribution. Improves coverage when k is small. Enabled by `hartung_knapp=True` in
+    `meta()`. It also applies to fixed-effects models, where $Q^*$ is Cochran's Q, and it is dropped
+    (with a warning) for a single study.
+
+Hedges' g
+:   A bias-corrected standardized mean difference. The small-sample correction factor
+    $J(m) = 1 - 3/(4m-1)$ is applied to Cohen's d to reduce upward bias when sample sizes are small.
+
+{{< hr text="I" >}}
+
+I²
+:   The percentage of total variability attributable to between-study heterogeneity.
+    $I^2 = 100\,\hat\tau^2/(\hat\tau^2 + \tilde v)$ for random-effects models, with the typical
+    within-study variance $\tilde v = (k-1)\sum w_i / ((\sum w_i)^2 - \sum w_i^2)$ and $w_i = 1/v_i$
+    (Higgins & Thompson, 2002), and $I^2 = \max(0,\, (Q - (k-1))/Q) \times 100$ for fixed effects.
+    Commonly interpreted as 25% (low), 50% (moderate), 75% (high), though context matters.
+
+I² CI (confidence interval for I²)
+:   A confidence interval for the I² heterogeneity statistic derived by mapping the Q-profile τ² CI
+    through the Higgins and Thompson (2002) formula. Uses the typical within-study variance s²_wi =
+    (k−1)·Σwᵢ / ((Σwᵢ)² − Σwᵢ²), where the wᵢ are fixed-effects weights. Bounds are clamped to [0%,
+    100%]. Available as `MetaResult.i2_ci_low` and `MetaResult.i2_ci_high` for RE models. Displayed
+    in the forest plot footer alongside the τ² CI.
+
+Influence diagnostics
+:   A set of per-study numerical measures that quantify each study's control over the pooled
+    estimate and heterogeneity: leverage (hat), weight, rstudent, DFFITS, Cook's D, the covariance
+    ratio, DFBETAS, τ²_del, and Q_del. Implemented by `influence()`, and visualized by
+    `InfluenceResult.plot()`.
+
+InfluenceResult
+:   The return type of `influence()`. Holds nine per-study arrays (`hat`, `weight`, `rstudent`,
+    `dffits`, `cook_d`, `cov_r`, `dfbetas`, `tau2_del`, `q_del`), the `is_influential` flags, study
+    labels, and the original `MetaResult`. Printing it lists the studies that the criteria flag as
+    influential, and those beyond each cutoff; its summary table marks them with an asterisk.
+
+Influential study
+:   A study whose removal from the meta-analysis substantially shifts the pooled estimate or changes
+    conclusions about heterogeneity. Identified visually with a leave-one-out plot
+    (`LooResult.plot()`) or numerically by comparing LOO estimates to the full-data estimate.
+
+Inverse-variance weighting
+:   The pooling principle: each study is weighted by the reciprocal of its total variance. Under
+    fixed effects the weight is $1/v_i$ and under random effects it is $1/(v_i + \tau^2)$.
+
+{{< hr text="L" >}}
+
+L'Abbé plot
+:   A plot of the two arms of each study of 2×2 tables or incidence rates against each other: the
+    outcome in group 2 on the x-axis and in group 1 on the y-axis, on the scale of the measure (the
+    log odds, log risk, risk or log rate). The diagonal is no effect and a parallel line is the
+    pooled effect, so the scatter around that line shows heterogeneity. Drawn by `labbe_plot()` (or
+    `.labbe()`) from a `meta()` or `meta_mh()` model.
+
+Leave-one-out (LOO)
+:   A sensitivity analysis that re-fits the pooled model k times, each time omitting one study. Used
+    to identify studies that disproportionately influence the pooled estimate or heterogeneity
+    statistics. Implemented by `loo()`, and visualized by `LooResult.plot()`.
+
+Leverage (hat)
+:   $h_i = w_i / \sum_j w_j$, with the weights of the full fit: the proportion of the total weight
+    assigned to study i. Values sum to 1 across all studies. The usual cutoff is hat > 3/k, a study
+    that dominates the pooled average. Reported by `influence()`.
+
+{{< hr text="M" >}}
+
+Mantel-Haenszel (MH) method
+:   A fixed-effects pooling of 2×2 tables that works from the raw cell counts rather than from
+    per-study estimates, so it needs no continuity correction and suits sparse data. Implemented by
+    `meta_mh()`, from a data frame of counts or from the `EffectSizeResult` of a 2×2 measure. Its
+    `MetaMHResult` holds the estimate on the analysis scale (the log OR or log RR, or the RD), like
+    `MetaResult`, and also Cochran's Q around the MH estimate and, for the odds ratio, the
+    Cochran-Mantel-Haenszel test and Tarone's test for heterogeneity. Its `es` holds the per-study
+    effects behind Q.
+
+Maximum likelihood (ML)
+:   A τ² estimator that maximizes the full log-likelihood (without the REML correction for fixed
+    effects). Biased downward relative to REML. Useful for likelihood ratio tests comparing models
+    with different fixed parts.
+
+Meta-regression
+:   A weighted least-squares regression of effect sizes on study-level moderators. Numeric
+    moderators are used as-is; string and categorical moderators are dummy-coded, with sorted levels
+    (or the declared levels of a pandas `Categorical` or polars `Enum`) and the first level as the
+    reference. The moderators are a dict of arrays or a data frame. The residual τ² is estimated
+    with the pooled result's method. Implemented by `metareg()`, visualized by
+    `MetaRegResult.plot()` (the coefficients) and `bubble_plot()`, and checked with
+    `residual_plot()` and `qq_plot()`.
+
+MetaRegResult
+:   The return type of `metareg()`. Holds regression coefficients, standard errors, test statistics
+    (z, or t under Hartung-Knapp), p-values, CIs, the residual τ², I² and H², R², Q_model, and
+    Q_residual for a mixed-effects meta-regression, plus the `original` `MetaResult` it was fitted
+    from.
+
+MetaResult
+:   The return type of `meta()`. Holds the pooled estimate, standard error, confidence interval, τ²,
+    I², H², Q, Q df, Q p-value, study weights, pooling method, confidence level, and the
+    `hartung_knapp` flag, plus the studies it was fitted to as `es`. Also provides `zval`, `pval`,
+    and methods such as `forest()`, `funnel()`, `loo()` and `trimfill()`. Because the result carries
+    its studies, the functions that take it (`gd.loo(m)`, `gd.subgroup(m, groups)`,
+    `gd.metareg(m, moderators)`, the plots, …) need no `EffectSizeResult`. As a **Result**, its
+    `to_dataframe()` gives one row of its statistics, and `to_dataframe(studies=True)` a row per
+    study with the effect, variance, confidence interval and weight.
+
+Missing data
+:   A study whose `yi` or `vi` is `nan`, from a missing input or from an effect size that is
+    undefined for its data (for example a correlation of 1 on the Fisher's z scale, or a correlation
+    with $n \le 3$). `meta()` and the other models leave such studies out of the fit with a warning
+    that names them. A `MetaResult` keeps only the remaining studies, so the functions that take it
+    use the same ones; their per-study arguments (groups, moderators, `order`, `ni`) may also have
+    one entry for each study given to `meta()`, and the entries of the omitted studies are dropped.
+    `meta_mh()` leaves out studies with missing counts.
+
+Mixed model
+:   A meta-regression model that includes both fixed-effect moderators and a random-effects residual
+    τ². Allows study true effects to vary around a moderator-predicted mean.
+
+Multivariate meta-analysis
+:   Joint pooling of p correlated outcomes per study: $y_i \sim \text{MVN}(\mu, S_i + T)$, with
+    known within-study covariance matrices $S_i$ and an unstructured between-study covariance matrix
+    T estimated by REML or ML. Implemented by `mvmeta()`, from arrays of effects and covariance
+    matrices or from the columns of a data frame (`yi`, `vi`, and `rho` or `cov`). T can be
+    singular: a between-study variance of 0 or a correlation of ±1.
+
+MvmetaResult
+:   The return type of `mvmeta()`. Holds the pooled `estimates` with their `se`,
+    `zval`{.gd-no-link}, `pval`{.gd-no-link} and CIs, the between-study covariance matrix `T` with
+    its variances `tau2` and correlations `rho`, the covariance of the estimates `cov_mu`, the
+    heterogeneity test `q`, the omnibus test `qm`, the log-likelihood `loglik`, the outcome names
+    `outcomes` and the study `labels`.
+
+{{< hr text="N" >}}
+
+Naming conventions
+:   The fields and arguments use the same names everywhere. A result's main test has its p-value in
+    `pval`{.gd-no-link} and any other test in `<test>_pval` (`q_pval`, `cmh_pval`, `bias_pval`). The
+    test statistic is `zval`{.gd-no-link} (also under Hartung-Knapp, where it follows a t
+    distribution), except in `EggerResult`, `MetaRegResult`, `RveResult` and `EquivResult`, which
+    call their t or z statistic `stat` (`stat_lower` and `stat_upper` for the two TOST tests).
+    Estimates, standard errors and CIs (`estimate`, `se`, `ci_low`, `ci_high`) are on the analysis
+    scale. `conf_level` is the coverage of a confidence interval, while `alpha` is the significance
+    level of a test (`failsafe()`, `puniform()`, `meta_power()`, `equiv_test()`). The Hartung-Knapp
+    switch is `hartung_knapp`. Choice arguments such as `method`, `measure` or `side` ignore case,
+    and the result holds the canonical spelling.
+
+Normal Q-Q plot
+:   The sorted standardized residuals of a meta-regression against standard normal quantiles at the
+    plotting positions (i − a)/(k + 1 − 2a), with a = 3/8 for k ≤ 10 and ½ otherwise. Points near
+    the diagonal suggest normal residuals. `qq_plot()` adds a simulated pointwise envelope, whose
+    coverage is the model's `conf_level`.
+
+{{< hr text="P" >}}
+
+Paule-Mandel (PM)
+:   A τ² estimator that finds the value of τ² for which the weighted Q statistic equals its
+    expectation k−1. Solved by root-finding (`brentq`). Generally comparable to REML.
+
+Plot functions and methods
+:   Every plot is a function exported from `glassdelta` whose name ends in `_plot` (`forest_plot()`,
+    `loo_plot()`, `influence_plot()`, …), and each takes a result as its first argument. A method
+    that draws a plot is a thin wrapper around one of these functions, with the same keyword
+    arguments and defaults: `m.forest()` is `forest_plot(m)` and `inf.plot()` is
+    `influence_plot(inf)`. On `LooResult`, `CumulativeResult` and `SubgroupResult`, `.forest()`
+    always draws the forest-plot layout (labels, intervals, and statistics columns) and `.plot()`
+    draws the result's compact summary chart.
+
+Power analysis
+:   The probability that the pooled test rejects μ = 0 when the true effect is μ, for k studies with
+    average sampling variance $\bar v$ and a known τ². With noncentrality
+    $\lambda = \mu / \sqrt{(\bar v + \tau^2)/k}$, the z test has power
+    $1 - \Phi(c - \lambda) + \Phi(-c - \lambda)$ (Hedges & Pigott, 2001), and the Hartung-Knapp
+    test's statistic is noncentral t on k − 1 df. Implemented by `meta_power()`, which also finds
+    the minimum k for a target power.
+
+Prediction interval
+:   $\hat\mu \pm c \sqrt{\hat\tau^2 + \operatorname{SE}(\hat\mu)^2}$: the interval within which the
+    true effect of a new, similar study is expected to fall with the stated confidence. Wider than
+    the CI because it adds between-study variance τ². $c$ is the normal quantile by default, or
+    $t_{k-1}$ with the Hartung-Knapp adjustment. `pi_type="riley"` gives the $t_{k-2}$ interval of
+    Higgins et al. (2009). Available as `MetaResult.pred_low` and `MetaResult.pred_high` for
+    random-effects models. Shown visually in `forest()` when `add_pi=True`.
+
+Publication bias
+:   The tendency for studies with statistically significant or positive results to be more likely to
+    be published. In a meta-analysis, this can inflate the pooled estimate and produce funnel
+    asymmetry. Assessed visually with a funnel plot and formally with Egger's test.
+
+{{< hr text="Q" >}}
+
+Q_between
+:   The test of subgroup differences: Σ w_g (μ̂_g − μ̄)², a Wald-type test of the subgroup estimates
+    μ̂_g with weights w_g = 1/SE_g² and weighted mean μ̄. Follows χ²(G − 1) under the null
+    hypothesis that all group-level true effects are equal. For fixed effects, it equals Q_total − Σ
+    Q_within. Computed by `subgroup()` and reported in the subgroup plot footer.
+
+Q_model
+:   Omnibus Wald test for the non-intercept coefficients in a meta-regression. Follows χ²(p − 1)
+    under the null that all moderator coefficients are zero. Under the Hartung-Knapp adjustment, it
+    is an F-statistic on (p − 1, k − p) degrees of freedom. For a model without moderators it tests
+    the intercept on 1 degree of freedom.
+
+Q-profile CI (for τ²)
+:   A confidence interval for the between-study variance τ² obtained by inverting the Q test: find
+    τ² values at which Q(τ²) equals the lower and upper χ²_{k-1} quantiles. Because Q is monotone
+    decreasing in τ², the two roots bracket τ² with the stated confidence. The interval is identical
+    regardless of which τ² estimator was used for the point estimate. Implemented in `meta()`;
+    available as `MetaResult.tau2_ci_low` and `MetaResult.tau2_ci_high`. Reference: Viechtbauer
+    (2007).
+
+Q_residual
+:   Residual heterogeneity Q after accounting for moderators in a meta-regression, with
+    fixed-effects weights. Follows χ²(k − p) under the null of no remaining heterogeneity.
+
+{{< hr text="R" >}}
+
+R² (pseudo)
+:   The proportion of between-study variance (τ²) explained by moderators in a meta-regression:
+    max(0, (τ²_null − τ²_model) / τ²_null), with both τ² from the same estimator. R² = 0 when the
+    model does not reduce τ². For fixed effects, it is the adjusted R² of the weighted regression.
+    It is undefined (`nan`) for a model without moderators.
+
+Random effects
+:   A pooling model that accounts for genuine between-study heterogeneity. Each study estimates a
+    draw from a distribution of true effects with variance τ². Weights are $1/(v_i + \tau^2)$.
+
+REML
+:   Restricted maximum likelihood. The default τ² estimator in glassdelta. Accounts for uncertainty
+    in the pooled mean by profiling it out of the likelihood before estimating τ², giving less
+    downward bias than ML.
+
+Result
+:   The base class of every result object (`gd.Result`), from `EffectSizeResult` and `MetaResult` to
+    `ProfileCIResult`. It gives each of them `to_dataframe()` (a data frame with a row per study,
+    coefficient or group, or a single row of statistics), `to_dict()` and `to_json()` (the values as
+    plain Python or JSON, with `NaN` and infinite values as `null`), `summary()` (a **Summary**) and
+    `to_gt()`. In a notebook a result shows as its summary table, and `print()` gives a short text
+    form. See [Working with results](43-results.qmd).
+
+{{< hr text="S" >}}
+
+Sampling variance
+:   The within-study variance of the effect-size estimate, denoted $v_i$. Depends only on the
+    study's own data (sample size, event counts, etc.) and drives the inverse-variance weight.
+
+Sidik-Jonkman (SJ)
+:   A one-step τ² estimator (Sidik and Jonkman 2005). Starting from the sample variance of the
+    effects, $\tau_0^2 = \sum (y_i - \bar y)^2 / k$, it takes
+    $\hat\tau^2 = \tau_0^2\, Q^*(\tau_0^2) / (k - p)$, where $Q^*$ is the generalized Q statistic
+    with weights $1/(v_i + \tau_0^2)$. Always positive. Performs well when τ² is large.
+
+Standardized residual (rstandard)
+:   A study's residual in a meta-regression, $e_i = y_i - \hat y_i$, divided by its standard error,
+    the square root of the i-th diagonal element of $(I - H) M (I - H)^\top$, where
+    $M = \operatorname{diag}(v_i + \tau^2)$ and H is the hat matrix of the weighted regression.
+    About standard normal if the model holds. Unlike rstudent, it compares the study with the full
+    fit, not one that leaves it out. Plotted by `residual_plot()` and `qq_plot()` (see [Residual and
+    Q-Q plots](24-regression-diagnostics.qmd)).
+
+Subgroup analysis
+:   Re-pooling effect sizes within levels of a categorical moderator and testing whether the group
+    estimates differ via Q_between. Implemented by `subgroup()` and visualized by
+    `SubgroupResult.plot()`.
+
+SubgroupResult
+:   The return type of `subgroup()`. Holds a per-group `results` dict of `MetaResult` objects, the
+    Q_between statistic and its p-value, the original full-data `MetaResult`, and the `groups` it
+    was given (one per study the result was fitted to).
+
+Summary
+:   The formatted summary of a result (`gd.Summary`), returned by `Result.summary()`. Its numbers
+    are strings with `digits` decimal places, and the estimates of log-scale, `ZCOR` and `PFT`
+    measures are back-transformed unless `back_transform=False`. It prints as aligned text, shows as
+    a great_tables table in a notebook, and converts with `to_gt()` and `to_dataframe()`.
+    `summary_table(result)` is `result.to_gt()`.
+
+{{< hr text="T" >}}
+
+τ²_del / Q_del
+:   Leave-one-out heterogeneity statistics: τ²_del[i] is the REML τ² estimated from the k−1 studies
+    excluding study i; Q_del[i] is Cochran's Q (FE) for those same k−1 studies. A large drop in τ²
+    or Q when a study is removed suggests that study is a primary driver of heterogeneity.
+
+τ² (tau-squared)
+:   The between-study variance parameter in a random-effects model. τ² = 0 reduces to fixed effects.
+    glassdelta offers six estimators: DL, REML, ML, PM, EB, SJ.
+
+Three-level (multilevel) model
+:   A random-effects model for effect sizes nested in clusters (outcomes within studies, studies
+    within research groups) that splits the heterogeneity into a within-cluster τ²_w and a
+    between-cluster τ²_b, both estimated by REML or ML and constrained to be ≥ 0. I² is split the
+    same way, with Viechtbauer's multilevel I². Implemented by `meta3()`; its `Meta3Result` also
+    holds the test of μ = 0 and Cochran's Q.
+
+Trim-and-fill
+:   A publication-bias correction that iteratively estimates the number of missing studies (k0) on
+    one side of the funnel, trims extreme studies to find a more symmetric centre, then imputes k0
+    mirror-image studies and re-pools. Implemented by `trimfill()`. Results should be treated as a
+    sensitivity analysis: large k0 or high heterogeneity can make the adjusted estimate unreliable.
+
+TrimFillResult
+:   The return type of `trimfill()`. Holds k0, the side (given, or chosen from the sign of the
+    Egger-type slope), the estimator used, the filled study arrays (`filled_yi`, `filled_vi`), the
+    original `MetaResult`, and the bias-adjusted `MetaResult` (`.adjusted`).
