@@ -86,13 +86,13 @@ sample sizes are large.
 The back-transform `sin(y)^2` is an approximation that recovers the true proportion exactly
 only as n → ∞. For small samples the pooled estimate on the PFT scale is more reliable than its
 back-transformed value; report the back-transformed result as an approximate proportion.
-(metafor's `transf.ipft.hm()` refines the back-transform with the harmonic mean of the sample
+(Miller's (1978) inversion refines the back-transform with the harmonic mean of the sample
 sizes; GlassDelta's tables and plots use the simple `sin(y)^2`.)
 
 ### Formula
 
-GlassDelta uses metafor's scale, which halves the sum of the two arcsines so that $y_i$ is on the
-same scale as $\arcsin\sqrt{p}$:
+GlassDelta halves the sum of the two arcsines, so that $y_i$ is on the same scale as
+$\arcsin\sqrt{p}$:
 
 $$y_i = \frac{1}{2}\left(\arcsin\!\sqrt{\frac{x_i}{n_i + 1}}
   + \arcsin\!\sqrt{\frac{x_i + 1}{n_i + 1}}\right),
