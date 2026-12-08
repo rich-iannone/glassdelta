@@ -70,10 +70,9 @@ Q_between = Σ w_g (μ̂_g − μ̄)²
 
 It follows χ²(G − 1) under the null hypothesis that all group-level true effects
 are equal. A small p-value means the subgroup estimates differ by more than their
-standard errors allow. This is the default test of the R package meta
-(`tau.common = FALSE`), and metafor's for subgroups with separate τ²: a
-fixed-effects meta-regression of the subgroup estimates on the subgroup.
-GlassDelta matches both numerically. With fixed effects it is Cochran's
+standard errors allow. With a separate τ² in each subgroup, it is the Wald test
+of a fixed-effects meta-regression of the subgroup estimates on the subgroup.
+With fixed effects it is Cochran's
 Q_total − Σ Q_within, the part of the total Q that lies between the groups.
 
 ```{python}
