@@ -18,8 +18,7 @@ additional studies with null or trivial effects would need to be missing before
 the finding loses significance or practical importance?"
 
 `gd.failsafe()` computes three fail-safe statistics: Rosenthal's, Orwin's and
-Rosenberg's N. They follow `fsn()` in the R package metafor and match it
-numerically.
+Rosenberg's N.
 
 ## The BCG example
 
@@ -51,7 +50,7 @@ N_R = max(0, (Σz_i)² / z_α² − k)
 ```
 
 Here `z_α` is the one-sided critical value (1.645 for `alpha=0.05`), as in
-Rosenthal (1979) and metafor. A large N_R means the file drawer would have to be
+Rosenthal (1979). A large N_R means the file drawer would have to be
 enormous to explain away the result. The significance level can be changed:
 
 ```{python}
@@ -91,7 +90,7 @@ use it:
 gd.failsafe(es, weighted=False)
 ```
 
-metafor's `fsn()` always takes the missing studies' effect to be 0. With
+By default, the missing studies' effect is taken to be 0. With
 `d_missing` you can instead assume that they point the other way:
 
 ```{python}
