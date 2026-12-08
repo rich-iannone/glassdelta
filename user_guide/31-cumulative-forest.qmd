@@ -34,7 +34,7 @@ m_cum.forest()
 
 Each row shows the cumulative pooled odds ratio and 95% CI after adding the named study. The orange
 dashed vertical line marks the final full-data estimate for visual reference. The first row is the
-first study on its own (k = 1, τ² = 0), as in metafor's `cumul()`.
+first study on its own (k = 1, τ² = 0).
 
 ## Log scale
 
@@ -54,8 +54,7 @@ m_cum.forest(back_transform=False)
   reading the exact estimate and interval at each stage.
 
 As for `LooResult` and `SubgroupResult`, `.forest()` is the forest-plot layout and `.plot()` the
-compact summary chart, the split metafor makes between `forest()` and `plot()` on a `cumul()`
-result. The methods are thin wrappers around `gd.cumulative_forest_plot(m_cum)` and
+compact summary chart. The methods are thin wrappers around `gd.cumulative_forest_plot(m_cum)` and
 `gd.cumulative_plot(m_cum)`, which take the same keyword arguments.
 
 ```{python}
