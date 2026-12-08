@@ -191,11 +191,10 @@ class MetaResult(Result):
     tau2 : float
         Between-study variance estimate (0 for fixed/common effects).
     i2 : float
-        I² in percent, as in metafor: 100·τ² / (τ² + ṽ) for random-effects models, where ṽ is
-        the typical within-study variance, and max(0, 100·(Q − (k − 1)) / Q) for fixed effects.
+        I² in percent: 100·τ² / (τ² + ṽ) for random-effects models, where ṽ is the typical
+        within-study variance, and max(0, 100·(Q − (k − 1)) / Q) for fixed effects.
     h2 : float
-        H², as in metafor: τ² / ṽ + 1 for random-effects models and Q / (k − 1) for fixed
-        effects.
+        H²: τ² / ṽ + 1 for random-effects models and Q / (k − 1) for fixed effects.
     q : float
         Cochran's Q statistic (fixed-effects weights).
     q_df : int
@@ -214,7 +213,7 @@ class MetaResult(Result):
         How the prediction interval was computed: `"default"`, `"simple"`, `"riley"` or `"t"`.
     measure : str
         Effect-size measure inherited from the input `EffectSizeResult`.
-    weights : ndarray, shape (k,)
+    weights : ndarray of shape (k,)
         Relative study weights as percentages (sum to 100).
     pred_low : float or None
         Lower bound of the prediction interval. `None` for fixed-effects models.
@@ -371,8 +370,7 @@ class MetaResult(Result):
             logit for `PLO`, `tanh` for `ZCOR` and the inverse arcsine for `PFT`. Defaults to
             `False`, as the transformed scale is conventional for funnel plots.
         add_contours : bool
-            Overlay significance contour lines at p = 0.10, 0.05, and 0.01. Defaults to `False`,
-            as in metafor.
+            Overlay significance contour lines at p = 0.10, 0.05, and 0.01. Defaults to `False`.
         width : int
             Total chart width in pixels. Default 500.
 
@@ -391,7 +389,7 @@ class MetaResult(Result):
         )
 
     def loo(self) -> Any:
-        """Run leave-one-out sensitivity analysis using this result's settings. See `loo()`.
+        """Run a leave-one-out sensitivity analysis using this result's settings. See `loo()`.
 
         Returns
         -------
@@ -402,7 +400,7 @@ class MetaResult(Result):
         return loo(self)
 
     def subgroup(self, groups: Any) -> Any:
-        """Run subgroup analysis using this result's settings.
+        """Run a subgroup analysis using this result's settings.
 
         Parameters
         ----------
@@ -423,7 +421,7 @@ class MetaResult(Result):
 
         Parameters
         ----------
-        moderators : dict[str, array-like] or DataFrame
+        moderators : dict[str, array_like] or DataFrame
             Moderator variables, as for `metareg()`: a dict of arrays or a data
             frame. String and categorical moderators are dummy-coded, with the
             first level (sorted, or as declared for a categorical) as reference.
@@ -445,7 +443,7 @@ class MetaResult(Result):
 
         Parameters
         ----------
-        order : array-like of int, optional
+        order : array_like of int, optional
             Indices that define the accumulation order. Defaults to the original study order
             (0, 1, ..., k-1).
 
@@ -464,10 +462,10 @@ class MetaResult(Result):
         predictor: str = "sei",
         ni: Any = None,
     ) -> Any:
-        """Egger's regression test for funnel-plot asymmetry, with this result's settings.
+        """Run Egger's regression test for funnel-plot asymmetry, with this result's settings.
 
-        Like metafor's `regtest()` on a fitted model, the regression inherits the τ² method,
-        Hartung-Knapp setting and confidence level. See `egger_test()`.
+        The regression inherits the τ² method, Hartung-Knapp setting and confidence level. See
+        `egger_test()`.
 
         Parameters
         ----------
@@ -475,7 +473,7 @@ class MetaResult(Result):
             `"rma"` (default) or `"lm"` (the classic test, which ignores the settings).
         predictor : str
             `"sei"` (default), `"vi"`, `"ni"`, `"ninv"`, `"sqrtni"`, or `"sqrtninv"`.
-        ni : array-like, optional
+        ni : array_like, optional
             Sample sizes for the sample-size predictors, one per study (or one for every study
             given to `meta()`). Defaults to the `ni` of the effect sizes this result was fitted to.
 
@@ -488,10 +486,9 @@ class MetaResult(Result):
         return egger_test(self, model=model, predictor=predictor, ni=ni)
 
     def begg_test(self) -> Any:
-        """Begg & Mazumdar's rank correlation test on the studies of this result.
+        """Run Begg & Mazumdar's rank correlation test on the studies of this result.
 
-        The test uses the fixed-effects estimate whatever the result's settings, as metafor's
-        `ranktest()` does on a fitted model. See `begg_test()`.
+        The test uses the fixed-effects estimate whatever the result's settings. See `begg_test()`.
 
         Returns
         -------
@@ -508,13 +505,13 @@ class MetaResult(Result):
         estimator: str = "L0",
         maxiter: int = 100,
     ) -> Any:
-        """Run trim-and-fill publication-bias correction.
+        """Run the trim-and-fill publication-bias correction.
 
         Parameters
         ----------
         side : str, optional
             Side on which studies are assumed missing: `"left"` or `"right"`. By default it is
-            chosen from the sign of the Egger-type slope, as in metafor. See `trimfill()`.
+            chosen from the sign of the Egger-type slope. See `trimfill()`.
         estimator : str
             Estimator for k0: `"L0"` (default), `"R0"`, or `"Q0"`.
         maxiter : int
@@ -640,7 +637,7 @@ class MetaResult(Result):
         max_subsets : int
             Maximum number of subsets to evaluate. All 2^k − 1 subsets are used when there are no
             more than this; otherwise this many are drawn at random, each study being included
-            with probability 1/2, as in metafor. Default 10 000.
+            with probability 1/2. Default 10 000.
         seed : int
             Random seed for the sampled subsets. Default 23.
 
@@ -958,23 +955,22 @@ def meta(
         * `"REML"` — restricted maximum likelihood (default)
         * `"ML"` — maximum likelihood
         * `"PM"` — Paule & Mandel (1982) generalized Q-statistic
-        * `"EB"` — empirical Bayes (Morris 1983); as defined in metafor, it equals `"PM"`
+        * `"EB"` — empirical Bayes (Morris 1983); it gives the same estimate as `"PM"`
         * `"SJ"` — Sidik & Jonkman (2005) one-step estimator
 
-        All estimators follow metafor's `rma.uni()`. REML and ML use Fisher scoring, iterated more
-        tightly than metafor's default (which stops at a τ² change of 1e-5).
+        REML and ML use Fisher scoring from Hedges' estimate, iterated until the relative change
+        in τ² is below 1e-10.
 
     conf_level : float
         Confidence level (default 0.95).
     hartung_knapp : bool
-        Apply the Hartung-Knapp (2001) adjustment, as metafor's `test="knha"` does. It scales the
-        standard error by sqrt(Q* / (k - 1)), where Q* is the weighted residual sum of squares of
-        the fitted model, and uses a t(k − 1) reference distribution. For fixed/common effects
-        Q* is Cochran's Q. With a single study it is dropped with a warning, and the z test is
-        used, as in metafor.
+        Apply the Hartung-Knapp (2001) adjustment. It scales the standard error by
+        sqrt(Q* / (k - 1)), where Q* is the weighted residual sum of squares of the fitted model,
+        and uses a t(k − 1) reference distribution. For fixed/common effects Q* is Cochran's Q.
+        With a single study it is dropped with a warning, and the z test is used.
     pi_type : str
-        Prediction interval for random-effects models, μ̂ ± c·sqrt(SE² + τ²), with the options of
-        metafor's `predict(pi.type=)`:
+        Prediction interval for random-effects models, μ̂ ± c·sqrt(SE² + τ²), with these choices
+        of c:
 
         * `"default"`: c is the z quantile, or the t(k − 1) quantile with `hartung_knapp=True`.
         * `"simple"`: μ̂ ± z·τ̂, ignoring the uncertainty in μ̂.
@@ -991,16 +987,15 @@ def meta(
 
     Notes
     -----
-    As in metafor, a single study can be pooled with any method: τ² is 0, so the result is that
-    study's estimate and standard error, with I² = 0 and H² = 1, and no CI for τ² or I².
+    A single study can be pooled with any method: τ² is 0, so the result is that study's
+    estimate and standard error, with I² = 0 and H² = 1, and no CI for τ² or I².
 
-    Studies with a missing (NaN) yᵢ or vᵢ are omitted with a warning, as metafor's default
-    `na.action = "na.omit"` does, and `k` counts the studies that remain. The result keeps the
-    remaining studies as `es`, and the functions that take it (`loo()`, `subgroup()`,
-    `metareg()`, the plots, and so on) work with those. Their per-study arguments, such as the
-    groups of `subgroup()`, may have an entry for each remaining study or for every study given
-    to `meta()`, in which case the entries of the omitted studies are dropped. Infinite values
-    and zero or negative variances raise a `ValueError`.
+    Studies with a missing (NaN) yᵢ or vᵢ are omitted with a warning, and *k* counts the studies
+    that remain. The result keeps the remaining studies as `es`, and the functions that take it
+    (`loo()`, `subgroup()`, `metareg()`, the plots, and so on) work with those. Their per-study
+    arguments, such as the groups of `subgroup()`, may have an entry for each remaining study or for
+    every study given to `meta()`, in which case the entries of the omitted studies are dropped.
+    Infinite values and zero or negative variances raise a `ValueError`.
 
     References
     ----------
