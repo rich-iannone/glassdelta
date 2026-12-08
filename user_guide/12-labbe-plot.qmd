@@ -23,7 +23,7 @@ an incidence rate ratio. On that scale the effect is the vertical distance from 
 * studies scattered far from the dashed line point to heterogeneity.
 
 Points are sized by precision, the inverse standard error of the difference between the two
-arms, so that the large trials stand out. `labbe_plot()` follows metafor's `labbe()`.
+arms, so that the large trials stand out.
 
 ```{python}
 import glassdelta as gd
@@ -65,7 +65,7 @@ which is the heterogeneity behind an I² of about 92%. In these data, latitude e
 ## On the probability scale
 
 `back_transform=True` shows the outcomes as probabilities (for an odds ratio), risks (for a risk
-ratio) or rates (for an incidence rate ratio), as metafor's `transf=exp` does. The effect line
+ratio) or rates (for an incidence rate ratio). The effect line
 then becomes a curve. `pi=True` adds the prediction band, the range of effects expected in a
 new trial:
 
