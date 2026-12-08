@@ -22,8 +22,7 @@ impact on the meta-analysis:
   (μ̂_(−i) − μ̂)² / SE(μ̂_(−i))²
 
 Together they reveal whether a study matters because it is unusual (high heterogeneity
-contribution), because it is large (high influence), or both. These are the coordinates of
-metafor's `baujat()`, and GlassDelta matches it numerically.
+contribution), because it is large (high influence), or both.
 
 ```{python}
 import glassdelta as gd
