@@ -54,7 +54,7 @@ gd.loo(m).to_dataframe()
 ```
 
 Regression results have a row per coefficient, with the columns `term`, `coef`, `se`, `stat`,
-`pval`, `ci_low` and `ci_high`:
+`pval`{.gd-no-link}, `ci_low` and `ci_high`:
 
 ```{python}
 reg = m.metareg(bcg.select("ablat"))
