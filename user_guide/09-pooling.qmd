@@ -70,7 +70,7 @@ GlassDelta implements six random-effects τ² estimators:
 | `"REML"` | Restricted maximum likelihood (default). Better finite-sample properties than ML. |
 | `"ML"` | Maximum likelihood. Biased downward relative to REML. Useful for LRT comparisons. |
 | `"PM"` | Paule-Mandel generalized Q-statistic (1982). Finds τ² so that Q\* equals its expectation k−1. |
-| `"EB"` | Empirical Bayes (Morris 1983). Its estimating equation has the same root as Paule-Mandel's, so it returns the PM estimate (as in metafor). |
+| `"EB"` | Empirical Bayes (Morris 1983). Its estimating equation has the same root as Paule-Mandel's, so it returns the PM estimate. |
 | `"SJ"` | Sidik-Jonkman (2005). One step from the sample variance of the effects. Always positive; good behavior when τ² is large relative to vi. |
 
 ```{python}
@@ -85,8 +85,8 @@ REML is preferred for inference. DL works as a quick check.
 
 ## Heterogeneity statistics
 
-Cochran's Q always uses fixed-effects weights, whatever the pooling method. I² and H² are defined
-as in metafor: from τ² for random-effects models, and from Q for fixed effects.
+Cochran's Q always uses fixed-effects weights, whatever the pooling method. I² and H² are computed
+from τ² for random-effects models, and from Q for fixed effects.
 
 ```{python}
 m = gd.meta(es, method="REML")
@@ -122,7 +122,7 @@ print(f"With HK:     [{m_hk.ci_low:.4f}, {m_hk.ci_high:.4f}]")
 The HK-adjusted interval is wider, especially when Q\* is large relative to k−1 (highly
 heterogeneous evidence). For k ≥ 20 the adjustment has little effect.
 
-As in metafor's `rma(method="FE", test="knha")`, the adjustment also applies to fixed-effects
+The adjustment also applies to fixed-effects
 models. There $Q^*$ is Cochran's Q, so the standard error grows by $\sqrt{Q/(k-1)}$:
 
 ```{python}
