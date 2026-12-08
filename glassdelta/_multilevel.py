@@ -166,7 +166,7 @@ class Meta3Result(Result):
     zval : float
         Test statistic for μ = 0: z, or t on k − 1 df under Hartung-Knapp.
     pval : float
-        Two-sided p-value of `zval`.
+        Two-sided p-value of the test statistic.
     tau2_within : float
         Within-cluster variance (τ²_w).
     tau2_between : float
@@ -176,7 +176,7 @@ class Meta3Result(Result):
     i2_between : float
         Share of the total variance due to between-cluster heterogeneity (%).
     q : float
-        Cochran's Q test for heterogeneity (fixed-effects weights), as in metafor.
+        Cochran's Q test for heterogeneity (fixed-effects weights).
     q_df : int
         Degrees of freedom for Q (k − 1).
     q_pval : float
@@ -339,14 +339,15 @@ def meta3(
     The 3-level model extends standard random-effects meta-analysis to handle
     clustered data, such as multiple outcomes reported per study or studies
     nested within research groups. It partitions heterogeneity into
-    within-cluster (τ²_w) and between-cluster (τ²_b) components. It is the
-    model of metafor's `rma.mv(yi, vi, random = ~ 1 | cluster/effect)`.
+    within-cluster (τ²_w) and between-cluster (τ²_b) components: effect j in
+    cluster i is yᵢⱼ = μ + uᵢ + wᵢⱼ + eᵢⱼ, with uᵢ ~ N(0, τ²_b), wᵢⱼ ~ N(0, τ²_w)
+    and eᵢⱼ ~ N(0, vᵢⱼ).
 
     Parameters
     ----------
     es : EffectSizeResult
         Effect sizes and sampling variances from `effect_size()`.
-    cluster : array-like
+    cluster : array_like
         Cluster membership labels, one per effect size (same order as `es`).
         Can be strings or integers.
     method : str
@@ -354,9 +355,9 @@ def meta3(
     conf_level : float
         Confidence level for the pooled estimate CI. Default 0.95.
     hartung_knapp : bool
-        Apply the Hartung-Knapp adjustment, as metafor's `test="knha"`: the standard error is
-        scaled by √(RSS/(k − 1)), where RSS is the weighted residual sum of squares of the fitted
-        model, and the test and CI use t on k − 1 df. Default `False`.
+        Apply the Hartung-Knapp adjustment: the standard error is scaled by √(RSS/(k − 1)), where
+        RSS is the weighted residual sum of squares of the fitted model, and the test and CI use t
+        on k − 1 df. Default `False`.
 
     Returns
     -------
@@ -521,42 +522,42 @@ class MvmetaResult(Result):
 
     Attributes
     ----------
-    estimates : ndarray, shape (p,)
+    estimates : ndarray of shape (p,)
         Pooled effects for each outcome.
-    se : ndarray, shape (p,)
+    se : ndarray of shape (p,)
         Standard errors of the pooled estimates.
-    ci_low : ndarray, shape (p,)
+    ci_low : ndarray of shape (p,)
         Lower confidence-interval bounds.
-    ci_high : ndarray, shape (p,)
+    ci_high : ndarray of shape (p,)
         Upper confidence-interval bounds.
-    zval : ndarray, shape (p,)
+    zval : ndarray of shape (p,)
         z statistics for each pooled effect being 0.
-    pval : ndarray, shape (p,)
-        Two-sided p-values of `zval`.
-    T : ndarray, shape (p, p)
+    pval : ndarray of shape (p,)
+        Two-sided p-values of the z statistics.
+    T : ndarray of shape (p, p)
         Estimated between-study covariance matrix.
-    tau2 : ndarray, shape (p,)
+    tau2 : ndarray of shape (p,)
         Between-study variances for each outcome (the diagonal of `T`).
-    rho : ndarray, shape (p, p)
+    rho : ndarray of shape (p, p)
         Between-study correlations implied by `T`, with ones on the diagonal. An entry is NaN
         when either outcome's τ² is 0.
-    cov_mu : ndarray, shape (p, p)
+    cov_mu : ndarray of shape (p, p)
         Covariance matrix of the pooled estimates.
     q : float
         Test for residual heterogeneity: the weighted residual sum of squares of the
-        fixed-effects fit (T = 0), as metafor's QE.
+        fixed-effects fit (T = 0).
     q_df : int
         Degrees of freedom for `q` (kp − p).
     q_pval : float
         p-value for `q`.
     qm : float
-        Omnibus Wald test that all p pooled effects are 0, as metafor's QM.
+        Omnibus Wald test that all p pooled effects are 0.
     qm_df : int
         Degrees of freedom for `qm` (p).
     qm_pval : float
         p-value for `qm`.
     loglik : float
-        Log-likelihood (restricted for REML), on metafor's scale.
+        Log-likelihood (restricted for REML), including the constant term.
     p : int
         Number of outcomes.
     k : int
@@ -709,10 +710,9 @@ def mvmeta(
 ) -> MvmetaResult:
     """Fit a multivariate (multi-outcome) meta-analysis model.
 
-    Jointly pools p correlated outcomes across k studies, accounting for
-    within-study correlations via user-supplied covariance matrices and
-    estimating the between-study covariance matrix T. It is the model of metafor's
-    `rma.mv(yi, V, mods = ~ outcome - 1, random = ~ outcome | study, struct = "UN")`.
+    Jointly pools p correlated outcomes across k studies, accounting for within-study correlations
+    via user-supplied covariance matrices and estimating the between-study covariance matrix T.
+    Study i's vector of effects is yᵢ ~ N(μ, Sᵢ + T), with one pooled effect per outcome in μ.
 
     The effects are given either as arrays, `mvmeta(yi, S)`, or as columns of a data frame with
     one row per study, `mvmeta(df, yi=[...], vi=[...], rho=...)`, from which the within-study
@@ -720,11 +720,11 @@ def mvmeta(
 
     Parameters
     ----------
-    data : array-like, shape (k, p), or DataFrame-like
+    data : array_like of shape (k, p), or DataFrame
         Observed effect sizes, k studies by p outcomes, with `S`. Or a data frame (pandas,
         polars, PyArrow, or any Narwhals-compatible frame, lazy frames included) with the columns
         named by `yi`, `vi` and `cov` or `rho`.
-    S : array-like, shape (k, p, p) or list of k arrays (p, p)
+    S : array_like of shape (k, p, p) or list of k arrays (p, p)
         Within-study covariance matrices (symmetric and positive definite), with an array of
         effects. If you only have standard errors (not correlations), pass diagonal matrices:
         `[np.diag(vi[i]) for i in range(k)]`.
@@ -758,11 +758,10 @@ def mvmeta(
     -----
     All k ≥ 2 studies must report all p outcomes (complete data). T is unstructured and is
     estimated by maximizing the (restricted) log-likelihood over its Cholesky factor, with an
-    analytic gradient. The factor's diagonal is unconstrained, so T can be singular: a τ² of 0
-    or a between-study correlation of ±1 is reached when that is the optimum (metafor gets within
-    its optimizer's tolerance of such boundaries). A τ² below 1e-10 times the median sampling
-    variance is set to 0, and its correlations are NaN. The pooled effects are the GLS
-    estimates given T, with z tests and CIs, as metafor's default `test="z"`.
+    analytic gradient. The factor's diagonal is unconstrained, so T can be singular: a τ² of 0 or a
+    between-study correlation of ±1 is reached when that is the optimum. A τ² below 1e-10 times the
+    median sampling variance is set to 0, and its correlations are NaN. The pooled effects are the
+    GLS estimates given T, with z tests and CIs.
 
     References
     ----------
@@ -1094,24 +1093,24 @@ class RveResult(Result):
 
     Attributes
     ----------
-    coef : ndarray, shape (p,)
+    coef : ndarray of shape (p,)
         Regression coefficients, in the order of the columns of `X`.
-    se : ndarray, shape (p,)
+    se : ndarray of shape (p,)
         Robust standard errors.
-    ci_low : ndarray, shape (p,)
+    ci_low : ndarray of shape (p,)
         Lower CI bounds.
-    ci_high : ndarray, shape (p,)
+    ci_high : ndarray of shape (p,)
         Upper CI bounds.
-    stat : ndarray, shape (p,)
+    stat : ndarray of shape (p,)
         t-statistics (coef / se).
-    pval : ndarray, shape (p,)
+    pval : ndarray of shape (p,)
         Two-sided p-values from t(df).
-    df : ndarray, shape (p,)
+    df : ndarray of shape (p,)
         Degrees of freedom of each coefficient's t test: Satterthwaite with the small-sample
         correction, otherwise `n_clusters - p`.
-    V_robust : ndarray, shape (p, p)
+    V_robust : ndarray of shape (p, p)
         Robust variance-covariance matrix of the coefficients.
-    weights : ndarray, shape (k,)
+    weights : ndarray of shape (k,)
         Weights of the final fit.
     tau2 : float
         Between-study variance in the weights (estimated, unless it was given).
@@ -1257,35 +1256,33 @@ def rve(
 
     Fits a pooled estimate or a meta-regression with cluster-robust (sandwich) standard errors,
     for studies (clusters) that contribute several dependent effect sizes whose covariances are
-    unknown (Hedges, Tipton & Johnson, 2010). It follows `robu()` in the R package robumeta,
-    whose small-sample results agree with clubSandwich's CR2 and Satterthwaite tests.
+    unknown (Hedges, Tipton & Johnson, 2010), with the small-sample corrections of Tipton
+    (2015).
 
     Parameters
     ----------
     es : EffectSizeResult
         Effect sizes and sampling variances from `effect_size()`.
-    cluster : array-like
+    cluster : array_like
         Cluster (study) label of each effect size, in the order of `es`.
-    X : array-like, shape (k, p), or DataFrame-like, optional
+    X : array_like of shape (k, p), or DataFrame, optional
         Design matrix, including the intercept column: an array or a data frame (pandas, polars,
         PyArrow, or any Narwhals-compatible frame, lazy frames included). If `None`, a column of
         ones (an intercept-only model, the pooled estimate).
     model : str
-        Working model for the weights. `"CORR"` (correlated effects, the default, as in
-        robumeta) gives effect i in study j the weight 1/(k_j(v̄_j + τ²)), where k_j is the
-        study's number of effects and v̄_j their mean variance. `"HIER"` (hierarchical effects)
-        uses 1/(v_i + τ² + ω²).
+        Working model for the weights. `"CORR"` (correlated effects, the default) gives effect i in
+        study j the weight 1/(k_j(v̄_j + τ²)), where k_j is the study's number of effects and v̄_j
+        their mean variance. `"HIER"` (hierarchical effects) uses 1/(v_i + τ² + ω²).
     rho : float
         Assumed correlation between effects in a study, in [0, 1]. Default 0.8. It enters only
         the τ² estimate of the `"CORR"` model.
     tau2 : float, optional
         Fix τ² of the `"CORR"` weights instead of estimating it. By default, the variance
-        components are estimated by robumeta's method of moments.
+        components are estimated by the method of moments.
     small_sample : bool
         Use the CR2 bias-reduced sandwich estimator with Satterthwaite degrees of freedom
         (Tipton, 2015). Default `True`. With `False`, the sandwich estimator is scaled by
-        N/(N − p) and the t tests use N − p df, where N is the number of clusters. This is
-        robumeta's `small = FALSE`, and clubSandwich's CR1p with `test = "naive-tp"`.
+        N/(N − p) and the t tests use N − p df, where N is the number of clusters.
     conf_level : float
         Confidence level for the coefficient CIs. Default 0.95.
     predictor_names : list of str, optional
