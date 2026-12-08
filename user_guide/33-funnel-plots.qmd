@@ -60,9 +60,7 @@ the additive scale used by the regression test.
 ## Contour-enhanced funnel plot
 
 `add_contours=True` overlays significance contours at p = 0.10, 0.05 and 0.01, centered on the
-null rather than the pooled estimate (Peters et al., 2008). This is metafor's
-`funnel(res, level = c(90, 95, 99), refline = 0)`; like metafor, glassdelta draws no contours
-by default. Studies outside the contours are statistically significant on their own. If the
+null rather than the pooled estimate (Peters et al., 2008). They are off by default. Studies outside the contours are statistically significant on their own. If the
 asymmetry clusters in the non-significant region, publication bias is a more likely explanation
 than heterogeneity.
 
