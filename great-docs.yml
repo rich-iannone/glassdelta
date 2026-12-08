@@ -7,7 +7,10 @@ site_url: "https://rich-iannone.github.io/glassdelta/"
 
 dynamic: true
 
+# The homepage is index.qmd, with the name and tagline in a hero above it
+homepage: index
 hero:
+  tagline: "Meta-analysis in Python, from effect sizes to publication bias"
   badges: false
 
 # Lucide icons prepended to sidebar entries, matched by their text: the user-guide page
@@ -29,7 +32,6 @@ nav_icons:
     "Get started": compass
     "Installation": download
     "Quick start": rocket
-    "Coming from metafor": arrow-right-left
     "Effect sizes": sigma
     "Risk difference, raw proportion, and incidence rate": percent
     "Pooling models": layers
@@ -71,11 +73,14 @@ nav_icons:
     "Robust variance estimation": shield-check
     "Summary table": table
     "Working with results": file-output
-    "Validation against metafor": badge-check
+    "Coming from metafor": arrow-right-left
     "Glossary": book-open
-    # Reference sections that no guide page shares
+    # Reference sections that no guide page shares (great-docs breaks a reference sidebar label
+    # wider than the sidebar every 10 characters, mid-word, so these titles stay short)
     "API Index": list
     "Datasets": database
+    "Multivariate models": table-2
+    "Robust variance": shield-check
 
 authors:
   - name: Richard Iannone
@@ -91,7 +96,7 @@ reference:
   - title: Effect sizes
     desc: >
       Compute effect sizes and their sampling variances from study-level
-      data, as metafor's `escalc()` does, or bring your own `yi` and `vi`. The
+      data, or bring your own `yi` and `vi`. The
       `cc` parameter applies a continuity correction to studies with a zero
       count.
     contents:
@@ -184,10 +189,9 @@ reference:
 
   - title: Influence diagnostics
     desc: >
-      Case-deletion diagnostics, as metafor's `influence()`: externally
-      studentized residuals, DFFITS, Cook's distance, covariance ratios,
-      DFBETAS, leave-one-out τ² and Q, and hat values, with metafor's cutoffs
-      for flagging influential studies.
+      Case-deletion diagnostics: externally studentized residuals, DFFITS,
+      Cook's distance, covariance ratios, DFBETAS, leave-one-out τ² and Q, and
+      hat values, with the usual cutoffs for flagging influential studies.
     contents:
       - influence
       - influence_plot
@@ -197,7 +201,7 @@ reference:
   - title: Baujat plot
     desc: >
       Each study's contribution to the heterogeneity against its influence on
-      the pooled estimate, as metafor's `baujat()`.
+      the pooled estimate (Baujat et al., 2002).
     contents:
       - baujat
       - baujat_plot
@@ -260,7 +264,7 @@ reference:
       - name: Meta3Result
         members: true
 
-  - title: Multivariate meta-analysis
+  - title: Multivariate models
     desc: >
       Jointly pool multiple correlated outcomes across studies, estimating
       the between-study covariance matrix T.
@@ -269,7 +273,7 @@ reference:
       - name: MvmetaResult
         members: true
 
-  - title: Robust variance estimation
+  - title: Robust variance
     desc: >
       Sandwich standard errors for pooled effects and meta-regression
       coefficients when studies contribute multiple dependent effect sizes.
@@ -292,7 +296,7 @@ reference:
 
   - title: Datasets
     desc: >
-      Example data from R's metafor, returned as a new data frame in pandas,
-      polars or PyArrow.
+      Example data, returned as a new data frame in pandas, polars or
+      PyArrow.
     contents:
       - dat_bcg
