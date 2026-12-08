@@ -63,8 +63,6 @@ A custom confidence level can be passed:
 gd.profile_ci(m, conf_level=0.90)
 ```
 
-metafor has no profile-likelihood CI for μ. glassdelta's results are checked against an independent R implementation, whose maximum reproduces metafor's `rma(method="ML")` estimate and `logLik()`.
-
 ## When does it differ from the Wald CI?
 
 For the BCG data (k = 13) the profile CI is about 9% wider than the Wald CI, and it is shifted away from zero. The difference becomes more pronounced with fewer studies or higher τ²:
