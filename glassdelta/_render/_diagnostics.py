@@ -40,7 +40,7 @@ def baujat_plot(
 ) -> Any:
     """Render a Baujat diagnostic scatter plot.
 
-    Each study is plotted as a point, as in metafor's `baujat()`:
+    Each study is plotted as a point (Baujat et al., 2002):
 
     - x-axis: the squared Pearson residual (y_i − μ̂)² / (v_i + τ²), which for fixed effects is
       the study's contribution to Cochran's Q
@@ -311,7 +311,7 @@ def influence_plot(
         Per-study row height in pixels for single-stat mode (ignored for
         overview). Default 40.
     threshold : float, optional
-        Reference line for single-stat mode. The defaults are metafor's cutoffs:
+        Reference line for single-stat mode. The defaults are the usual cutoffs:
         the χ²(1) median (0.455) for `'cook_d'`, `3*sqrt(1/(k-1))` for `'dffits'`,
         1 for `'dfbetas'`, `3/k` for `'leverage'`, and the reference values 1 for
         `'cov_r'` and 1.96 for `'rstudent'`. The other statistics have no default.
@@ -570,9 +570,9 @@ def labbe_plot(
     difference, or the log incidence rate for an incidence rate ratio. The solid diagonal y = x
     is no effect, and the dashed line y = estimate + x is the pooled effect, so that studies far
     from it suggest heterogeneity. Points are sized by precision (1 / √(v₁ + v₂), the inverse
-    standard error of the difference of the two outcomes) and drawn largest first. This follows
-    metafor's `labbe()`, with the same continuity correction for zero counts as the effect
-    sizes (`effect_size(cc=)` or `meta_mh(cc=)`). Studies without both outcomes are left out.
+    standard error of the difference of the two outcomes) and drawn largest first. Zero counts
+    get the same continuity correction as in the effect sizes (`effect_size(cc=)` or
+    `meta_mh(cc=)`). Studies without both outcomes are left out.
 
     Parameters
     ----------
@@ -580,8 +580,8 @@ def labbe_plot(
         A model from `meta()` or `meta_mh()`, of effect sizes that `effect_size()` computed from
         counts with measure `"OR"`, `"RR"`, `"RD"` or `"IRR"`.
     back_transform : bool
-        Show the outcomes as probabilities, risks or rates instead of on the log scale (metafor's
-        `transf=`). The effect line is then a curve. Default `False`, as in metafor.
+        Show the outcomes as probabilities, risks or rates instead of on the log scale. The
+        effect line is then a curve. Default `False`.
     ci : bool
         Shade the confidence band of the effect line. Default `False`.
     pi : bool
