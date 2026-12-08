@@ -38,11 +38,11 @@ _BCG: dict[str, list[Any]] = {
 def dat_bcg(*, backend: str | None = None) -> Any:
     """Trials of the BCG vaccine against tuberculosis.
 
-    The 13 trials in the meta-analysis of Colditz et al. (1994), as metafor's `dat.bcg`. Each
-    trial compared the number of tuberculosis cases among people given the BCG vaccine with the
-    number among unvaccinated controls. The trials disagree a lot (I² is about 92%), and much of
-    the disagreement follows the latitude of the trial site, which makes them the standard
-    example for random effects, meta-regression and subgroup analysis.
+    The 13 trials in the meta-analysis of Colditz et al. (1994). Each trial compared the number of
+    tuberculosis cases among people given the BCG vaccine with the number among unvaccinated
+    controls. The trials disagree a lot (I² is about 92%), and much of the disagreement follows the
+    latitude of the trial site, which makes them the standard example for random effects,
+    meta-regression and subgroup analysis.
 
     Parameters
     ----------
@@ -82,7 +82,7 @@ def dat_bcg(*, backend: str | None = None) -> Any:
     bcg
     ```
 
-    Pool the log risk ratios, as metafor's `rma(measure = "RR", ...)` does:
+    Pool the log risk ratios:
 
     ```{python}
     es = gd.effect_size(bcg, measure="RR", ai="tpos", bi="tneg", ci="cpos", di="cneg")
