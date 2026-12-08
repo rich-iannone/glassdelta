@@ -65,9 +65,9 @@ proportions through the inverse arcsine. Pass `back_transform=False` to work on 
 scale.
 
 Exponentiated ratios keep their places on the log scale: the x-axis is a log axis labelled in
-ratios, as metafor's `forest(res, atransf = exp)` draws it. Each interval stays symmetric about its
+ratios. Each interval stays symmetric about its
 estimate, and a ratio of 0.5 sits as far from 1 as a ratio of 2. The other back-transforms move the
-points onto the proportion or correlation scale, as metafor's `transf =` does. The other
+points onto the proportion or correlation scale. The other
 forest-type plots (`loo_plot()`, `subgroup_plot()`, `cumulative_plot()` and their forests) draw
 their axes the same way.
 
