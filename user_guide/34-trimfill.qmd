@@ -34,7 +34,7 @@ m = gd.meta(es, method="REML")
 
 Pass `trimfill()` the effect sizes and the pooled result. The `side` argument
 tells the algorithm where to look for missing studies. When it is not given,
-`trimfill()` chooses it from the data, as metafor does (see
+`trimfill()` chooses it from the data (see
 [Choosing the side](#choosing-the-side)). For the BCG data, the protective effects
 cluster on the left side of the null, and the small studies show the strongest
 protection, so it looks for missing studies on the right, near the null.
@@ -68,7 +68,7 @@ The `side` argument specifies where studies are assumed to be *missing*.
 `side="left"` assumes that small studies with low effects are unpublished,
 `side="right"` that small studies with high effects are.
 
-By default (`side=None`), `trimfill()` uses metafor's rule: it fits the
+By default (`side=None`), `trimfill()` fits the
 Egger-type meta-regression of the effects on their standard errors √vᵢ, with the
 τ² method of the pooled result. A positive slope means the small studies report
 larger effects, so studies are presumably missing on the left; a negative slope
@@ -95,10 +95,10 @@ With equal sampling variances the slope is undefined, and `side` must be given.
 
 `estimator="L0"` (the default) and `"R0"` are the two rank-based estimators of Duval & Tweedie
 (2000); `"Q0"` is a third variant. `tf.se_k0` gives the standard error of the k0 estimate.
-L0 is the usual choice and metafor's default. If an estimate of k0 would leave too few studies to
+L0 is the usual choice and the default. If an estimate of k0 would leave too few studies to
 fit the model, it is truncated and a `RuntimeWarning` is issued; treat such results as unreliable.
 
-Studies with equal effect sizes keep their input order when they are ranked, as in metafor. If such
+Studies with equal effect sizes keep their input order when they are ranked. If such
 studies have different sampling variances, which of them is trimmed first depends on that order, and
 so can the result.
 
