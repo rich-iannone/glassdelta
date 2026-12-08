@@ -103,7 +103,7 @@ def _calc_or(
     ci: NDArray[_F64],
     di: NDArray[_F64],
 ) -> tuple[NDArray[_F64], NDArray[_F64]]:
-    """Log odds ratio from a 2x2 table.
+    """Log odds ratio from a 2×2 table.
 
     `ai`/`bi` = events/non-events group 1.
     `ci`/`di` = events/non-events group 2.
@@ -473,11 +473,8 @@ _REQUIRED_COLS: dict[str, list[str]] = {
 
 # Codes that mean something else in metafor, or nothing there, with what to use instead.
 _MEASURE_HINTS: dict[str, str] = {
-    "PRAW": 'The raw proportion is "PR", as in metafor.',
-    "IR": (
-        "metafor's \"IR\" is the raw incidence rate, which glassdelta doesn't compute; the log "
-        'incidence rate is "IRLN".'
-    ),
+    "PRAW": 'The raw proportion is "PR".',
+    "IR": 'The raw incidence rate isn\'t available; the log incidence rate is "IRLN".',
 }
 
 
@@ -558,21 +555,20 @@ class EffectSizeResult(Result):
 
     Attributes
     ----------
-    yi : ndarray, shape (k,)
+    yi : ndarray of shape (k,)
         Effect-size estimates (e.g. log OR, Hedges' g, Fisher's z).
-    vi : ndarray, shape (k,)
+    vi : ndarray of shape (k,)
         Corresponding sampling variances.
     measure : str
-        Effect-size measure code (e.g. `"SMD"`, `"OR"`), or `"GEN"` (generic, as in metafor) for
-        precomputed effects of no named measure.
+        Effect-size measure code (e.g. `"SMD"`, `"OR"`), or `"GEN"` (generic) for precomputed
+        effects of no named measure.
     labels : list[str] or None
         Study labels, if provided.
-    ni : ndarray, shape (k,), or None
-        Study sample sizes, as metafor's `escalc()` records them (its `ni` attribute) for the
-        sample-size predictors of `egger_test()`: the total of both groups (or all four cells of
-        a 2×2 table), the single-group n, or the total person-time for `"IRLN"` and `"IRR"`.
-        Counts are taken before any continuity correction. `None` for precomputed effects
-        without `ni`.
+    ni : ndarray of shape (k,), or None
+        Study sample sizes, for the sample-size predictors of `egger_test()`: the total of both
+        groups (or all four cells of a 2×2 table), the single-group n, or the total person-time for
+        `"IRLN"` and `"IRR"`. Counts are taken before any continuity correction. `None` for
+        precomputed effects without `ni`.
     inputs : dict[str, ndarray] or None
         The study data the effects were computed from, keyed by `effect_size()`'s column
         arguments (`ai`, `bi`, `ci` and `di` for a 2×2 table) and taken before any continuity
@@ -698,7 +694,7 @@ def effect_size(
 
     Parameters
     ----------
-    data : DataFrame-like
+    data : DataFrame
         Study-level data. Accepts pandas, polars, PyArrow, or any Narwhals-compatible frame. A
         lazy frame (a polars `LazyFrame`, a DuckDB relation, …) is collected first.
     measure : str, optional
@@ -706,10 +702,10 @@ def effect_size(
 
         * `"SMD"`: Hedges' g (standardized mean difference)
         * `"MD"`: raw (unstandardized) mean difference
-        * `"OR"`: log odds ratio (2x2 table)
-        * `"RR"`: log risk ratio (2x2 table)
-        * `"RD"`: risk difference (absolute risk difference, 2x2 table)
-        * `"PETO"`: Peto's log odds ratio for rare events (2x2 table)
+        * `"OR"`: log odds ratio (2×2 table)
+        * `"RR"`: log risk ratio (2×2 table)
+        * `"RD"`: risk difference (absolute risk difference, 2×2 table)
+        * `"PETO"`: Peto's log odds ratio for rare events (2×2 table)
         * `"COR"`: raw correlation coefficient r
         * `"PLO"`: logit-transformed proportion
         * `"PR"`: raw (untransformed) proportion
@@ -726,22 +722,22 @@ def effect_size(
         * `"VR"`: log variability ratio (sd1/sd2)
 
         Two-group measures compare group 1 with group 2 (e.g. m1 - m2 or log(m1/m2)), and
-        change-score measures compare occasion 1 with occasion 2, as in metafor. Required unless
-        the effects are precomputed (`yi`), where it defaults to `"GEN"` (generic) and naming a
-        measure only records what the effects are, so that plots can back-transform them.
+        change-score measures compare occasion 1 with occasion 2. Required unless the effects are
+        precomputed (`yi`), where it defaults to `"GEN"` (generic) and naming a measure only records
+        what the effects are, so that plots can back-transform them.
     cc : float or None
-        Continuity correction for zero counts, applied study by study as metafor's `escalc()` does
-        by default (`add=1/2, to="only0"`): to all four cells of a 2×2 table with a zero cell
-        (`"OR"`, `"RR"`, `"RD"`, `"PETO"`); to `xi` and `ni - xi` when `xi` is 0 or `ni`
-        (`"PLO"`, `"PR"`); to both counts when either is zero (`"IRR"`); and to a zero count
-        (`"IRLN"`). `"PFT"` needs no correction. Default 0.5 (Gart & Zweifel, 1967; Woolf, 1955).
-        Set to `None` to disable — use only when you are certain no zero counts are present, as
-        log-scale measures are undefined otherwise. Not used for precomputed effects.
+        Continuity correction for zero counts, applied study by study, and only to the studies that
+        have a zero count: to all four cells of a 2×2 table with a zero cell (`"OR"`, `"RR"`,
+        `"RD"`, `"PETO"`); to `xi` and `ni - xi` when `xi` is 0 or `ni` (`"PLO"`, `"PR"`); to both
+        counts when either is zero (`"IRR"`); and to a zero count (`"IRLN"`). `"PFT"` needs no
+        correction. Default 0.5 (Gart & Zweifel, 1967; Woolf, 1955). Set to `None` to disable — use
+        only when you are certain no zero counts are present, as log-scale measures are undefined
+        otherwise. Not used for precomputed effects.
     labels : str, optional
         Column name containing study labels.
     **col_args : str
-        Column name mappings, named as metafor's `escalc()` names its arguments. Each measure
-        takes these, and no others:
+        Column name mappings, from argument to column name. Each measure takes these, and no
+        others:
 
         * `"SMD"`, `"MD"`: `m1i`, `sd1i`, `n1i`, `m2i`, `sd2i`, `n2i`
         * `"OR"`, `"RR"`, `"RD"`, `"PETO"`: `ai`, `bi`, `ci`, `di`
@@ -756,9 +752,9 @@ def effect_size(
         * `"MN"`: `mi`, `sdi`, `ni`
         * precomputed effects: `yi`, and `vi` or `sei` (optionally `ni`)
 
-        For precomputed effects, as metafor's `escalc(yi=, vi=)`, `yi` holds the effects, `vi`
-        their sampling variances or `sei` their standard errors, and the optional `ni` the
-        sample sizes (for `egger_test(predictor="ni")` and the like).
+        For precomputed effects, `yi` holds the effects, `vi` their sampling variances or `sei`
+        their standard errors, and the optional `ni` the sample sizes (for
+        `egger_test(predictor="ni")` and the like).
 
     Returns
     -------
@@ -766,17 +762,17 @@ def effect_size(
 
     Notes
     -----
-    Inputs are checked as metafor's `escalc()` checks them: negative counts or standard
-    deviations, sample sizes or person-times <= 0, event counts above the group size,
-    correlations outside [-1, 1] and missing study labels raise a `ValueError`. A missing (NaN)
-    input gives a NaN effect and variance. A study whose inputs are complete but whose effect or
-    variance is undefined (for example a log ratio of a negative mean, or a correlation with n <= 3)
-    gets NaN with a warning, as does an infinite value. `meta()` and the other models omit the
-    studies with a NaN `yi` or `vi`, as metafor does. Zero or negative variances and 2×2 tables
-    with an empty group, whose effect comes only from the continuity correction, also warn.
+    Inputs are checked first: negative counts or standard deviations, sample sizes or person-times
+    <= 0, event counts above the group size, correlations outside [-1, 1] and missing study labels
+    raise a `ValueError`. A missing (NaN) input gives a NaN effect and variance. A study whose
+    inputs are complete but whose effect or variance is undefined (for example a log ratio of a
+    negative mean, or a correlation with n <= 3) gets NaN with a warning, as does an infinite value.
+    `meta()` and the other models omit the studies with a NaN `yi` or `vi`. Zero or negative
+    variances and 2×2 tables with an empty group, whose effect comes only from the continuity
+    correction, also warn.
 
     Precomputed effects are taken as they are, except that an infinite `yi` or `vi` and a
-    negative `vi` or `sei` become NaN with a warning (metafor recodes these to `NA`).
+    negative `vi` or `sei` become NaN with a warning.
 
     References
     ----------
