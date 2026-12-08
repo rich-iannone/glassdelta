@@ -21,7 +21,7 @@ Every GlassDelta analysis follows the same three-step workflow:
 
 ## What GlassDelta provides
 
-- **Nineteen effect-size measures**, as metafor's `escalc()` computes them: mean differences
+- **Nineteen effect-size measures**: mean differences
   (raw and Hedges' g), standardized mean changes, ratios of means, variability and CV ratios,
   single means, odds ratios, risk ratios, risk differences and Peto's OR from 2×2 tables,
   correlations (raw or Fisher's z), proportions (raw, logit or Freeman-Tukey), incidence rates
@@ -31,8 +31,8 @@ Every GlassDelta analysis follows the same three-step workflow:
   Sidik-Jonkman (SJ)
 - **Hartung-Knapp variance adjustment**: scales the standard error by √(Q\*/(k−1)) and uses a
   t_{k−1} reference distribution for better small-sample coverage
-- **Heterogeneity statistics**: Cochran's Q, τ², and I² and H² defined as in metafor (from τ²
-  for random-effects models, from Q for fixed effects)
+- **Heterogeneity statistics**: Cochran's Q, τ², and I² and H² (from τ² for random-effects
+  models, from Q for fixed effects)
 - **Forest plots**: study squares sized by weight, summary diamond, back-transformed axes for
   log-scale measures, and a heterogeneity footer
 - **Backend-agnostic input**: narwhals accepts pandas, Polars, or PyArrow DataFrames (and lazy
@@ -42,13 +42,13 @@ Every GlassDelta analysis follows the same three-step workflow:
 
 ## How this guide is organized
 
-- **Getting started**: [installation](01-installation.qmd), a [quick start](02-quick-start.qmd)
-  from raw study data to a forest plot, and a guide for readers [coming from
-  metafor](03-from-metafor.qmd).
+- **Getting started**: [installation](01-installation.qmd), and a
+  [quick start](02-quick-start.qmd) from raw study data to a forest plot.
 - **Effect sizes**: every measure, with its formulas, input columns and zero-cell corrections,
   starting with [Effect sizes](04-effect-sizes.qmd).
-- **Pooling**: fixed and random effects and the τ² estimators ([Pooling
-  models](09-pooling.qmd)), forest, radial and L'Abbé plots, and Mantel-Haenszel pooling.
+- **Pooling**: fixed and random effects and the τ² estimators
+  ([Pooling models](09-pooling.qmd)), forest, radial and L'Abbé plots, and Mantel-Haenszel
+  pooling.
 - **Inference**: prediction intervals, confidence intervals for τ² and I², profile-likelihood
   CIs, equivalence tests and power.
 - **Moderators**: subgroup analysis, meta-regression, and the plots that go with them.
@@ -59,5 +59,4 @@ Every GlassDelta analysis follows the same three-step workflow:
 - **Advanced models**: three-level and multivariate models, and robust variance estimation.
 - **Results**: [turning any result](43-results.qmd) into a data frame, JSON or a table, and
   summary tables of several results.
-- **Reference**: [how GlassDelta is checked against metafor](45-validation.qmd), and the
-  glossary.
+- **Reference**: the [glossary](90-glossary.qmd) of the terms the guide uses.
