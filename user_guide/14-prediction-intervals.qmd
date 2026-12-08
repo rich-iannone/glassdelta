@@ -21,7 +21,7 @@ Under the random-effects model the prediction interval is
 $$\hat\mu \;\pm\; c \;\sqrt{\hat\tau^2 + \operatorname{SE}(\hat\mu)^2}$$
 
 where $\operatorname{SE}(\hat\mu)$ is the standard error of the pooled mean.
-As in metafor's `predict()`, the critical value $c$ is the normal quantile
+The critical value $c$ is the normal quantile
 by default, and the $t_{k-1}$ quantile when the model was fitted with
 `hartung_knapp=True`. In that case $\operatorname{SE}(\hat\mu)$ is the
 Hartung-Knapp standard error. Other choices are available through `pi_type`
@@ -81,7 +81,7 @@ m.forest(add_pi=False)
 
 ## Choosing the critical value
 
-`meta()` takes the `pi_type` options of metafor's `predict()`:
+`meta()` takes four `pi_type` options:
 
 | `pi_type` | Interval |
 |-----------|----------|
