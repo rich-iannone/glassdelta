@@ -14,9 +14,6 @@ If the within-study covariances are known, `mvmeta()` models the dependence dire
 they are not, and **robust variance estimation (RVE)** is the alternative: it keeps the
 standard errors valid without needing those covariances.
 
-`rve()` follows `robu()` in the R package robumeta and matches it numerically. Its
-small-sample results also match clubSandwich's CR2 estimator with Satterthwaite tests.
-
 ## How RVE works
 
 RVE (Hedges, Tipton & Johnson, 2010) treats each study as a cluster. It fits the model by
@@ -126,8 +123,8 @@ between effects within a study beyond sampling error.
 
 ## Sensitivity to rho
 
-Under `"CORR"`, `rho` enters only the τ² estimate, and hence the weights. robumeta recommends
-checking that the results don't depend on it:
+Under `"CORR"`, `rho` enters only the τ² estimate, and hence the weights. Hedges, Tipton and Johnson
+(2010) recommend checking that the results don't depend on it:
 
 ```{python}
 for rho in (0.0, 0.2, 0.5, 0.8, 1.0):
@@ -139,8 +136,7 @@ The estimates barely move, which is typical. You can also fix τ² yourself with
 
 ## Without the small-sample correction
 
-`small_sample=False` gives robumeta's `small = FALSE` estimator, which clubSandwich calls CR1p.
-The sandwich is scaled by N/(N − p), where N is the number of studies and p the number of
+`small_sample=False` gives the large-sample estimator. The sandwich is scaled by N/(N − p), where N is the number of studies and p the number of
 coefficients, and every coefficient is tested on N − p df:
 
 ```{python}
@@ -164,6 +160,5 @@ gd.rve(small_es, np.repeat(np.arange(1, 6), 4))
 ```
 
 A related problem arises when a moderator is nonzero in a single study, such as a dummy for
-one study. That study then has full leverage, so CR2 needs a generalized inverse (as in
-robumeta and clubSandwich), and `rve()` issues a `RuntimeWarning`. The test of that moderator
+one study. That study then has full leverage, so CR2 needs a generalized inverse, and `rve()` issues a `RuntimeWarning`. The test of that moderator
 is then unreliable.
