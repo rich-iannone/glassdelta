@@ -36,7 +36,7 @@ y_{ij} = μ + u_j + v_{ij} + e_{ij}
 
 Within a cluster, effect sizes share the between-cluster random effect u_j,
 creating positive correlation. The model estimates τ²_w and τ²_b jointly via
-REML or ML, as metafor's `rma.mv(yi, vi, random = ~ 1 | cluster/effect)` does.
+REML or ML.
 
 ## Fitting with `meta3()`
 
@@ -60,8 +60,7 @@ r
 
 The `cluster` argument can be integer or string labels. Estimation defaults
 to REML; pass `method="ML"` to use maximum likelihood. The summary also shows the
-test of μ = 0 and Cochran's Q for heterogeneity (with fixed-effects weights,
-as metafor reports it).
+test of μ = 0 and Cochran's Q for heterogeneity (with fixed-effects weights).
 
 The variance components are constrained to be ≥ 0, and a component that the
 data do not support is estimated as exactly 0. With both components at 0 the
@@ -94,8 +93,7 @@ print(f"I²_between = {r.i2_between:.1f}%")
 
 ## Hartung-Knapp adjustment
 
-Pass `hartung_knapp=True` for the Hartung-Knapp adjustment, as metafor's
-`test="knha"`. It scales the standard error by √(RSS/(k − 1)), where RSS is
+Pass `hartung_knapp=True` for the Hartung-Knapp adjustment. It scales the standard error by √(RSS/(k − 1)), where RSS is
 the weighted residual sum of squares of the fitted model, and uses a
 t-distribution with k − 1 degrees of freedom instead of the normal. The scale
 factor can be below 1, so the CI is not necessarily wider:
