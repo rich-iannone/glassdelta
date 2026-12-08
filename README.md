@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/logo-hero-dark.svg">
+    <img src="assets/logo/logo-hero.svg" alt="glassdelta logo" width="140">
+  </picture>
+</p>
+
 # glassdelta
 
 Meta-analysis in Python, from effect sizes to publication bias.
