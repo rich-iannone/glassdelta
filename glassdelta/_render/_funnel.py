@@ -50,8 +50,7 @@ def funnel_plot(
         transformed scale is conventional for funnel plots.
     add_contours : bool
         Overlay significance contour lines at p = 0.10, 0.05, and 0.01 relative to the null (0, or
-        its back-transform), as metafor's `funnel(level=c(90, 95, 99), refline=0)` does. Defaults
-        to `False`, as in metafor.
+        its back-transform). Defaults to `False`.
     width : int
         Chart width in pixels. Default 500.
 
@@ -649,10 +648,10 @@ def doi_plot(
 ) -> Any:
     """Render a Doi plot for publication-bias assessment.
 
-    Studies are plotted at (effect size, |z-score|) and joined in order of effect size, with
-    |z| = 0 at the top, as in metasens's `doiplot()`. Without small-study effects the plot is a
-    symmetric mountain. The LFK index in the title measures its asymmetry. When `doi()` was
-    given a pooled result, an orange dashed line marks its estimate.
+    Studies are plotted at (effect size, |z-score|) and joined in order of effect size, with |z| = 0
+    at the top. Without small-study effects the plot is a symmetric mountain. The LFK index in the
+    title measures its asymmetry. When `doi()` was given a pooled result, an orange dashed line
+    marks its estimate.
 
     Parameters
     ----------
