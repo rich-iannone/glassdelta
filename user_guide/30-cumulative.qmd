@@ -39,7 +39,7 @@ c = gd.cumulative(m)
 c
 ```
 
-As in metafor's `cumul()`, the first step is the first study on its own: its estimate and CI,
+The first step is the first study on its own: its estimate and CI,
 with τ² = 0 and I² = 0 (a single study has no heterogeneity to estimate, and under the
 Hartung-Knapp adjustment that step uses the z test). Each later step shows the pooled estimate
 and heterogeneity statistics for the growing evidence base. `CumulativeResult` also holds the
