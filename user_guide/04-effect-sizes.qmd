@@ -40,16 +40,12 @@ All column names are passed as keyword arguments, which lets you use your own co
 without renaming. The `effect_size()` reference lists the rest: `"RD"`, `"PETO"`, `"PR"`,
 `"PFT"`, `"IRLN"`, `"SMCR"`, `"SMCC"`, `"ROM"`, `"MN"`, `"CVR"`, and `"VR"`.
 
-The formulas and defaults (bias corrections, variances, and zero-count corrections) match
-metafor's `escalc()`, and the test suite checks every measure against metafor. Two-group
-measures compare group 1 with group 2 (`m1i - m2i`, or `log(m1i/m2i)` for ratios), as metafor
-does.
+Two-group measures compare group 1 with group 2 (`m1i - m2i`, or `log(m1i/m2i)` for ratios).
 
 ## Standardized mean difference (Hedges' g)
 
 `"SMD"` computes Hedges' g, the bias-corrected standardized mean difference. It requires group means
-(`m1i`, `m2i`), standard deviations (`sd1i`, `sd2i`), and sample sizes (`n1i`, `n2i`), as
-metafor's `escalc()` names them. The pooled SD uses the within-group (equal-variance) formula. Cohen's d is multiplied by the exact small-sample
+(`m1i`, `m2i`), standard deviations (`sd1i`, `sd2i`), and sample sizes (`n1i`, `n2i`). The pooled SD uses the within-group (equal-variance) formula. Cohen's d is multiplied by the exact small-sample
 correction $J(m) = \Gamma(m/2) / \left(\sqrt{m/2}\,\Gamma((m-1)/2)\right)$, with
 $m = n_1 + n_2 - 2$, to give Hedges' g. The familiar $1 - 3/(4m-1)$ approximates this. The
 sampling variance is the large-sample $v_i = 1/n_1 + 1/n_2 + g^2 / (2(n_1 + n_2))$.
@@ -149,7 +145,7 @@ es_rr
 ```
 
 The zero-cell correction for `"RR"` is the same as for `"OR"`: 0.5 is added to all four cells of
-any row with a zero cell, as metafor's `escalc()` does by default.
+any row with a zero cell.
 
 ## Correlations
 
@@ -177,7 +173,7 @@ es_zcor
 
 The pooled estimate is on the Fisher's z scale. Tables and plots back-transform it to a
 correlation with `tanh`. A study with $n_i \le 3$ has no usable variance, so its `vi` is `nan`
-(with a warning), as in metafor. The same holds for `"COR"`.
+(with a warning). The same holds for `"COR"`.
 
 `"COR"` keeps the raw correlations, with the large-sample variance
 $v_i = (1 - r_i^2)^2 / (n_i - 1)$:
@@ -240,8 +236,7 @@ es_irr
 
 Effects that were computed elsewhere, such as log hazard ratios read off published Cox models or
 estimates from another program, go in as they are. Pass the column of effects as `yi`, and either
-their sampling variances as `vi` or their standard errors as `sei`, as with metafor's
-`escalc(yi=, vi=)`:
+their sampling variances as `vi` or their standard errors as `sei`:
 
 ```{python}
 hr = pd.DataFrame({
@@ -270,13 +265,13 @@ only records what the effects are, so that the summaries and plots can back-tran
 Nothing is recomputed.
 
 An infinite effect or variance and a negative variance or standard error are set to `nan` with a
-warning, so that `meta()` leaves those studies out, as metafor does. Precomputed effects carry no
+warning, so that `meta()` leaves those studies out. Precomputed effects carry no
 study counts, so the analyses that need the 2×2 tables (`meta_mh()` and `labbe_plot()`) need
 effects computed from the counts.
 
 ## Missing and invalid data
 
-`effect_size()` checks its inputs as metafor's `escalc()` does. Values that can't occur (negative
+`effect_size()` checks its inputs. Values that can't occur (negative
 counts, standard deviations or standard errors, sample sizes or person-times of zero or less, more
 events than participants, correlations outside $[-1, 1]$) raise a `ValueError` that names the
 studies:
@@ -295,8 +290,7 @@ negative ratio of means for `"ROM"` or a correlation of exactly 1 for `"ZCOR"`, 
 `nan` with a warning. Zero sampling variances, and 2×2 tables with an empty group (whose effect
 then comes only from the continuity correction), also warn.
 
-`meta()` leaves out the studies with a `nan` `yi` or `vi` and says which ones, as metafor does
-(`na.action = "na.omit"`):
+`meta()` leaves out the studies with a `nan` `yi` or `vi`, and its warning says which ones:
 
 ```{python}
 gaps = pd.DataFrame({
