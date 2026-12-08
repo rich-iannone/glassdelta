@@ -27,8 +27,8 @@ $$y_i = \ln\!\left(\frac{m_{1i}}{m_{2i}}\right)
   - \frac{\text{SD}_{2i}^2}{n_{2i}\,m_{2i}^2}\right), \qquad
   v_i = \frac{\text{SD}_{1i}^2}{n_{1i}\,m_{1i}^2} + \frac{\text{SD}_{2i}^2}{n_{2i}\,m_{2i}^2}$$
 
-The second term of $y_i$ is a small-sample bias correction (Lajeunesse, 2015), which metafor
-also applies by default. Pooling is done on the log scale. Apply `exp()` to back-transform to
+The second term of $y_i$ is a small-sample bias correction (Lajeunesse, 2015), applied by
+default. Pooling is done on the log scale. Apply `exp()` to back-transform to
 the ratio m₁ / m₂.
 
 ## Example: crop biomass
