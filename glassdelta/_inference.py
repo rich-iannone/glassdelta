@@ -168,13 +168,11 @@ def meta_power(
 ) -> MetaPowerResult:
     """Compute power for a meta-analysis, or find the k required for target power.
 
-    Calculates the expected power of the pooled test under a hypothesized true
-    effect `mu` and between-study variance `tau2`, given `k` studies each with
-    average sampling variance `avg_vi` (Hedges & Pigott, 2001). The pooled
-    estimate has standard error √((`avg_vi` + τ²)/k), so the test statistic has
-    noncentrality λ = μ/√((`avg_vi` + τ²)/k). The z test has power
-    1 − Φ(c − λ) + Φ(−c − λ) (two-tailed) or 1 − Φ(c − λ) (one-tailed, testing
-    μ > 0), as metapower's `mpower()` computes its fixed-effects power. τ² is
+    Calculates the expected power of the pooled test under a hypothesized true effect `mu` and
+    between-study variance `tau2`, given *k* studies each with average sampling variance `avg_vi`
+    (Hedges & Pigott, 2001). The pooled estimate has standard error √((`avg_vi` + τ²)/k), so the
+    test statistic has noncentrality λ = μ/√((`avg_vi` + τ²)/k). The z test has power
+    1 − Φ(c − λ) + Φ(−c − λ) (two-tailed) or 1 − Φ(c − λ) (one-tailed, testing μ > 0). τ² is
     treated as known.
 
     Parameters
@@ -307,10 +305,9 @@ class MetaMHResult(Result):
     Attributes
     ----------
     estimate : float
-        MH pooled estimate on the analysis scale: the log odds ratio or log risk ratio, or the
-        risk difference, as metafor's `rma.mh()` reports it (and as `MetaResult` does). Use
-        `np.exp()` for the OR or RR. nan when it is undefined (no events in one group across
-        all studies, for OR and RR), as in metafor.
+        MH pooled estimate on the analysis scale: the log odds ratio or log risk ratio, or the risk
+        difference, as `MetaResult` reports it. Use `np.exp()` for the OR or RR. nan when it is
+        undefined (no events in one group across all studies, for OR and RR).
     ci_low : float
         Lower CI bound, on the same scale.
     ci_high : float
@@ -351,7 +348,7 @@ class MetaMHResult(Result):
         Confidence level.
     es : EffectSizeResult
         The per-study effects behind Q, with the counts (`es.inputs`) and labels of the k
-        studies. As metafor's, `yi` and `vi` are NaN for a study left out of Q: one whose effect
+        studies. `yi` and `vi` are NaN for a study left out of Q: one whose effect
         is undefined, or that has no events (or only events) in both groups, with `drop00`.
     """
 
@@ -544,24 +541,23 @@ def meta_mh(
     """Pool 2×2 table studies using the Mantel-Haenszel method.
 
     The MH estimator is more stable than inverse-variance pooling for sparse data and rare events.
-    It pools the raw cell counts directly, without first computing per-study log-odds ratios or
-    risk ratios, so it needs no continuity correction. This follows metafor's `rma.mh()`: the
-    variance is Robins, Breslow and Greenland's for OR, Greenland and Robins's for RR, and Sato,
-    Greenland and Robins's for RD. For OR, the result also has the Cochran-Mantel-Haenszel test and
-    Tarone's test for heterogeneity.
+    It pools the raw cell counts directly, without first computing per-study log-odds ratios or risk
+    ratios, so it needs no continuity correction. The variance is Robins, Breslow and Greenland's
+    for OR, Greenland and Robins's for RR, and Sato, Greenland and Robins's for RD. For OR, the
+    result also has the Cochran-Mantel-Haenszel test and Tarone's test for heterogeneity.
 
     The per-study estimates are used only for Cochran's Q (and I², H²), which is taken around the
     MH estimate. The estimate and its CI are on the analysis scale (the log OR or log RR, or the
-    RD), as in `meta()` and metafor.
+    RD), as in `meta()`.
 
     Parameters
     ----------
-    data : DataFrame-like or EffectSizeResult
+    data : DataFrame or EffectSizeResult
         Study-level data with one row per study. Accepts pandas, polars, PyArrow, or any
         Narwhals-compatible frame, lazy frames included. Or the effect sizes `effect_size()`
         computed from 2×2 tables, whose counts, labels and measure are used (and then `ai`, `bi`,
         `ci`, `di` and `labels` are not given). Studies with a missing (NaN) count are omitted
-        with a warning, as in metafor.
+        with a warning.
     ai : str
         Column name for events in group 1 (e.g. treatment). Required with a data frame.
     bi : str
@@ -574,14 +570,12 @@ def meta_mh(
         Effect-size measure: `'OR'`, `'RR'`, or `'RD'`. Defaults to `'OR'` with a data frame, and
         to the measure of an `EffectSizeResult`.
     cc : float or None
-        Continuity correction added to all four cells of a study with a zero cell, for the
-        per-study estimates behind Q only (metafor's `add=1/2, to="only0"`). The MH estimate
-        always uses the raw counts. Default 0.5. With `None`, studies with a zero cell have no
-        per-study estimate and drop out of Q.
+        Continuity correction added to all four cells of a study with a zero cell, for the per-study
+        estimates behind Q only. The MH estimate always uses the raw counts. Default 0.5. With
+        `None`, studies with a zero cell have no per-study estimate and drop out of Q.
     drop00 : bool
-        Leave studies with no events (or only events) in both groups out of Q. Default `True`,
-        as in metafor. They still count in the MH estimate, to which they add nothing for OR and
-        RR.
+        Leave studies with no events (or only events) in both groups out of Q. Default `True`. They
+        still count in the MH estimate, to which they add nothing for OR and RR.
     correct : bool
         Apply the continuity correction of 1/2 in the CMH test. Default `True`.
     conf_level : float
@@ -999,11 +993,10 @@ def equiv_test(
 
     Notes
     -----
-    The tests use the reference distribution of `result`: the standard normal, or t with
-    k − 1 degrees of freedom when `result` uses the Hartung-Knapp adjustment (as metafor's
-    `rma(test="knha")` does), for fixed- and random-effects models alike. The CI is then the
-    one `meta()` would report at level
-    1 − 2·alpha, and matches metafor's `rma(level=100*(1-2*alpha))`.
+    The tests use the reference distribution of `result`: the standard normal, or t with k − 1
+    degrees of freedom when `result` uses the Hartung-Knapp adjustment, for fixed- and
+    random-effects models alike. The CI is then the one `meta()` would report at
+    `conf_level=1 - 2*alpha`.
 
     For log-scale measures (OR, RR, etc.) the bounds should be provided on
     the *log* scale (e.g., lower=log(0.8), upper=log(1.25) for a ±25%
@@ -1145,7 +1138,7 @@ class ProfileCIResult(Result):
     tau2 : float
         Maximum likelihood estimate of τ² (0 for FE/CE results).
     loglik : float
-        Maximized log-likelihood, including the constant, as metafor's `logLik()` reports it.
+        Maximized log-likelihood, including the constant term.
     conf_level : float
         Confidence level.
     method : str
@@ -1298,8 +1291,7 @@ def profile_ci(
     -----
     The profile log-likelihood is ℓ_p(μ) = max over τ² ≥ 0 of the ML log-likelihood
     ℓ(μ, τ²). The CI holds the μ values where ℓ_p(μ) is within χ²₁(conf_level)/2 of its
-    maximum, ℓ_p at the ML estimate of μ. metafor has no profile CI for μ. The results match
-    an independent R implementation anchored at metafor's `rma(method="ML")` fit.
+    maximum, ℓ_p at the ML estimate of μ.
 
     References
     ----------
