@@ -8,9 +8,6 @@ varies around its fitted value with variance vᵢ + τ². Two plots check that a
 **residual plot** shows whether the residuals are centred on 0 and of the expected size across
 the range of fitted values, and the **normal Q-Q plot** shows whether they look normal.
 
-Both follow metafor: `residual_plot()` is the residual panel of `plot(res)`, and `qq_plot()` is
-`qqnorm(res)`.
-
 ```{python}
 import glassdelta as gd
 
@@ -27,7 +24,7 @@ reg
 
 ## Standardized residuals
 
-Both plots use metafor's standardized residuals (`rstandard()`). The residual of study i is its
+Both plots use standardized residuals. The residual of study i is its
 observed effect less its fitted value, eᵢ = yᵢ − ŷᵢ. Its variance is not vᵢ + τ²: the fitted
 value was estimated from the same studies, and a study with a high leverage pulls the fitted
 line towards itself, so its residual is smaller than its effect's spread would suggest. The
@@ -61,14 +58,15 @@ With 13 trials, one residual beyond ±1.96 is about what chance would give.
 ## The normal Q-Q plot
 
 `qq_plot()` plots the sorted standardized residuals against the quantiles of the standard
-normal distribution, at the positions that R's `qqnorm()` uses (`ppoints()`). If the residuals
+normal distribution, at the plotting positions (i − a)/(k + 1 − 2a), with a = 3/8 for k ≤ 10 and
+½ otherwise. If the residuals
 are normal, the points lie near the diagonal:
 
 ```{python}
 gd.qq_plot(reg)
 ```
 
-The shaded band is a pointwise envelope, simulated as metafor does: `reps` vectors of standard
+The shaded band is a simulated pointwise envelope: `reps` vectors of standard
 normal deviates (1000 by default) are projected onto the residual space of the model and sorted,
 and the band holds the middle 95% of the simulated values at each rank. Points outside the band
 are further from normality than the model's own sampling would explain. The coverage of the
@@ -78,7 +76,8 @@ band is the model's `conf_level`, and `conf_level=` changes it:
 gd.qq_plot(reg, conf_level=0.9)
 ```
 
-The simulation is seeded (`seed=23` by default), so the same call draws the same band. Pass
+The simulation is seeded (`seed=23` by default), so the same call draws the same band. Its edges
+are a little ragged, and more `reps` smooth them. Pass
 `envelope=False` to leave it out:
 
 ```{python}
@@ -86,23 +85,3 @@ reg.qq_plot(envelope=False)
 ```
 
 Both plots are also methods of `MetaRegResult`, `reg.residual_plot()` and `reg.qq_plot()`.
-
-## Compared with metafor
-
-The points of both plots, the fitted values, standardized residuals and normal quantiles, match
-metafor's to within 10⁻⁹: the test suite checks them for fixed effects and for the DL, REML,
-ML, PM and SJ estimators of τ².
-
-The envelope can't match exactly, since it is random. metafor also smooths the edges of the band
-(with `supsmu()`) and GlassDelta doesn't, so its edges are a little ragged; with more `reps` they
-are smoother. metafor's `bonferroni = TRUE` and `label` options have no equivalent here, but the
-tooltips show each study's label.
-
-```r
-# The same plots in metafor
-library(metafor)
-dat <- escalc("RR", ai = tpos, bi = tneg, ci = cpos, di = cneg, data = dat.bcg)
-res <- rma(yi, vi, mods = ~ ablat, data = dat)
-plot(fitted(res), rstandard(res)$z)   # the residual panel of plot(res)
-qqnorm(res)
-```
