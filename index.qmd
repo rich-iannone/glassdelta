@@ -1,0 +1,409 @@
+---
+title: ""
+jupyter: python3
+---
+
+glassdelta is meta-analysis for Python. Compute effect sizes from study-level data, pool them under
+fixed or random effects, and go on to heterogeneity, moderators, sensitivity analysis and
+publication bias, with a plot and a table for every step.
+
+```{=html}
+<link rel="stylesheet" href="assets/homepage/homepage.css">
+<script src="assets/homepage/homepage.js" defer></script>
+<script src="assets/homepage/backdrop.js" defer></script>
+```
+
+```{python}
+#| echo: false
+#| output: false
+import great_docs as gd_docs
+
+gd_docs.enable_tbl_preview(n_head=5, n_tail=3)
+```
+
+::: {.gdh-cta}
+[Get started](user_guide/02-quick-start.qmd){.gdh-btn .gdh-btn-primary}
+[Read the User Guide](user_guide/00-get-started.qmd){.gdh-btn}
+[Browse the reference](reference/index.qmd){.gdh-btn}
+
+```{=html}
+<button type="button" class="gdh-install" data-copy="pip install glassdelta" aria-label="Copy the install command">
+  <code><span class="gdh-prompt">$</span> pip install glassdelta</code>
+  <i class="bi bi-clipboard" aria-hidden="true"></i>
+</button>
+```
+:::
+
+```{=html}
+<div class="gdh-stats" role="list">
+  <div class="gdh-stat" role="listitem"><span class="gdh-stat-num" data-count="19">19</span><span class="gdh-stat-label">effect-size measures</span></div>
+  <div class="gdh-stat" role="listitem"><span class="gdh-stat-num" data-count="6">6</span><span class="gdh-stat-label">τ² estimators</span></div>
+  <div class="gdh-stat" role="listitem"><span class="gdh-stat-num" data-count="19">19</span><span class="gdh-stat-label">kinds of plot</span></div>
+  <div class="gdh-stat" role="listitem"><span class="gdh-stat-num" data-count="7">7</span><span class="gdh-stat-label">publication-bias methods</span></div>
+</div>
+```
+
+## A meta-analysis, one step at a time {.gdh-heading}
+
+Thirteen trials of the BCG vaccine against tuberculosis, from 1948 to 1980, make up one of the
+best-known datasets in meta-analysis. Step through an analysis of them to see what each step adds;
+the new lines of code are highlighted.
+
+::::: {.gdh-stepper #gdh-stepper}
+
+:::: {.gdh-step}
+[Data]{.gdh-step-name}
+
+Start with a table of studies: here, the BCG trials that glassdelta bundles as
+[`dat_bcg()`](reference/dat_bcg.qmd), with the TB cases (`pos`) and non-cases (`neg`) in the
+vaccinated (`t`) and control (`c`) groups. pandas, Polars and PyArrow tables all work.
+
+```{python}
+import glassdelta as gd
+
+bcg = gd.dat_bcg()
+bcg
+```
+::::
+
+:::: {.gdh-step}
+[Effect sizes]{.gdh-step-name}
+
+Turn each trial's 2×2 table into a log risk ratio and its sampling variance. The columns are
+named in the call, so the data keep their own names.
+
+```{python}
+import glassdelta as gd
+
+bcg = gd.dat_bcg()
+es = gd.effect_size(
+    bcg, measure="RR",
+    ai="tpos", bi="tneg", ci="cpos", di="cneg",
+    labels="author",
+)
+es
+```
+::::
+
+:::: {.gdh-step}
+[Pool]{.gdh-step-name}
+
+Pool them under random effects, with τ² by REML, and draw the forest plot. The
+vaccine cuts the risk of TB roughly in half, but the trials disagree a good deal.
+
+```{python}
+import glassdelta as gd
+
+bcg = gd.dat_bcg()
+es = gd.effect_size(
+    bcg, measure="RR",
+    ai="tpos", bi="tneg", ci="cpos", di="cneg",
+    labels="author",
+)
+m = gd.meta(es)
+m.forest()
+```
+::::
+
+:::: {.gdh-step}
+[Explain]{.gdh-step-name}
+
+Explain the disagreement: a meta-regression on each trial's distance from the equator finds that
+the vaccine works better the farther from it the trial was.
+
+```{python}
+import glassdelta as gd
+
+bcg = gd.dat_bcg()
+es = gd.effect_size(
+    bcg, measure="RR",
+    ai="tpos", bi="tneg", ci="cpos", di="cneg",
+    labels="author",
+)
+m = gd.meta(es)
+reg = gd.metareg(m, bcg[["ablat"]])
+reg.bubble()
+```
+::::
+
+:::: {.gdh-step}
+[Check]{.gdh-step-name}
+
+Look for small-study effects: the funnel plot's footer reports Egger's and Begg's tests, and
+neither finds any.
+
+```{python}
+import glassdelta as gd
+
+bcg = gd.dat_bcg()
+es = gd.effect_size(
+    bcg, measure="RR",
+    ai="tpos", bi="tneg", ci="cpos", di="cneg",
+    labels="author",
+)
+m = gd.meta(es)
+m.funnel()
+```
+::::
+
+:::::
+
+[Quick start →](user_guide/02-quick-start.qmd){.gdh-more}
+[Effect sizes →](user_guide/04-effect-sizes.qmd){.gdh-more}
+[Meta-regression →](user_guide/22-metareg.qmd){.gdh-more}
+
+## A plot for every question {.gdh-heading}
+
+Every analysis draws its own plot, an [Altair](https://altair-viz.github.io) chart that you can
+restyle, combine and save. Pick one to see it, drawn from the model above.
+
+::::: {.gdh-switch #gdh-switch}
+
+:::: {.gdh-option}
+[Radial]{.gdh-option-name}
+
+The radial (Galbraith) plot: each study's standardized effect against its precision, so outliers
+stand out from the band.
+
+```{python}
+m.radial()
+```
+::::
+
+:::: {.gdh-option}
+[L'Abbé]{.gdh-option-name}
+
+The event rate in each trial's control group against that in its vaccinated group.
+
+```{python}
+m.labbe()
+```
+::::
+
+:::: {.gdh-option}
+[Baujat]{.gdh-option-name}
+
+Each study's contribution to the heterogeneity against its influence on the pooled estimate.
+
+```{python}
+m.baujat().plot()
+```
+::::
+
+:::: {.gdh-option}
+[Leave one out]{.gdh-option-name}
+
+The pooled estimate refitted without each study in turn.
+
+```{python}
+m.loo().forest()
+```
+::::
+
+:::: {.gdh-option}
+[Cumulative]{.gdh-option-name}
+
+The pooled estimate as the studies came in, one at a time.
+
+```{python}
+m.cumulative().forest()
+```
+::::
+
+:::: {.gdh-option}
+[GOSH]{.gdh-option-name}
+
+The pooled estimate and I² for every one of the 8,191 subsets of the trials.
+
+```{python}
+m.gosh().plot()
+```
+::::
+
+:::: {.gdh-option}
+[Doi]{.gdh-option-name}
+
+A Doi plot, with the LFK index of its asymmetry.
+
+```{python}
+m.doi().plot()
+```
+::::
+
+:::::
+
+[Forest plots →](user_guide/10-forest-plots.qmd){.gdh-more}
+[Funnel plots →](user_guide/33-funnel-plots.qmd){.gdh-more}
+[Sensitivity analysis →](user_guide/25-sensitivity.qmd){.gdh-more}
+
+## Results are data {.gdh-heading}
+
+Every result prints a summary, shows as a table in a notebook, and comes out as a data frame or as
+JSON. Data frames come back in the library they went in as: pandas, Polars or PyArrow, through
+[Narwhals](https://narwhals-dev.github.io/narwhals/), with none of them required.
+
+::::: {.gdh-switch}
+
+:::: {.gdh-option}
+[A table]{.gdh-option-name}
+
+The model's summary, as a [Great Tables](https://posit-dev.github.io/great-tables/) table.
+
+```{python}
+m.to_gt()
+```
+::::
+
+:::: {.gdh-option}
+[The studies]{.gdh-option-name}
+
+Each study's effect size, confidence interval and weight in the model, as a data frame.
+
+```{python}
+m.to_dataframe(studies=True)
+```
+::::
+
+:::: {.gdh-option}
+[JSON]{.gdh-option-name}
+
+The whole fit, ready to store or send.
+
+```{python}
+print(m.to_json(indent=2)[:600] + "\n  ...")
+```
+::::
+
+:::::
+
+[Working with results →](user_guide/43-results.qmd){.gdh-more}
+[Summary table →](user_guide/44-summary-table.qmd){.gdh-more}
+
+## Everything a meta-analysis needs {.gdh-heading}
+
+:::: {.gdh-cards}
+
+::: {.gdh-card}
+[<i class="bi bi-calculator"></i>]{.gdh-card-icon}
+
+#### Effect sizes
+
+2×2 tables, mean differences, standardized mean differences and changes, ratios of means,
+correlations, proportions and rates, or your own `yi` and `vi`.
+
+[Effect sizes →](user_guide/04-effect-sizes.qmd)
+:::
+
+::: {.gdh-card}
+[<i class="bi bi-intersect"></i>]{.gdh-card-icon}
+
+#### Pooling
+
+Fixed and random effects with six τ² estimators, Hartung-Knapp, prediction intervals, and
+Mantel-Haenszel pooling for sparse tables.
+
+[Pooling models →](user_guide/09-pooling.qmd)
+:::
+
+::: {.gdh-card}
+[<i class="bi bi-rulers"></i>]{.gdh-card-icon}
+
+#### Heterogeneity and inference
+
+Confidence intervals for τ² and I², profile-likelihood intervals, equivalence tests, and the power
+of a meta-analysis.
+
+[Confidence interval for τ² →](user_guide/15-tau2-ci.qmd)
+:::
+
+::: {.gdh-card}
+[<i class="bi bi-sliders"></i>]{.gdh-card-icon}
+
+#### Moderators
+
+Subgroup analysis and meta-regression with categorical and continuous moderators, with bubble,
+residual and Q-Q plots.
+
+[Meta-regression →](user_guide/22-metareg.qmd)
+:::
+
+::: {.gdh-card}
+[<i class="bi bi-search"></i>]{.gdh-card-icon}
+
+#### Sensitivity and influence
+
+Leave-one-out and cumulative analysis, case-deletion influence diagnostics, and Baujat and GOSH
+plots.
+
+[Influence diagnostics →](user_guide/28-influence.qmd)
+:::
+
+::: {.gdh-card}
+[<i class="bi bi-funnel"></i>]{.gdh-card-icon}
+
+#### Publication bias
+
+Funnel plots, Egger's and Begg's tests, trim-and-fill, fail-safe N, selection models, p-uniform,
+and the LFK index.
+
+[Publication bias →](user_guide/32-publication-bias.qmd)
+:::
+
+::: {.gdh-card}
+[<i class="bi bi-diagram-3"></i>]{.gdh-card-icon}
+
+#### Advanced models
+
+Three-level and multivariate models for dependent effect sizes, and robust variance estimation.
+
+[Multilevel meta-analysis →](user_guide/40-multilevel-meta.qmd)
+:::
+
+::: {.gdh-card}
+[<i class="bi bi-exclamation-triangle"></i>]{.gdh-card-icon}
+
+#### Messy data
+
+Impossible values raise an error that names the studies, missing ones are left out with a warning
+that says which, and zero counts get a continuity correction.
+
+[Missing and invalid data →](user_guide/04-effect-sizes.qmd#missing-and-invalid-data)
+:::
+
+::: {.gdh-card}
+[<i class="bi bi-table"></i>]{.gdh-card-icon}
+
+#### Any data frame
+
+pandas, Polars and PyArrow tables all work, and results come back as tables of the same library.
+None of the three is required.
+
+[Backend-agnostic input →](user_guide/04-effect-sizes.qmd#backend-agnostic-input)
+:::
+
+::::
+
+## Get started {.gdh-heading}
+
+:::: {.gdh-start}
+
+::: {.gdh-start-text}
+Install glassdelta from PyPI:
+
+```bash
+pip install glassdelta
+```
+
+The `pd`, `pl` and `pa` extras install pandas, Polars or PyArrow, and `save` adds PNG, SVG and PDF
+export for the plots. Then take the [Quick start](user_guide/02-quick-start.qmd), a short tour
+from raw study data to a pooled estimate and a forest plot.
+:::
+
+::: {.gdh-start-links}
+[<i class="bi bi-rocket-takeoff"></i> Quick start](user_guide/02-quick-start.qmd)
+[<i class="bi bi-book"></i> User Guide](user_guide/00-get-started.qmd)
+[<i class="bi bi-code-square"></i> API Reference](reference/index.qmd)
+[<i class="bi bi-journal-text"></i> Glossary](user_guide/90-glossary.qmd)
+:::
+
+::::
