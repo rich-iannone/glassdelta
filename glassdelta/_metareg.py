@@ -249,8 +249,7 @@ def subgroup(
     Pools effect sizes independently within each group using the same method, conf_level,
     hartung_knapp and pi_type settings as `result`, so each subgroup has its own τ². Subgroup
     differences are tested with Q_between = Σ w_g (μ̂_g − μ̄)², with w_g = 1/SE_g² from the subgroup
-    fits, which follows χ²(G − 1) when the subgroups share one true effect. This is the default
-    test of R's meta package (`tau.common = FALSE`), and metafor's for subgroups with separate τ²:
+    fits, which follows χ²(G − 1) when the subgroups share one true effect. It is the same as
     a fixed-effects meta-regression of the subgroup estimates on the subgroup. With fixed effects,
     it is Cochran's Q_total − Σ Q_within. Requires at least 2 groups and at least 2 studies per
     group.
@@ -474,7 +473,7 @@ class MetaRegResult(Result):
     q_model : float
         Omnibus Wald test of all non-intercept coefficients: χ²(q_model_df), or under the
         Hartung-Knapp adjustment the F statistic, Q_M / q_model_df, on (q_model_df, df) degrees of
-        freedom. For a model without moderators, the test of the intercept, as in metafor.
+        freedom. For a model without moderators, the test of the intercept.
     q_model_df : int
         Number of moderator coefficients (p − 1), or 1 for a model without moderators.
     q_model_pval : float
@@ -641,7 +640,7 @@ class MetaRegResult(Result):
         width: int = 450,
         height: int = 350,
     ) -> Any:
-        """Residual plot for this meta-regression fit.
+        """Render a residual plot for this meta-regression fit.
 
         Parameters
         ----------
@@ -668,12 +667,12 @@ class MetaRegResult(Result):
         width: int = 400,
         height: int = 400,
     ) -> Any:
-        """Normal Q-Q plot of standardized residuals for this regression fit.
+        """Render a normal Q-Q plot of the standardized residuals of this regression fit.
 
         Parameters
         ----------
         envelope : bool
-            Draw the simulated envelope. Default `True`, as in metafor.
+            Draw the simulated envelope. Default `True`.
         conf_level : float, optional
             Coverage of the envelope. Defaults to this fit's `conf_level`.
         reps : int
@@ -772,28 +771,26 @@ def metareg(
 ) -> MetaRegResult:
     """Fit a mixed-effects meta-regression.
 
-    Regresses the effect sizes on one or more moderators by weighted least squares, as metafor's
-    `rma(mods = )` does. The residual τ² is estimated with the same method as `result` (and is 0
-    for fixed effects). The coefficients get z-tests and the moderators a χ² omnibus test, unless
-    `result` uses the Hartung-Knapp adjustment: then the covariance matrix is scaled by the
-    weighted residual sum of squares over k − p (Knapp & Hartung, 2003), the coefficients get
-    t(k − p) tests and the omnibus test is an F-test. Requires k > p (more studies than
-    parameters).
+    Regresses the effect sizes on one or more moderators by weighted least squares. The residual τ²
+    is estimated with the same method as `result` (and is 0 for fixed effects). The coefficients get
+    z-tests and the moderators a χ² omnibus test, unless `result` uses the Hartung-Knapp adjustment:
+    then the covariance matrix is scaled by the weighted residual sum of squares over k − p (Knapp &
+    Hartung, 2003), the coefficients get t(k − p) tests and the omnibus test is an F-test. Requires
+    k > p (more studies than parameters).
 
     Parameters
     ----------
     result : MetaResult
         Original pooled result from `meta()`. Provides the studies, the method, conf_level and
         hartung_knapp settings, and the τ² of the intercept-only model for R².
-    moderators : dict[str, array-like] or DataFrame
+    moderators : dict[str, array_like] or DataFrame
         Moderator variables: a dict of arrays or series, a data frame (pandas, polars, pyarrow or
-        any Narwhals-compatible frame, lazy frames included), or a single array named `x`. Dict
-        keys or column names become predictor names. Numeric moderators are used as-is; string
-        and categorical moderators are dummy-coded, as R's `factor()` does: the levels are those
-        of a pandas `Categorical` or polars `Enum` in their declared order, and otherwise the
-        sorted values, and the first level is the reference. An empty dict gives the model
-        without moderators (metafor's `mods = ~ 1`). Each moderator has a value per study, or one
-        for every study given to `meta()`, including any it omitted.
+        any Narwhals-compatible frame, lazy frames included), or a single array named `x`. Dict keys
+        or column names become predictor names. Numeric moderators are used as-is; string and
+        categorical moderators are dummy-coded: the levels are those of a pandas `Categorical` or
+        polars `Enum` in their declared order, and otherwise the sorted values, and the first level
+        is the reference. An empty dict gives the model without moderators. Each moderator has a
+        value per study, or one for every study given to `meta()`, including any it omitted.
 
     Returns
     -------
