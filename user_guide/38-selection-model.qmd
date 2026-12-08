@@ -39,9 +39,7 @@ The model simultaneously estimates:
 - **δ₂, …, δⱼ**: the relative selection probabilities of the p-value intervals
 
 Estimation uses maximum likelihood, with a likelihood that divides each study's
-density by the probability that a study like it would have been published. The
-implementation follows metafor's `selmodel(type = "stepfun")` and matches it
-numerically.
+density by the probability that a study like it would have been published.
 
 The default cutpoints, `(0.025, 1.0)`, give the *three-parameter selection
 model* (μ, τ², δ₂). It separates studies that are significant at the one-sided
@@ -54,7 +52,7 @@ Selection is usually thought to favour significant results *in the expected
 direction*, so the p-values are one-sided. The `alternative` argument sets that
 direction:
 
-- `"greater"` (the default, as in metafor): significant positive effects are
+- `"greater"` (the default): significant positive effects are
   favoured.
 - `"less"`: significant negative effects are favoured.
 - `"two.sided"`: only significance matters, not the sign of the effect.
@@ -80,7 +78,7 @@ sel
 
 The `studies` line counts the studies whose p-values fall in each interval.
 Every interval needs some studies: if one is empty, its weight cannot be
-estimated, and `selection_model()` warns (as metafor does).
+estimated, and `selection_model()` warns.
 
 The method is also available directly on the `MetaResult` object:
 
