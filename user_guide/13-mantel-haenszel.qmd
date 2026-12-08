@@ -18,7 +18,7 @@ pooling method in many clinical-trial meta-analyses and is the recommended appro
 - several studies have zero-cell tables
 - you want a fixed-effects summary that preserves the original 2×2 count structure
 
-`glassdelta` implements MH-OR, MH-RR, and MH-RD as metafor's `rma.mh()` does, with the
+`glassdelta` implements MH-OR, MH-RR, and MH-RD, with the
 Robins-Breslow-Greenland variance for OR, the Greenland-Robins variance for RR, and the
 Sato-Greenland-Robins variance for RD.
 
@@ -36,7 +36,7 @@ result_or = gd.meta_mh(bcg, ai="tpos", bi="tneg", ci="cpos", di="cneg", measure=
 result_or
 ```
 
-As in metafor's `rma.mh()` and in `meta()`, `estimate`, `se`, `ci_low` and `ci_high` are on the
+As in `meta()`, `estimate`, `se`, `ci_low` and `ci_high` are on the
 analysis scale, here the log odds ratio; the summary also shows them back-transformed. Use `np.exp()`
 for the odds ratio itself:
 
@@ -99,7 +99,7 @@ adds its counts to the sums. A study with no events in either group adds nothing
 MH-RR (it does count in the MH-RD, as a difference of zero). The MH estimate is undefined only when
 one group has no events in any study (for OR and RR), and then it is `nan`.
 
-The per-study estimates behind Q do need a correction. As in metafor, `cc=0.5` is added to all
+The per-study estimates behind Q do need a correction: `cc=0.5` is added to all
 four cells of a study with a zero cell for these estimates only, and studies with no events (or
 only events) in both groups are left out of Q (`drop00=True`). With `cc=None`, studies with a zero
 cell drop out of Q.
