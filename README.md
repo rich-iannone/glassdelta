@@ -5,6 +5,13 @@
   </picture>
 </p>
 
+<p align="center">
+  <a href="https://github.com/rich-iannone/glassdelta/actions/workflows/ci.yml"><img src="https://github.com/rich-iannone/glassdelta/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://rich-iannone.github.io/glassdelta/"><img src="https://github.com/rich-iannone/glassdelta/actions/workflows/docs.yml/badge.svg?branch=main" alt="Docs"></a>
+  <img src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue" alt="Python 3.11 to 3.14">
+  <a href="https://github.com/rich-iannone/glassdelta/blob/main/LICENSE"><img src="https://img.shields.io/github/license/rich-iannone/glassdelta" alt="MIT license"></a>
+</p>
+
 Meta-analysis in Python, from effect sizes to publication bias.
 
 glassdelta computes effect sizes from study-level data, pools them under fixed or random effects,
