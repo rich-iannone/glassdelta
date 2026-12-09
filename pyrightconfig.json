@@ -3,7 +3,7 @@
   // The project venv, whatever `python` is on PATH (pyright otherwise asks it for the packages).
   "venvPath": ".",
   "venv": ".venv",
-  "pythonVersion": "3.10",
+  "pythonVersion": "3.11",
   "typeCheckingMode": "strict",
   // NumPy, SciPy and Altair are only partly typed, so their values are often Unknown.
   "reportUnknownMemberType": false,
