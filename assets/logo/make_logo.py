@@ -1,16 +1,24 @@
 """Write the glassdelta logo: a funnel plot drawn as a glass Δ.
 
-Run from the repository root: `python assets/logo/make_logo.py`. It writes, in this directory:
+Run from the repository root (fontTools and HarfBuzz outline the name in the wordmark):
+
+    uv run --no-project --with fonttools --with uharfbuzz python assets/logo/make_logo.py
+
+It writes, in this directory:
 
 - `logo.svg` and `logo-dark.svg`: the static logo, for light and dark backgrounds
 - `logo-hero.svg` and `logo-hero-dark.svg`: the same logo, animated once on load (the homepage
-  hero and the README)
+  hero)
+- `wordmark.svg` and `wordmark-dark.svg`: the animated logo with the name beside it (the README)
 - `mark.svg` and `mark-dark.svg`: a simplified logo for 32 px and less (the navbar)
 - `favicon.png`: the mark at 512 px with opaque glass, so that it reads on light and dark browser
   tabs; the docs build makes the ICO and the smaller PNGs from it
 
-The PNG is rendered with headless Chrome, found at `$CHROME` or the usual macOS location. The
-animated files end on the static picture, and show only that when reduced motion is on.
+The name in the wordmark is outlined, so it looks the same whatever fonts the viewer has. It is
+set in Open Sans SemiBold (SIL Open Font License), the weight of the name in the homepage hero,
+shaped by HarfBuzz; the font is downloaded once to the temporary directory. The PNG is rendered
+with headless Chrome, found at `$CHROME` or the usual macOS location. The animated files end on
+the static picture, and show only that when reduced motion is on.
 """
 
 from __future__ import annotations
@@ -18,14 +26,30 @@ from __future__ import annotations
 import os
 import subprocess
 import tempfile
+import urllib.request
 from pathlib import Path
 
 OUT = Path(__file__).parent
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+FONT_URL = "https://github.com/google/fonts/raw/main/ofl/opensans/OpenSans%5Bwdth,wght%5D.ttf"
+FONT = Path(tempfile.gettempdir()) / "glassdelta-OpenSans.ttf"
 
+# `ink` is the name in the wordmark, in the text colors GitHub uses
 PALETTES = {
-    "light": {"blue": "#1e6091", "orange": "#e07020", "glass": "#1e6091", "glint": "#ffffff"},
-    "dark": {"blue": "#5aa9e6", "orange": "#f0883a", "glass": "#5aa9e6", "glint": "#ffffff"},
+    "light": {
+        "blue": "#1e6091",
+        "orange": "#e07020",
+        "glass": "#1e6091",
+        "glint": "#ffffff",
+        "ink": "#1f2328",
+    },
+    "dark": {
+        "blue": "#5aa9e6",
+        "orange": "#f0883a",
+        "glass": "#5aa9e6",
+        "glint": "#ffffff",
+        "ink": "#e6edf3",
+    },
     # Opaque facets (`facet_left` and `facet_right`) instead of the tinted glass
     "favicon": {
         "blue": "#1e6091",
@@ -57,6 +81,8 @@ CSS = """
 
 # The triangle: apex, bottom left and bottom right, in a 120 × 120 view box
 AX, AY, LX, RX, BY = 60, 10, 10, 110, 104
+# The wordmark's name: its size, where it starts, and its baseline, in the same units
+NAME_SIZE, NAME_X, BASELINE = 72, 134, 92
 
 
 def _t(seconds: float, duration: float | None = None) -> str:
@@ -65,8 +91,23 @@ def _t(seconds: float, duration: float | None = None) -> str:
     return f' style="--t: {seconds}s{d}"'
 
 
+def _svg(width: float, defs: str, body: str, animated: bool) -> str:
+    """An SVG document 120 high, with the animations' style sheet if `animated`."""
+    style = f"<style>{CSS}</style>" if animated else ""
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width:g} 120" role="img" '
+        f'aria-label="glassdelta"><title>glassdelta</title>{style}<defs>{defs}</defs>{body}'
+        "</svg>\n"
+    )
+
+
 def logo(c: dict[str, str], animated: bool = False, small: bool = False) -> str:
-    """The logo as SVG: studies inside the funnel, the pooled estimate down the middle.
+    """The logo as SVG: studies inside the funnel, the pooled estimate down the middle."""
+    return _svg(120, *_logo(c, animated, small), animated)
+
+
+def _logo(c: dict[str, str], animated: bool, small: bool) -> tuple[str, str]:
+    """The logo's definitions and drawing, in a 120 × 120 box.
 
     The glass has two facets that meet at the pooled estimate, a highlight inside the left edge
     and, when animated, a glint that sweeps across it. `small` draws three larger dots and
@@ -122,12 +163,58 @@ def logo(c: dict[str, str], animated: bool = False, small: bool = False) -> str:
             f'fill="url(#band)" transform="skewX(-20)"{_t(2.3)}/></g>'
         )
 
-    style = f"<style>{CSS}</style>" if animated else ""
-    return (
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" '
-        f'aria-label="glassdelta"><title>glassdelta</title>{style}<defs>{defs}</defs>{body}'
-        "</svg>\n"
+    return defs, body
+
+
+def wordmark(c: dict[str, str], name: tuple[str, float], animated: bool = False) -> str:
+    """The logo with the name to its right, as SVG.
+
+    `name` is the outlined name and its width, from `outline()`. The x-height of the name is
+    centered on the triangle's centroid, and the name fades in with the glass.
+    """
+    path, width = name
+    defs, body = _logo(c, animated, small=False)
+    fade = ' class="fade"' + _t(0.5) if animated else ""
+    body += (
+        f'<g transform="translate({NAME_X} {BASELINE})"><path d="{path}" '
+        f'fill="{c["ink"]}"{fade}/></g>'
     )
+    return _svg(round(NAME_X + width + 6), defs, body, animated)
+
+
+def outline(text: str, size: float, tracking: float = -0.02) -> tuple[str, float]:
+    """`text` in Open Sans SemiBold as one SVG path from a baseline at y = 0, and its width.
+
+    `tracking` is added to each advance, in ems; -0.02 is the letter spacing of the name in the
+    homepage hero.
+    """
+    import uharfbuzz as hb
+    from fontTools.pens.svgPathPen import SVGPathPen
+    from fontTools.pens.transformPen import TransformPen
+    from fontTools.ttLib import TTFont
+    from fontTools.varLib.instancer import instantiateVariableFont
+
+    if not FONT.exists():
+        urllib.request.urlretrieve(FONT_URL, FONT)
+    weight = {"wght": 600, "wdth": 100}
+    face = hb.Face(hb.Blob.from_file_path(FONT))
+    shaper = hb.Font(face)
+    shaper.set_variations(weight)
+    buf = hb.Buffer()
+    buf.add_str(text)
+    buf.guess_segment_properties()
+    hb.shape(shaper, buf, {"kern": True})
+
+    font = instantiateVariableFont(TTFont(FONT), weight)
+    glyphs, order = font.getGlyphSet(), font.getGlyphOrder()
+    scale, step = size / face.upem, tracking * face.upem
+    pen = SVGPathPen(glyphs, ntos=lambda v: f"{v:.2f}".rstrip("0").rstrip("."))
+    x = 0.0
+    for info, pos in zip(buf.glyph_infos, buf.glyph_positions, strict=True):
+        moved = (scale, 0, 0, -scale, (x + pos.x_offset) * scale, -pos.y_offset * scale)
+        glyphs[order[info.codepoint]].draw(TransformPen(pen, moved))
+        x += pos.x_advance + step
+    return pen.getCommands(), (x - step) * scale
 
 
 def render_png(svg: str, path: Path, size: int) -> None:
@@ -155,10 +242,12 @@ def render_png(svg: str, path: Path, size: int) -> None:
 
 
 def main() -> None:
+    name = outline("glassdelta", NAME_SIZE)
     for mode in ("light", "dark"):
         c, suffix = PALETTES[mode], "-dark" if mode == "dark" else ""
         (OUT / f"logo{suffix}.svg").write_text(logo(c))
         (OUT / f"logo-hero{suffix}.svg").write_text(logo(c, animated=True))
+        (OUT / f"wordmark{suffix}.svg").write_text(wordmark(c, name, animated=True))
         (OUT / f"mark{suffix}.svg").write_text(logo(c, small=True))
     render_png(logo(PALETTES["favicon"], small=True), OUT / "favicon.png", 512)
 
