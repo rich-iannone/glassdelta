@@ -16,6 +16,7 @@
 <a href="https://www.repostatus.org/#active"><img src="https://www.repostatus.org/badges/latest/active.svg" alt="Repo Status"></a>
 <a href="https://rich-iannone.github.io/glassdelta/"><img src="https://img.shields.io/badge/docs-project_website-blue.svg" alt="Documentation"></a>
 <a href="https://github.com/rich-iannone/glassdelta/graphs/contributors"><img src="https://img.shields.io/github/contributors/rich-iannone/glassdelta" alt="Contributors"></a>
+<a href="https://www.contributor-covenant.org/version/3/0/"><img src="https://img.shields.io/badge/Contributor%20Covenant-v3.0%20adopted-ff69b4.svg" alt="Contributor Covenant"></a>
 </p>
 
 ---
