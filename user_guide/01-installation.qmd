@@ -3,7 +3,7 @@ title: Installation
 guide-section: "Getting started"
 ---
 
-glassdelta targets Python 3.10+ and is not yet on PyPI. Once released:
+glassdelta targets Python 3.11+ and is not yet on PyPI. Once released:
 
 ```bash
 pip install glassdelta
