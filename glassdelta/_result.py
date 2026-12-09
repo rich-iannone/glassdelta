@@ -12,7 +12,6 @@ import html
 import importlib
 import json
 import math
-import warnings
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
@@ -355,32 +354,27 @@ class Summary:
         """
         import great_tables as gt
 
-        # great_tables takes pandas and polars frames, and pyarrow tables experimentally
-        preferred = self._backend if self._backend in ("pandas", "polars") else None
-        df = _native_frame(self._data(), preferred=preferred, func="to_gt")
-        with warnings.catch_warnings():
-            # great_tables marks its pyarrow support as experimental; the table is all strings.
-            warnings.filterwarnings("ignore", "PyArrow Table support", UserWarning)
-            if self.sections is not None:
-                table = (
-                    gt.GT(df, rowname_col="Statistic", groupname_col="Section")
-                    .tab_style(style=gt.style.text(weight="bold"), locations=gt.loc.row_groups())
-                    .tab_options(table_width="400px")
-                )
-            else:
-                assert self.columns is not None
-                first, *others = self.columns
-                table = gt.GT(df, rowname_col=first).tab_stubhead(label=first)
-                if others:
-                    table = table.cols_align("right", columns=others)
-            subtitle: Any = None
-            if len(self.subtitle) == 1:
-                subtitle = self.subtitle[0]
-            elif self.subtitle:
-                subtitle = gt.html("<br>".join(html.escape(line) for line in self.subtitle))
-            table = table.tab_header(title=self.title, subtitle=subtitle)
-            for note in self.notes:
-                table = table.tab_source_note(note)
+        df = _native_frame(self._data(), preferred=self._backend, func="to_gt")
+        if self.sections is not None:
+            table = (
+                gt.GT(df, rowname_col="Statistic", groupname_col="Section")
+                .tab_style(style=gt.style.text(weight="bold"), locations=gt.loc.row_groups())
+                .tab_options(table_width="400px")
+            )
+        else:
+            assert self.columns is not None
+            first, *others = self.columns
+            table = gt.GT(df, rowname_col=first).tab_stubhead(label=first)
+            if others:
+                table = table.cols_align("right", columns=others)
+        subtitle: Any = None
+        if len(self.subtitle) == 1:
+            subtitle = self.subtitle[0]
+        elif self.subtitle:
+            subtitle = gt.html("<br>".join(html.escape(line) for line in self.subtitle))
+        table = table.tab_header(title=self.title, subtitle=subtitle)
+        for note in self.notes:
+            table = table.tab_source_note(note)
         return table
 
     def _repr_html_(self) -> str | None:
