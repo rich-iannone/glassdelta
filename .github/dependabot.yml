@@ -1,0 +1,15 @@
+# The workflows pin each action to a commit, with its release in a comment; Dependabot moves the
+# pins (and the comments) to new releases, in one pull request a month. A release has to be a week
+# old before it is proposed, so that a compromised one is likelier to be caught first.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns:
+          - "*"
