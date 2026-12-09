@@ -42,5 +42,5 @@ The first release.
   function.
 - **Datasets:** `dat_bcg()`, the BCG vaccine trials, as a data frame in
   any of the three libraries.
-- Requires Python 3.11 or later, NumPy 1.24, SciPy 1.14, Narwhals 2.0, Altair 6 and Great Tables
-  0.23.
+- Requires Python 3.11 or later, NumPy 1.24, SciPy 1.14, Narwhals 2.11, Altair 6 and Great
+  Tables 1.3.
