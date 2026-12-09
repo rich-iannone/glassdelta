@@ -1,18 +1,24 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/wordmark-dark.svg">
-    <img src="assets/logo/wordmark.svg" alt="glassdelta" width="420">
-  </picture>
+<a href="https://rich-iannone.github.io/glassdelta/">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="assets/logo/wordmark-dark.svg">
+<img src="assets/logo/wordmark.svg" alt="glassdelta" width="420">
+</picture>
+</a>
 </p>
-
+<p align="center">Meta-analysis in Python, from effect sizes to publication bias.</p>
 <p align="center">
-  <a href="https://github.com/rich-iannone/glassdelta/actions/workflows/ci.yml"><img src="https://github.com/rich-iannone/glassdelta/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
-  <a href="https://rich-iannone.github.io/glassdelta/"><img src="https://github.com/rich-iannone/glassdelta/actions/workflows/docs.yml/badge.svg?branch=main" alt="Docs"></a>
-  <img src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue" alt="Python 3.11 to 3.14">
-  <a href="https://github.com/rich-iannone/glassdelta/blob/main/LICENSE"><img src="https://img.shields.io/github/license/rich-iannone/glassdelta" alt="MIT license"></a>
+<img src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue" alt="Python versions">
+<a href="https://choosealicense.com/licenses/mit/"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License"></a>
+<a href="https://github.com/rich-iannone/glassdelta/actions/workflows/ci.yml"><img src="https://github.com/rich-iannone/glassdelta/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+</p>
+<p align="center">
+<a href="https://www.repostatus.org/#active"><img src="https://www.repostatus.org/badges/latest/active.svg" alt="Repo Status"></a>
+<a href="https://rich-iannone.github.io/glassdelta/"><img src="https://img.shields.io/badge/docs-project_website-blue.svg" alt="Documentation"></a>
+<a href="https://github.com/rich-iannone/glassdelta/graphs/contributors"><img src="https://img.shields.io/github/contributors/rich-iannone/glassdelta" alt="Contributors"></a>
 </p>
 
-Meta-analysis in Python, from effect sizes to publication bias.
+---
 
 glassdelta computes effect sizes from study-level data, pools them under fixed or random effects,
 and goes on to heterogeneity, moderators, sensitivity analysis and publication bias. Results come
