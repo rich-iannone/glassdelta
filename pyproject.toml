@@ -54,7 +54,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-pd = ["pandas>=2.0"]
+pd = ["pandas>=2.1"]
 pl = ["polars>=1.0"]
 pa = ["pyarrow>=16"]
 save = ["vl-convert-python>=1.9"]
@@ -69,7 +69,7 @@ dev = [
     "pyright==1.1.411",
     "pre-commit>=4",
     "build",
-    "pandas>=2.0",
+    "pandas>=2.1",
     "polars>=1.0",
     "pyarrow>=16",
     "vl-convert-python>=1.9",
@@ -79,7 +79,7 @@ docs = [
     "jupyter",
     "nbclient",
     "nbformat",
-    "pandas>=2.0",
+    "pandas>=2.1",
     "polars>=1.0",
     "pyarrow>=16",
     "vl-convert-python>=1.9",
