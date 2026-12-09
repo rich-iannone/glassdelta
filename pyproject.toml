@@ -32,13 +32,12 @@ license = { file = "LICENSE" }
 authors = [{ name = "Richard Iannone", email = "riannone@me.com" }]
 maintainers = [{ name = "Richard Iannone", email = "riannone@me.com" }]
 dynamic = ["version"]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Science/Research",
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -96,7 +95,7 @@ Documentation = "https://rich-iannone.github.io/glassdelta/"
 
 [tool.ruff]
 line-length = 100
-target-version = "py310"
+target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
