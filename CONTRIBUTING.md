@@ -3,7 +3,8 @@
 Thanks for helping. Bug reports, questions and pull requests are all welcome on
 [GitHub](https://github.com/rich-iannone/glassdelta). For a security problem, follow the
 [security policy](https://github.com/rich-iannone/glassdelta/blob/main/SECURITY.md) instead of
-opening a public issue.
+opening a public issue. Everyone taking part is expected to follow the
+[code of conduct](https://github.com/rich-iannone/glassdelta/blob/main/.github/CODE_OF_CONDUCT.md).
 
 ## Reporting a bug
 
