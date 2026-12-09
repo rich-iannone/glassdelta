@@ -13,7 +13,7 @@ disagrees with another package, include the call that gives the value you expect
 
 ## Setting up
 
-You need Python 3.10 or later and git.
+You need Python 3.11 or later and git.
 
 ```bash
 git clone https://github.com/rich-iannone/glassdelta.git
@@ -31,7 +31,7 @@ pre-commit hook runs ruff, pyright and the whitespace checks on each commit.
 make check   # ruff (with fixes), pyright, and the test suite
 ```
 
-CI runs the same checks on Python 3.10 to 3.14. It also runs the tests with the oldest dependency
+CI runs the same checks on Python 3.11 to 3.14. It also runs the tests with the oldest dependency
 versions that `pyproject.toml` allows, and a smoke test on installs that have only pandas, only
 Polars or only PyArrow.
 
