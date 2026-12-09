@@ -1,11 +1,9 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/logo-hero-dark.svg">
-    <img src="assets/logo/logo-hero.svg" alt="glassdelta logo" width="140">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/wordmark-dark.svg">
+    <img src="assets/logo/wordmark.svg" alt="glassdelta" width="420">
   </picture>
 </p>
-
-# glassdelta
 
 Meta-analysis in Python, from effect sizes to publication bias.
 
@@ -16,7 +14,7 @@ PyArrow).
 
 ## Installation
 
-glassdelta needs Python 3.10 or later. It is not on PyPI yet; until it is, install it from
+glassdelta needs Python 3.11 or later. It is not on PyPI yet; until it is, install it from
 GitHub:
 
 ```bash
