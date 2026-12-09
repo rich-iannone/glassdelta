@@ -1,0 +1,155 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# setup-uv creates and activates `.venv`, which is where the Makefile looks for Python. The version
+# comes from git tags by setuptools_scm, so every checkout fetches the full history. Actions are
+# pinned to commits, which Dependabot updates (see `.github/dependabot.yml`).
+
+jobs:
+  lint:
+    name: Lint and types
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.13"
+          activate-environment: true
+          enable-cache: true
+          cache-dependency-glob: pyproject.toml
+
+      - name: Install
+        run: uv pip install -e ".[dev]"
+
+      - name: Ruff
+        run: make check-format
+
+      - name: Pyright
+        run: make type-check
+
+      - name: Whitespace
+        run: |
+          pre-commit run --all-files --show-diff-on-failure trailing-whitespace
+          pre-commit run --all-files --show-diff-on-failure end-of-file-fixer
+
+  test:
+    name: Tests (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ matrix.python }}
+          activate-environment: true
+          enable-cache: true
+          cache-dependency-glob: pyproject.toml
+
+      - name: Install
+        run: uv pip install -e ".[dev]"
+
+      - name: Test
+        run: make test
+
+  # The dependency floors in pyproject.toml: the oldest allowed version of each direct dependency
+  # (the test tools at their latest), on the oldest Python.
+  lowest:
+    name: Tests (lowest dependencies, Python 3.11)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.11"
+          activate-environment: true
+          enable-cache: true
+          cache-dependency-glob: pyproject.toml
+
+      - name: Install
+        run: |
+          uv pip install --resolution lowest-direct -e ".[all]"
+          uv pip install -e ".[dev]"
+          uv pip list
+
+      - name: Test
+        run: make test
+
+  # A user's install: the built package with one frame library and nothing from the dev extra.
+  # This checks that no core dependency pulls in pandas, and that the API works on each library.
+  one-frame-library:
+    name: Only ${{ matrix.frames }} (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13", "3.14"]
+        frames: [pandas, polars, pyarrow]
+        include:
+          - frames: pandas
+            extra: pd
+          - frames: polars
+            extra: pl
+          - frames: pyarrow
+            extra: pa
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ matrix.python }}
+          activate-environment: true
+          enable-cache: true
+          cache-dependency-glob: pyproject.toml
+
+      - name: Install
+        run: uv pip install ".[${{ matrix.extra }}]"
+
+      - name: Check the installed frame libraries
+        run: |
+          installed=$(python -c 'import importlib.util as u; print(*(m for m in ("pandas", "polars", "pyarrow") if u.find_spec(m)))')
+          if [ "$installed" != "${{ matrix.frames }}" ]; then
+            echo "::error::Expected only ${{ matrix.frames }} to be installed, found: $installed"
+            exit 1
+          fi
+
+      # Run as a script, so that glassdelta is imported from the installed package.
+      - name: Smoke test
+        run: |
+          out=$(python tests/smoke.py)
+          echo "$out"
+          [ "$out" = "ok ${{ matrix.frames }}" ]
