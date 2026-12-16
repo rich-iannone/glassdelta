@@ -276,6 +276,9 @@ class TestNativeFrame:
     def test_without_pandas_or_polars_gives_a_pyarrow_table(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        # pyarrow imports pandas on its first table from a dict, and takes a `None` in
+        # `sys.modules` for the module, so that happens before pandas is hidden
+        pa.table({"a": ["x"]})
         for name in ("pandas", "polars"):
             monkeypatch.setitem(sys.modules, name, None)
         assert isinstance(_native_frame({"a": ["x"]}), pa.Table)
