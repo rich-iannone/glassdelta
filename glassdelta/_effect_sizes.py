@@ -595,6 +595,10 @@ class EffectSizeResult(Result):
                 f"`yi` and `vi` must be 1-D arrays of the same length; got shapes {yi.shape} "
                 f"and {vi.shape}."
             )
+        if np.any(vi < 0):  # NaN compares False, and stays for meta() to drop
+            bad = np.flatnonzero(vi < 0) + 1
+            which = f"{'study' if bad.size == 1 else 'studies'} {', '.join(map(str, bad))}"
+            raise ValueError(f"Sampling variances can't be negative, but `vi` is in {which}.")
         if labels is not None and len(labels) != yi.size:
             raise ValueError(
                 f"`labels` must have one entry per study ({yi.size}); got {len(labels)}."
