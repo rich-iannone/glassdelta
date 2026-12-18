@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="336" viewBox="0 0 960 336" role="img" aria-label="A funnel plot of the 13 BCG trials, with the study that trim-and-fill imputes on the right, moving the pooled risk ratio from 0.489 to 0.518. Beside it, six checks for publication bias: Egger&#x27;s test, p = 0.422; Begg&#x27;s test, p = 0.952; Trim-and-fill, 1 imputed, RR 0.489 → 0.518; Fail-safe N, 598 studies; p-uniform, RR 0.413; LFK index, −4.10, major asymmetry.">
+<title>A funnel plot of the 13 BCG trials, with the study that trim-and-fill imputes on the right, moving the pooled risk ratio from 0.489 to 0.518. Beside it, six checks for publication bias: Egger&#x27;s test, p = 0.422; Begg&#x27;s test, p = 0.952; Trim-and-fill, 1 imputed, RR 0.489 → 0.518; Fail-safe N, 598 studies; p-uniform, RR 0.413; LFK index, −4.10, major asymmetry.</title>
+<style>
+.draw { stroke-dasharray: 1;
+        animation: draw var(--d, .8s) var(--t, 0s) cubic-bezier(.6,0,.3,1) both; }
+.fade { animation: fade .6s var(--t, 0s) ease-out both; }
+.drop { animation: drop .55s var(--t, 0s) cubic-bezier(.3,1.6,.6,1) both; }
+.glint { animation: glint 1s var(--t, 0s) ease-in-out both; }
+@keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes fade { from { opacity: 0; } }
+@keyframes drop { from { opacity: 0; transform: translateY(-34px); } }
+@keyframes glint { from { transform: translateX(-90px); } to { transform: translateX(150px); } }
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; }
+  .glint { display: none; }
+}
+
+text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; }
+.mono { font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace; }
+.rise { animation: rise .7s cubic-bezier(.2,.8,.2,1) var(--t, 0s) both; }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+.pop { transform-box: fill-box; transform-origin: center;
+       animation: pop .5s cubic-bezier(.3,1.6,.5,1) var(--t, 0s) both; }
+@keyframes pop { from { transform: scale(0); } }
+.ping { opacity: 0; transform-box: fill-box; transform-origin: center;
+        animation: ping var(--d) ease-out var(--t) infinite; }
+@keyframes ping { 0% { opacity: .9; transform: scale(1); }
+                  14%, 100% { opacity: 0; transform: scale(3.6); } }
+.travel { opacity: 0; animation: travel .45s ease-in var(--t) forwards; }
+@keyframes travel { 0%, 85% { opacity: 1; }
+                    100% { opacity: 0; transform: translateX(var(--dx)); } }
+.flash { opacity: 0; animation: flash var(--d) linear var(--t) forwards; }
+@keyframes flash { 0%, 99% { opacity: 1; } 100% { opacity: 0; } }
+</style>
+<defs></defs>
+<rect x="0.5" y="0.5" width="959" height="335" rx="14" fill="#ffffff" stroke="#d0d7de"/>
+<text class="fade" x="28" y="30" font-size="13.5" font-weight="600" fill="#1f2328" style="--t:0.10s">Funnel plot</text>
+<text class="mono fade" x="540" y="30" font-size="12" text-anchor="end" fill="#59636e" style="--t:0.10s">m.funnel()</text>
+<g class="fade" style="--t:0.20s"><line x1="72" y1="272" x2="540" y2="272" stroke="#8c959f"/><line x1="86.5" y1="272" x2="86.5" y2="276" stroke="#8c959f"/><text x="86.5" y="290" font-size="11" text-anchor="middle" fill="#59636e">0.1</text><line x1="181.9" y1="272" x2="181.9" y2="276" stroke="#8c959f"/><text x="181.9" y="290" font-size="11" text-anchor="middle" fill="#59636e">0.2</text><line x1="308" y1="272" x2="308" y2="276" stroke="#8c959f"/><text x="308" y="290" font-size="11" text-anchor="middle" fill="#59636e">0.5</text><line x1="403.3" y1="272" x2="403.3" y2="276" stroke="#8c959f"/><text x="403.3" y="290" font-size="11" text-anchor="middle" fill="#59636e">1</text><line x1="498.7" y1="272" x2="498.7" y2="276" stroke="#8c959f"/><text x="498.7" y="290" font-size="11" text-anchor="middle" fill="#59636e">2</text><text x="64" y="54" font-size="11" text-anchor="end" fill="#59636e">0</text><text x="64" y="109.5" font-size="11" text-anchor="end" fill="#59636e">0.2</text><text x="64" y="165" font-size="11" text-anchor="end" fill="#59636e">0.4</text><text x="64" y="220.5" font-size="11" text-anchor="end" fill="#59636e">0.6</text><text x="64" y="276" font-size="11" text-anchor="end" fill="#59636e">0.8</text><text x="72" y="312" font-size="11.5" fill="#59636e">Risk ratio (log scale) against its standard error</text></g>
+<path class="fade" d="M305,50 L89.3,272 H520.8 Z" fill="#1e6091" fill-opacity=".07" style="--t:0.30s"/><path class="fade" d="M89.3,272 L305,50 L520.8,272" fill="none" stroke="#1e6091" stroke-opacity=".6" stroke-dasharray="5 4" stroke-width="1.4" style="--t:0.30s"/><line class="draw" pathLength="1" x1="305" y1="50" x2="305" y2="272" stroke="#1f2328" stroke-width="1.6" style="--t:0.50s;--d:0.80s"/>
+<circle class="drop" cx="405" cy="67.5" r="5" fill="#1e6091" fill-opacity=".85" style="--t:0.80s"/>
+<circle class="drop" cx="295.2" cy="73.1" r="5" fill="#1e6091" fill-opacity=".85" style="--t:0.88s"/>
+<circle class="drop" cx="356.6" cy="80.9" r="5" fill="#1e6091" fill-opacity=".85" style="--t:0.96s"/>
+<circle class="drop" cx="205" cy="89.3" r="5" fill="#1e6091" fill-opacity=".85" style="--t:1.04s"/>
+<circle class="drop" cx="373.4" cy="112.8" r="5" fill="#1e6091" fill-opacity=".85" style="--t:1.12s"/>
+<circle class="drop" cx="338.7" cy="115.9" r="5" fill="#1e6091" fill-opacity=".85" style="--t:1.20s"/>
+<circle class="drop" cx="400.9" cy="124.2" r="5" fill="#1e6091" fill-opacity=".85" style="--t:1.28s"/>
+<circle class="drop" cx="214.6" cy="125" r="5" fill="#1e6091" fill-opacity=".85" style="--t:1.36s"/>
+<circle class="drop" cx="185.2" cy="172.4" r="5" fill="#1e6091" fill-opacity=".85" style="--t:1.44s"/>
+<circle class="drop" cx="180.3" cy="181" r="5" fill="#1e6091" fill-opacity=".85" style="--t:1.52s"/>
+<circle class="drop" cx="281" cy="208.3" r="5" fill="#1e6091" fill-opacity=".85" style="--t:1.60s"/>
+<circle class="drop" cx="217.8" cy="228.8" r="5" fill="#1e6091" fill-opacity=".85" style="--t:1.68s"/>
+<circle class="drop" cx="464.7" cy="252.5" r="5" fill="#1e6091" fill-opacity=".85" style="--t:1.76s"/>
+<circle class="pop" cx="446" cy="181" r="5" fill="#ffffff" stroke="#e07020" stroke-width="2.2" style="--t:2.90s"/>
+<line class="draw" pathLength="1" x1="312.9" y1="50" x2="312.9" y2="272" stroke="#e07020" stroke-width="1.8" style="--t:3.10s;--d:0.70s"/>
+<g class="fade" style="--t:2.90s"><circle cx="336" cy="308" r="4.5" fill="#1e6091"/><text x="346" y="312" font-size="11.5" fill="#59636e">a trial</text><circle cx="400" cy="308" r="4.5" fill="#ffffff" stroke="#e07020" stroke-width="2"/><text x="410" y="312" font-size="11.5" fill="#59636e">imputed by trim-and-fill</text></g>
+<rect class="fade" x="576" y="44" width="360" height="270" rx="10" fill="#f6f8fa" stroke="#d0d7de" style="--t:0.20s"/>
+<g class="rise" style="--t:1.90s"><text x="596" y="72" font-size="13.5" font-weight="600" fill="#1f2328">Egger's test</text><text class="mono" x="596" y="89" font-size="11.5" fill="#59636e">m.egger_test()</text><text x="918" y="80" font-size="13" text-anchor="end" fill="#1f2328">p = 0.422</text></g>
+<g class="rise" style="--t:2.20s"><text x="596" y="114" font-size="13.5" font-weight="600" fill="#1f2328">Begg's test</text><text class="mono" x="596" y="131" font-size="11.5" fill="#59636e">m.begg_test()</text><text x="918" y="122" font-size="13" text-anchor="end" fill="#1f2328">p = 0.952</text></g>
+<g class="rise" style="--t:2.50s"><text x="596" y="156" font-size="13.5" font-weight="600" fill="#1f2328">Trim-and-fill</text><text class="mono" x="596" y="173" font-size="11.5" fill="#59636e">m.trimfill()</text><text x="918" y="164" font-size="13" text-anchor="end" fill="#1f2328">1 imputed, RR 0.489 → 0.518</text></g>
+<g class="rise" style="--t:2.80s"><text x="596" y="198" font-size="13.5" font-weight="600" fill="#1f2328">Fail-safe N</text><text class="mono" x="596" y="215" font-size="11.5" fill="#59636e">m.failsafe()</text><text x="918" y="206" font-size="13" text-anchor="end" fill="#1f2328">598 studies</text></g>
+<g class="rise" style="--t:3.10s"><text x="596" y="240" font-size="13.5" font-weight="600" fill="#1f2328">p-uniform</text><text class="mono" x="596" y="257" font-size="11.5" fill="#59636e">m.puniform()</text><text x="918" y="248" font-size="13" text-anchor="end" fill="#1f2328">RR 0.413</text></g>
+<g class="rise" style="--t:3.40s"><text x="596" y="282" font-size="13.5" font-weight="600" fill="#1f2328">LFK index</text><text class="mono" x="596" y="299" font-size="11.5" fill="#59636e">m.doi()</text><text x="918" y="290" font-size="13" text-anchor="end" fill="#1f2328">−4.10, major asymmetry</text></g>
+</svg>
