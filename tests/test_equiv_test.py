@@ -117,6 +117,19 @@ class TestHartungKnapp:
         assert out.df == fe_hk.k - 1
         assert out.se == fe_hk.se
 
+    def test_zero_se(self):
+        # Identical effects give a Hartung-Knapp scale, and so an SE, of 0.
+        es = EffectSizeResult(yi=np.full(4, 0.2), vi=np.full(4, 0.04), measure="SMD")
+        m = gd.meta(es, hartung_knapp=True)
+        assert m.se == 0.0
+        out = equiv_test(m, lower=-0.5, upper=0.5)
+        assert out.stat_lower == np.inf and out.stat_upper == -np.inf
+        assert out.pval == 0.0 and out.equivalent
+        # At a bound the statistic is 0 / 0.
+        at_bound = equiv_test(m, lower=0.2, upper=0.5)
+        assert np.isnan(at_bound.stat_lower) and np.isnan(at_bound.pval)
+        assert not at_bound.equivalent
+
 
 class TestValidation:
     def test_lower_must_be_below_upper(self, bcg_es, bcg_result):
