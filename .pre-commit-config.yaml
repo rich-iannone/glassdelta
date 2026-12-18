@@ -14,6 +14,8 @@ repos:
       - id: ruff-check
         args: [--fix]
       - id: ruff-format
+        # ruff also formats the Python code blocks in Markdown files, as `make check-format` does
+        types_or: [python, pyi, markdown]
   - repo: local
     hooks:
       - id: pyright
