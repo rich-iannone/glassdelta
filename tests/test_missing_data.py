@@ -230,7 +230,7 @@ def test_meta_omission_names_unlabelled_studies() -> None:
     [
         ([np.nan, np.nan], [0.1, 0.1], "all are NaN"),
         ([0.1, np.inf], [0.1, 0.1], "needs finite effect sizes"),
-        ([0.1, 0.2], [0.1, -np.inf], "needs finite effect sizes"),
+        ([0.1, 0.2], [0.1, np.inf], "needs finite effect sizes"),
         ([0.1, 0.2], [0.1, 0.0], "needs positive sampling variances"),
     ],
 )
