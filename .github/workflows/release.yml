@@ -1,0 +1,103 @@
+name: Release
+
+# Publishing a GitHub release (with a new `vX.Y.Z` tag) runs the CI suite on the tagged commit,
+# builds the sdist and wheel, checks them, and publishes them to PyPI. The docs are then rebuilt, so
+# that the changelog page (made from the GitHub releases) and the version shown are current. Running
+# the workflow by hand does everything up to publishing, as a dry run. Actions are pinned to
+# commits, which Dependabot updates (see `.github/dependabot.yml`).
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # setuptools_scm takes the version from the tag
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.13"
+
+      # The wheel is built from the sdist, so this checks the sdist too
+      - name: Build the sdist and wheel
+        run: uv build
+
+      # A tag that setuptools_scm can't read as a release (or a commit after it) would publish a
+      # `.devN` version under the release's name
+      - name: Match the version against the tag
+        run: |
+          wheel=$(ls dist/*.whl)
+          version=$(basename "$wheel" | cut -d- -f2)
+          echo "Built $version"
+          if [ "$GITHUB_EVENT_NAME" = release ] && [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Built version $version doesn't match the tag $GITHUB_REF_NAME"
+            exit 1
+          fi
+
+      - name: Check the metadata
+        run: uvx twine check --strict dist/*
+
+      # The files going out, each installed with one frame library; run as a script, so that
+      # glassdelta is imported from the wheel and not the checkout
+      - name: Test the wheel
+        run: |
+          wheel=$(ls dist/*.whl)
+          for extra in pd pl pa; do
+            uv venv -q "/tmp/$extra"
+            VIRTUAL_ENV="/tmp/$extra" uv pip install -q "${wheel}[$extra]"
+            "/tmp/$extra/bin/python" tests/smoke.py
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist
+
+  publish:
+    name: Publish to PyPI
+    needs: [tests, build]
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/p/glassdelta
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          user: __token__
+          password: ${{ secrets.PYPI_API_TOKEN }}
+
+  # A push made with the workflow token starts no workflows, but a dispatch does
+  docs:
+    name: Rebuild the docs
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Run the docs workflow on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run docs.yml --repo "$GITHUB_REPOSITORY" --ref main
