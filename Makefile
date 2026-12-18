@@ -62,6 +62,10 @@ docs-preview: ## Preview the documentation site locally
 readme-image: ## Redraw assets/readme-forest.png from the README example
 	@$(PYTHON) tests/test_readme.py
 
+.PHONY: readme-graphics
+readme-graphics: ## Redraw the README's animated SVGs in assets/readme/
+	@$(PYTHON) assets/readme/make_graphics.py
+
 .PHONY: clean
 clean: clean-build clean-pyc clean-test ## Remove all build, test, coverage and Python artifacts
 
