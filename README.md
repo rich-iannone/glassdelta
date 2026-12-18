@@ -1,8 +1,8 @@
 <p align="center">
 <a href="https://rich-iannone.github.io/glassdelta/">
 <picture>
-<source media="(prefers-color-scheme: dark)" srcset="assets/logo/wordmark-dark.svg">
-<img src="assets/logo/wordmark.svg" alt="glassdelta" width="420">
+<source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/rich-iannone/glassdelta/main/assets/logo/wordmark-dark.svg">
+<img src="https://raw.githubusercontent.com/rich-iannone/glassdelta/main/assets/logo/wordmark.svg" alt="glassdelta" width="420">
 </picture>
 </a>
 </p>
@@ -28,19 +28,23 @@ PyArrow).
 
 ## Installation
 
-glassdelta needs Python 3.11 or later. It is not on PyPI yet; until it is, install it from
-GitHub:
+glassdelta needs Python 3.11 or later. Install it from PyPI:
 
 ```bash
-pip install "glassdelta @ git+https://github.com/rich-iannone/glassdelta.git"
+pip install glassdelta
 ```
 
 The data-frame libraries are optional extras: `pd` (pandas), `pl` (Polars) and `pa` (PyArrow).
-The `save` extra adds PNG, SVG and PDF export for the plots, and `all` installs all four. Once
-glassdelta is on PyPI:
+The `save` extra adds PNG, SVG and PDF export for the plots, and `all` installs all four:
 
 ```bash
 pip install "glassdelta[all]"
+```
+
+The development version installs from GitHub:
+
+```bash
+pip install "glassdelta @ git+https://github.com/rich-iannone/glassdelta.git"
 ```
 
 ## Example
@@ -60,7 +64,7 @@ m = gd.meta(es)  # random effects, with τ² by REML
 m.forest()
 ```
 
-![Forest plot of the 13 BCG trials](assets/readme-forest.png)
+![Forest plot of the 13 BCG trials](https://raw.githubusercontent.com/rich-iannone/glassdelta/main/assets/readme-forest.png)
 
 The pooled risk ratio is 0.489 (95% CI 0.344 to 0.696), with τ² = 0.313 and I² = 92.2%.
 `m.summary()` prints the rest of the fit, and `m.to_dataframe()` returns it as a data frame.
