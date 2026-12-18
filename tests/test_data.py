@@ -29,6 +29,9 @@ def test_dat_bcg_in_each_library(backend: str, frame_type: type) -> None:
 
 def test_dat_bcg_defaults_to_the_first_installed_library(monkeypatch: pytest.MonkeyPatch) -> None:
     assert isinstance(gd.dat_bcg(), pd.DataFrame)
+    # pyarrow imports pandas on its first table from a dict, and takes a `None` in
+    # `sys.modules` for the module, so that happens before pandas is hidden
+    pa.table({"a": ["x"]})
     monkeypatch.setitem(sys.modules, "pandas", None)
     assert isinstance(gd.dat_bcg(), pl.DataFrame)
     monkeypatch.setitem(sys.modules, "polars", None)
