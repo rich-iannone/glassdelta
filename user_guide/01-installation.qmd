@@ -3,7 +3,7 @@ title: Installation
 guide-section: "Getting started"
 ---
 
-glassdelta targets Python 3.11+ and is not yet on PyPI. Once released:
+glassdelta needs Python 3.11 or later. Install it from PyPI:
 
 ```bash
 pip install glassdelta
