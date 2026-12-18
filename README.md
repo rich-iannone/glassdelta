@@ -8,7 +8,9 @@
 </p>
 <p align="center">Meta-analysis in Python, from effect sizes to publication bias.</p>
 <p align="center">
-<img src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue" alt="Python versions">
+<a href="https://pypi.org/project/glassdelta/"><img src="https://img.shields.io/pypi/v/glassdelta?logo=python&logoColor=white&color=orange" alt="PyPI"></a>
+<a href="https://pypi.org/project/glassdelta/"><img src="https://img.shields.io/pypi/pyversions/glassdelta.svg" alt="Python versions"></a>
+<a href="https://pypistats.org/packages/glassdelta"><img src="https://img.shields.io/pypi/dm/glassdelta" alt="Downloads"></a>
 <a href="https://choosealicense.com/licenses/mit/"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License"></a>
 <a href="https://github.com/rich-iannone/glassdelta/actions/workflows/ci.yml"><img src="https://github.com/rich-iannone/glassdelta/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
 </p>
