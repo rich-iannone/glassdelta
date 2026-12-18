@@ -120,6 +120,17 @@ class TestFixedEffect:
         assert out.ci_high == pytest.approx(fe_result.ci_high, rel=1e-12)
         assert out.symmetric
 
+    def test_single_study_returns_wald_ci(self):
+        # τ² is 0 for one study, so a random-effects fit is the fixed-effect one.
+        es = EffectSizeResult(yi=np.array([0.3]), vi=np.array([0.04]), measure="SMD")
+        m = gd.meta(es)
+        out = profile_ci(m)
+        assert out.method == "FE"
+        assert out.tau2 == 0.0
+        assert out.ci_low == pytest.approx(m.ci_low, rel=1e-12)
+        assert out.ci_high == pytest.approx(m.ci_high, rel=1e-12)
+        assert out.symmetric
+
     def test_fe_uses_the_requested_level(self, bcg_es, fe_result):
         out = profile_ci(fe_result, conf_level=0.90)
         fe90 = gd.meta(bcg_es, method="FE", conf_level=0.90)
