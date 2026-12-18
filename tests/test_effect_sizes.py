@@ -1365,5 +1365,12 @@ class TestInputsKept:
                 yi=_arr(0.1, 0.2), vi=_arr(0.01, 0.02), inputs={"ai": _arr(1.0, 2.0, 3.0)}
             )
 
+    def test_negative_vi_rejected(self) -> None:
+        with pytest.raises(ValueError, match="negative, but `vi` is in studies 2, 3"):
+            EffectSizeResult(yi=_arr(0.1, 0.2, 0.3), vi=_arr(0.01, -0.02, -np.inf))
+        # NaN is missing, for meta() to drop, and 0 is allowed here.
+        es = EffectSizeResult(yi=_arr(0.1, 0.2, 0.3), vi=_arr(np.nan, 0.0, 0.01))
+        assert es.k == 3
+
     def test_default_measure(self) -> None:
         assert EffectSizeResult(yi=_arr(0.1), vi=_arr(0.01)).measure == "GEN"
