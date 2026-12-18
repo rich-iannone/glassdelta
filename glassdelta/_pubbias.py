@@ -859,9 +859,10 @@ def trimfill(
         truncated = k0 > max_k0  # only the final iteration's truncation matters
         k0 = min(k0, max_k0)
 
-    if truncated:  # pragma: no cover - defensive; only Q0 can approach k
+    if truncated:  # on few studies (L0 can reach 2 of 3)
+        studies = "study" if max_k0 == 1 else "studies"
         warnings.warn(
-            f"The {estimator} estimate of k0 exceeded the {max_k0} studies that can be trimmed "
+            f"The {estimator} estimate of k0 exceeded the {max_k0} {studies} that can be trimmed "
             f"while still fitting the model and was truncated; the result is unreliable.",
             RuntimeWarning,
             stacklevel=2,
