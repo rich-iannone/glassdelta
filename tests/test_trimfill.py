@@ -61,6 +61,13 @@ class TestTrimFill:
         if r.k0 > 0:
             assert np.all(r.filled_vi > 0)
 
+    def test_k0_truncated_on_few_studies(self) -> None:
+        # Of 3 studies, L0 estimates 2 missing, but a random-effects fit needs 2 left.
+        es = EffectSizeResult(yi=np.array([0.3, 0.1, 0.5]), vi=np.array([0.04, 0.05, 0.03]))
+        with pytest.warns(RuntimeWarning, match="exceeded the 1 study that can be trimmed"):
+            r = trimfill(meta(es))
+        assert r.k0 == 1
+
     def test_adjusted_is_meta_result(self) -> None:
         r = trimfill(_result())
         assert isinstance(r.adjusted, gd.MetaResult)
