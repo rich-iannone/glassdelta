@@ -94,6 +94,7 @@ The pooled risk ratio is 0.489 (95% CI 0.344 to 0.696), with τ² = 0.313 and I�
   reference.
 - [Contributing](https://github.com/rich-iannone/glassdelta/blob/main/CONTRIBUTING.md): the
   tests and the docs build.
-- [Changelog](https://github.com/rich-iannone/glassdelta/blob/main/CHANGELOG.md).
+- [Changelog](https://rich-iannone.github.io/glassdelta/changelog.html): the notes of each
+  release.
 
 glassdelta is released under the [MIT license](https://github.com/rich-iannone/glassdelta/blob/main/LICENSE).
