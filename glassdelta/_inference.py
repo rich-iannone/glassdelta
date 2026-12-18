@@ -1035,8 +1035,12 @@ def equiv_test(
 
     mu = float(result.estimate)
     se = float(result.se)
-    stat_lo = (mu - lower) / se
-    stat_hi = (mu - upper) / se
+    if se == 0.0:  # a Hartung-Knapp scale of 0, as in `MetaResult.zval`: ±inf, or NaN at a bound
+        stat_lo = float(np.sign(mu - lower) * np.inf) if mu != lower else float("nan")
+        stat_hi = float(np.sign(mu - upper) * np.inf) if mu != upper else float("nan")
+    else:
+        stat_lo = (mu - lower) / se
+        stat_hi = (mu - upper) / se
 
     df: int | None = None
     if result.hartung_knapp:
@@ -1048,7 +1052,7 @@ def equiv_test(
         p_lo = float(norm.sf(stat_lo))
         p_hi = float(norm.cdf(stat_hi))
         crit = float(norm.isf(alpha))
-    pval = max(p_lo, p_hi)
+    pval = float(np.maximum(p_lo, p_hi))  # NaN if either is (`max` would depend on the order)
 
     return EquivResult(
         estimate=mu,
@@ -1264,8 +1268,9 @@ def profile_ci(
     The profile is that of the random-effects maximum likelihood (Hardy & Thompson, 1996),
     whatever τ² estimator `result` used: the restricted likelihood of REML does not involve
     μ, and DL, PM, EB and SJ have no likelihood. The interval is therefore centred on the ML
-    estimate, which can differ from `result.estimate`. For FE/CE results the profile is that
-    of the fixed-effect model, which gives the Wald CI exactly.
+    estimate, which can differ from `result.estimate`. For FE/CE results, and for a single
+    study (whose τ² is 0, as in `meta()`), the profile is that of the fixed-effect model, which
+    gives the Wald CI exactly.
 
     Parameters
     ----------
@@ -1316,7 +1321,7 @@ def profile_ci(
     yi = np.asarray(es.yi, dtype=float)
     vi = np.asarray(es.vi, dtype=float)
 
-    is_fe = result.method in _METHODS_FE
+    is_fe = result.method in _METHODS_FE or es.k == 1  # metafor: τ² = 0 for a single study
     tau2 = 0.0 if is_fe else _tau2(yi, vi, "ML")
     wi = 1.0 / (vi + tau2)
     mu_hat = float(np.sum(wi * yi) / np.sum(wi))
