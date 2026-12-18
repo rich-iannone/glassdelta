@@ -41,7 +41,8 @@ Polars or only PyArrow.
   with reasons, in `pyrightconfig.json`.
 - **Tests.** `make test` runs the suite with a 98% coverage floor. `make test-unit` skips the slow
   and R-parity tests. Add tests for new code and for each bug you fix.
-- **Changelog.** Add a line for user-visible changes under "Unreleased" in `CHANGELOG.md`.
+- **Changelog.** Describe user-visible changes in the pull request. The notes of each GitHub
+  release are written from them, and the docs site shows those notes as its changelog page.
 
 ## Conventions
 
