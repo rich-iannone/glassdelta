@@ -150,9 +150,9 @@ through each measure.
 keyword away, and so are the Hartung-Knapp adjustment and a fixed-effect model:
 
 ```python
-gd.meta(es, method="DL")                        # DerSimonian-Laird; or ML, PM, EB, SJ
-gd.meta(es, method="PM", hartung_knapp=True)    # Hartung-Knapp: CIs from the t distribution
-gd.meta(es, method="FE")                        # fixed (common) effect
+gd.meta(es, method="DL")  # DerSimonian-Laird; or ML, PM, EB, SJ
+gd.meta(es, method="PM", hartung_knapp=True)  # Hartung-Knapp: CIs from the t distribution
+gd.meta(es, method="FE")  # fixed (common) effect
 gd.meta_mh(bcg, measure="RR", ai="tpos", bi="tneg", ci="cpos", di="cneg")  # Mantel-Haenszel
 ```
 
@@ -284,10 +284,10 @@ A printed summary is for reading; the rest of the time you want the numbers. Eve
 converts:
 
 ```python
-m.to_dataframe()   # a one-row data frame, in the library you gave effect_size()
-m.to_dict()        # plain Python values
-m.to_json()        # the same, as JSON
-m.to_gt()          # a Great Tables table, ready for a report
+m.to_dataframe()  # a one-row data frame, in the library you gave effect_size()
+m.to_dict()  # plain Python values
+m.to_json()  # the same, as JSON
+m.to_gt()  # a Great Tables table, ready for a report
 ```
 
 `gd.summary_table()` makes a publication-ready Great Tables table of any result, with the effects
