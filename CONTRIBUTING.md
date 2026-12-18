@@ -186,5 +186,8 @@ source changes. If a code change alters a page's output, delete that page's dire
 `_freeze/` (for example, `_freeze/user-guide/subgroup`), rebuild, and commit the new cache.
 
 The site's home page is `index.qmd`, and `tests/test_homepage.py` checks its numbers and links.
-`tests/test_readme.py` runs the README's example and checks the values it quotes. If a change alters the forest plot, run `make readme-image` to redraw
-`assets/readme-forest.png`.
+`tests/test_readme.py` runs the README's examples and checks the values and outputs it quotes.
+The README's animated figures are SVGs drawn by `assets/readme/make_graphics.py` from
+glassdelta's own results, and the test checks that they are current: if a change alters what
+they show, run `make readme-graphics` to redraw them. If it alters the forest plot, run
+`make readme-image` to redraw `assets/readme-forest.png`.
