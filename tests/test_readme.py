@@ -41,7 +41,9 @@ def test_readme_example() -> None:
 
 
 def test_readme_image() -> None:
-    assert f"]({IMAGE.relative_to(ROOT).as_posix()})" in README.read_text()
+    # An absolute URL, since PyPI shows the README without the repository's files
+    raw = "https://raw.githubusercontent.com/rich-iannone/glassdelta/main/"
+    assert f"]({raw}{IMAGE.relative_to(ROOT).as_posix()})" in README.read_text()
     assert IMAGE.is_file()
 
 
